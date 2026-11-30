@@ -3280,7 +3280,7 @@ def quick_wiki(t):
 QUICK_HINT = re.compile(r"\b(?:weather|forecast|rain|raining|snow|snowing|temperature|degrees|cold|hot|time|date|day is|timers?|alarms?|wake me|percent|plus|minus|"
                         r"times|divided|square root|power of|squared|cubed|how many|convert|dollars?|euros?|pounds?|yen|rupees?|battery|volume|louder|quieter|"
                         r"mute|unmute|brightness|brighter|dimmer|sunrise|sunset|sun|air quality|aqi|mean|define|definition|meaning|who is|who's|who was|"
-                        r"what is|what's|whats|tell me about|track|left|longer|spotify|playing|song|phone|speaker|tv|hear|heard|brief|briefing|news|newsroom|headlines|world|stop|enough|quiet|shut|pause|music|tunes|jams|left off|recently played|control room|command center|hud|dashboard|full ?screen|fullscreen|maximi[sz]e|mode|normal|morning|voice|voices|eleven ?labs?|11 ?labs?|credits|kokoro|cocoro|deep ?gram|city|location|live in|where am i)\b|\d", re.I)
+                        r"what is|what's|whats|tell me about|track|left|longer|spotify|playing|song|phone|speaker|tv|hear|heard|brief|briefing|news|newsroom|headlines|world|stop|enough|quiet|shut|pause|music|tunes|jams|left off|recently played|control room|command center|hud|dashboard|full ?screen|fullscreen|maximi[sz]e|mode|normal|morning|voice|voices|eleven ?labs?|11 ?labs?|credits|kokoro|cocoro|deep ?gram|hearing|listening|listen|city|location|live in|where am i)\b|\d", re.I)
 
 
 def quick_hint(t):
@@ -3623,6 +3623,29 @@ DEEPGRAM_VOICES = {   # first name -> (accent, woman/man); the model id is aura-
 }
 DEEPGRAM_START = 'pandora'   # British, calm and clear
 DEEPGRAM_RATE = 0.030 / 1000   # dollars per character (Aura-2, pay as you go)
+DEEPGRAM_LISTEN_RATE = 0.0077   # dollars per minute of listening (Nova-3 streaming, pay as you go)
+
+
+def quick_hearing(t):
+    """Which recogniser hears you: Deepgram (with Apple as the backup) or Apple alone. None when the words aren't about it."""
+    t = re.sub(r"\b(?:deep ?gram(?:'s|s)?|deep graham)\b", 'deepgram', t)
+    to = re.fullmatch(r"(?:use|switch to|try|go back to)(?: the)? (deepgram|apple|apple speech|mac)(?: speech)? (?:for|to do) (?:my |the )?(?:hearing|listening)|"
+                      r"(?:switch|change|set)(?: my| the| your)? (?:hearing|listening|speech to text|speech recognition) to (deepgram|apple|apple speech|mac)|"
+                      r"(?:listen|hear me) (?:with|using|through) (deepgram|apple|apple speech|the mac)", t)
+    if to:
+        want = next(g for g in to.groups() if g)
+        if want == 'deepgram':
+            if not deepgram_key(): return 'Deepgram isn’t connected yet. Say “connect Deepgram” first.'
+            private_json(DEEPGRAM, {**deepgram_settings(), 'ears': True})
+            return 'Done. I’ll listen with Deepgram, with Apple as the backup.'
+        private_json(DEEPGRAM, {**deepgram_settings(), 'ears': False}) if os.path.exists(DEEPGRAM) else None
+        return 'Done. I’ll listen with Apple’s speech recognition.'
+    if re.fullmatch(r"(?:what|which)(?: are you using| do you use)? (?:for|to do) (?:hearing|listening)|"
+                    r"(?:what|which) (?:hearing|listening|speech to text|speech recognition)(?: are you using| is on)?|how are you (?:hearing|listening to) me", t):
+        if deepgram_key() and deepgram_settings().get('ears') is not False:
+            return 'I listen with Deepgram, with Apple’s speech recognition as the backup.'
+        return 'I listen with Apple’s speech recognition.' + (' Say “use Deepgram for hearing” to switch.' if deepgram_key() else '')
+    return None
 
 
 def deepgram_settings():
@@ -3742,10 +3765,12 @@ def quick_deepgram(t):
             why = ''
         except SpotifyError as e: why = 'denied' if e.status in (401, 403) else ''
         except (OSError, ValueError, TypeError, KeyError): why = 'offline'
-        try:   # Atticus.swift counts what it sends: an estimate when the balance can't be read
-            with open(os.path.join(DIR, 'deepgram-usage.json')) as f: sent = int(json.load(f).get('total') or 0)
-        except (OSError, ValueError, TypeError, AttributeError): sent = 0
-        estimate = f'By my count I’ve used about ${sent * DEEPGRAM_RATE:,.2f} of the free $200, so roughly ${max(0, 200 - sent * DEEPGRAM_RATE):,.2f} is left.'
+        try:   # Atticus.swift counts what it sends (speech characters, listening seconds): an estimate when the balance can't be read
+            with open(os.path.join(DIR, 'deepgram-usage.json')) as f: usage = json.load(f)
+            sent, heard = int(usage.get('total') or 0), float(usage.get('listen_seconds') or 0)
+        except (OSError, ValueError, TypeError, AttributeError): sent, heard = 0, 0.0
+        spent = sent * DEEPGRAM_RATE + heard / 60 * DEEPGRAM_LISTEN_RATE
+        estimate = f'By my count I’ve used about ${spent:,.2f} of the free $200, so roughly ${max(0, 200 - spent):,.2f} is left.'
         if why == 'denied': return estimate + ' For the exact amount, give the key the Member role in Deepgram.'
         if why == 'offline': return 'I couldn’t reach Deepgram. ' + estimate
         return estimate
@@ -3803,7 +3828,7 @@ def quick_voice(t):
         if kokoro_settings().get('on'): private_json(KOKORO, {**kokoro_settings(), 'on': False})
         if deepgram_settings().get('on'): private_json(DEEPGRAM, {**deepgram_settings(), 'on': False})
     else:
-        answer = quick_deepgram(t) or quick_kokoro(t)
+        answer = quick_hearing(t) or quick_deepgram(t) or quick_kokoro(t)
         if answer: return answer
     if re.fullmatch(r"(?:connect|set up|setup|link|add|sign in to|log in to)(?: to)? elevenlabs(?: voice)?", t):
         subprocess.Popen(['/bin/sh', ME, '--eleven-connect'], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
