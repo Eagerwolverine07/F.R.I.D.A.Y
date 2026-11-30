@@ -141,7 +141,8 @@ class WiringTests(unittest.TestCase):
                       'if deepgramOn { return deepgramSpeak(words, fallback: fallback) }',
                       'if deepgramOn { deepgramPiece(part) } else { studioClip(part) }', '        deepgramReset()\n',
                       'if !sounded { finish(true); return fallback() }', 'guard hold.isRunning else { streamPlayer.silence(); return fallback() }',
-                      'final class StreamPlayer {', 'MIT License, Copyright (c) 2025 Luke Oliff, github.com/lukeocodes/clarion',
+                      'final class StreamPlayer {', 'func rest() { silence(); if engine.isRunning { engine.pause() } }',
+                      'streamGen += 1; streamTalk = nil; streamPlayer.rest()', 'ended = true; self.streamTalk = nil; self.streamPlayer.rest()', 'MIT License, Copyright (c) 2025 Luke Oliff, github.com/lukeocodes/clarion',
                       'Self.voiceChunks(words)\n', 'Self.voiceChunks(spoken(partial), closedOnly: true)', '"Deepgram", "Pandora"'):
             self.assertIn(piece, SWIFT)
         self.assertNotIn('Authorization: Token', SWIFT)   # the key never appears in the app or its process arguments

@@ -2663,6 +2663,7 @@ final class App: NSObject, WKScriptMessageHandler {
                 if self.played >= self.scheduled, let d = self.drained { self.drained = nil; d() }
             } }
         }
+        func rest() { silence(); if engine.isRunning { engine.pause() } }   // idle between answers: no audio thread running for nothing
         func whenDrained(_ done: @escaping () -> Void) {   // after everything scheduled so far has played (now, if it already has)
             if played >= scheduled { drained = nil; done() } else { drained = done }
         }
@@ -2728,7 +2729,7 @@ final class App: NSObject, WKScriptMessageHandler {
         }
     }
     func deepgramReset() {
-        streamGen += 1; streamTalk = nil; streamPlayer.silence()
+        streamGen += 1; streamTalk = nil; streamPlayer.rest()
         for p in pieces.values { if let f = p.proc, f.isRunning { f.terminate() } }
         pieces = [:]; pieceWaiting = []
     }
@@ -2797,7 +2798,7 @@ final class App: NSObject, WKScriptMessageHandler {
         }
         play(hold, last: true) { [weak self] in   // Esc / hotkey / a new answer, or the natural end: stop this answer's sound
             guard let self, gen == self.streamGen else { return }
-            ended = true; self.streamTalk = nil; self.streamPlayer.silence()
+            ended = true; self.streamTalk = nil; self.streamPlayer.rest()
         }
         guard hold.isRunning else { streamPlayer.silence(); return fallback() }   // could not start the placeholder: the Mac voice instead
         streamTalk = talk
