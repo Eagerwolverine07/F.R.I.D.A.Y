@@ -77,6 +77,24 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(SWIFT.count('earDrop()'), 4)   # defined once; used by a new listen, hush and a card reply's stop
         self.assertNotIn('Authorization: Token', SWIFT)   # the key is read from its file, never written into the app
 
+    def test_she_stops_waiting_once_you_have_finished(self):
+        for piece in ('URLQueryItem(name: "utterance_end_ms", value: "1000")',
+                      'if j["speech_final"] as? Bool == true { settled = !finals.isEmpty }',
+                      'guard w != sent || settled && !wasSettled else { return }',   # the same words again do not restart the clock
+                      'if settled { let w = words; drop(); return done(w) }',          # all confirmed: no flush wait
+                      'let early = ear?.settled == true && Self.soundsFinished(now)',
+                      'if early && Date().timeIntervalSince(voiceAt) < 0.4 {',
+                      'DispatchQueue.main.asyncAfter(deadline: .now() + (early ? endSettled : endPause), execute: q)',
+                      'var endSettled: Double { conversing ? 0.8 : 0.5 }', 'var endPause: Double { conversing ? 2.0 : 1.3 }'):
+            self.assertIn(piece, SWIFT)
+        # the trailing-word list, mirrored: these keep the full pause
+        body = SWIFT[SWIFT.index('static func soundsFinished'):]
+        body = body[:body.index('.contains(w)')]
+        for w in ('"and"', '"um"', '"the"', '"because"', '"with"'):
+            self.assertIn(w, body)
+        for w in ('"tomorrow"', '"please"', '"friday"'):
+            self.assertNotIn(w, body)
+
     def test_names_stay_clear_of_test_slices(self):
         block = SWIFT[SWIFT.index('    // F.R.I.D.A.Y hearing'):SWIFT.index('    // Characters sent this month')]
         for name in ('    func start(', '    func stop()', '    func say', '    func play(', '    func hush'):

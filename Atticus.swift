@@ -2926,8 +2926,9 @@ final class App: NSObject, WKScriptMessageHandler {
     // "ears": false in deepgram.json, or no key, means Apple alone.
     final class DeepgramEar: NSObject, URLSessionWebSocketDelegate {
         private var session: URLSession?, task: URLSessionWebSocketTask?
-        private var finals: [String] = [], interim = "", closing: ((String?) -> Void)?, failed = false
+        private var finals: [String] = [], interim = "", closing: ((String?) -> Void)?, failed = false, sent = ""
         private(set) var heardAny = false
+        private(set) var settled = false   // Deepgram heard the voice stop and every word so far is confirmed
         private let lock = NSLock()   // send() runs on the mic's thread, drop() on the main one
         let began = Date()
         var onText: ((String) -> Void)?, onFail: (() -> Void)?
@@ -2937,7 +2938,8 @@ final class App: NSObject, WKScriptMessageHandler {
             c?.queryItems = [URLQueryItem(name: "model", value: "nova-3"), URLQueryItem(name: "language", value: "en"),
                              URLQueryItem(name: "encoding", value: "linear16"), URLQueryItem(name: "sample_rate", value: String(Int(rate))),
                              URLQueryItem(name: "channels", value: "1"), URLQueryItem(name: "interim_results", value: "true"),
-                             URLQueryItem(name: "smart_format", value: "true"), URLQueryItem(name: "endpointing", value: "300")]
+                             URLQueryItem(name: "smart_format", value: "true"), URLQueryItem(name: "endpointing", value: "300"),
+                             URLQueryItem(name: "utterance_end_ms", value: "1000")]   // a backup "you stopped" when room noise hides the pause
                 + terms.map { URLQueryItem(name: "keyterm", value: $0) }
             guard let url = c?.url else { return nil }
             super.init()
@@ -2974,14 +2976,26 @@ final class App: NSObject, WKScriptMessageHandler {
             let kind = j["type"] as? String ?? ""
             if kind == "Results", let alt = ((j["channel"] as? [String: Any])?["alternatives"] as? [[String: Any]])?.first {
                 let t = (alt["transcript"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-                if j["is_final"] as? Bool == true { if !t.isEmpty { finals.append(t) }; interim = "" } else { interim = t }
+                let was = settled
+                if j["is_final"] as? Bool == true {
+                    if !t.isEmpty { finals.append(t) }; interim = ""
+                    if j["speech_final"] as? Bool == true { settled = !finals.isEmpty } else if !t.isEmpty { settled = false }
+                } else if !t.isEmpty { interim = t; settled = false }
                 if !t.isEmpty { heardAny = true }
-                onText?(words)
-            } else if kind == "Metadata", closing != nil { end(failed: false) }   // CloseStream's last message: every word is in
+                tell(was)
+            } else if kind == "UtteranceEnd", interim.isEmpty, !finals.isEmpty { let was = settled; settled = true; tell(was) }
+            else if kind == "Metadata", closing != nil { end(failed: false) }   // CloseStream's last message: every word is in
+        }
+        // Only news moves the pause clock: the same words confirmed again must not restart it.
+        private func tell(_ wasSettled: Bool) {
+            let w = words
+            guard w != sent || settled && !wasSettled else { return }
+            sent = w; onText?(w)
         }
         // Flush the last words (CloseStream), then hand them over; nil when it failed before hearing anything. 2.5 s at most.
         func close(_ done: @escaping (String?) -> Void) {
             if failed { return done(heardAny ? words : nil) }
+            if settled { let w = words; drop(); return done(w) }   // every word already confirmed: no need to wait for the flush
             closing = done
             task?.send(.string("{\"type\":\"CloseStream\"}")) { _ in }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.end(failed: false) }
@@ -4182,7 +4196,7 @@ final class App: NSObject, WKScriptMessageHandler {
         let want = whisper ? AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)! : speechFormat ?? AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
         earDrop()
         if !whisper && !dictate, let key = earKey, let e = DeepgramEar(key: key, rate: want.sampleRate, terms: earTerms) {
-            e.onText = { [weak self] t in guard let self, listenID == listeningID else { return }; heard(t) }
+            e.onText = { [weak self] t in guard let self, listenID == listeningID else { return }; heard(t) }   // only when the words change or she hears you stop
             e.onFail = { [weak self] in   // gone mid-listen: Apple's words take over at once
                 guard let self, listenID == listeningID, ear === e else { return }
                 ear = nil; earPausedUntil = Date().addingTimeInterval(300)
@@ -4212,7 +4226,7 @@ final class App: NSObject, WKScriptMessageHandler {
             var sum: Float = 0
             for i in 0..<Int(buf.frameLength) { sum += ch[i] * ch[i] }
             let v = Double(min(1, sqrt(sum / Float(buf.frameLength)) * 14))
-            DispatchQueue.main.async { if self?.listenID == listeningID, self?.engine.isRunning == true { if self?.quietFollowUp == false { self?.js("level", v) }; if whisper && v > 0.1 { self?.whisperVoiced() } } }
+            DispatchQueue.main.async { if self?.listenID == listeningID, self?.engine.isRunning == true { if self?.quietFollowUp == false { self?.js("level", v) }; if v > 0.1 { self?.voiceAt = Date() }; if whisper && v > 0.1 { self?.whisperVoiced() } } }
         }
         engine.start(device, sampleRate: want.sampleRate, onBuffer) { [weak self] result in
             guard let self, listenID == listeningID else { return }
@@ -4256,8 +4270,18 @@ final class App: NSObject, WKScriptMessageHandler {
             if let wait { DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: item) }
         }
         if clickTalk && !whisperListen {   // no keys to let go of: a pause ends it (Whisper: the listen timer, on the audio)
-            quiet?.cancel(); let q = DispatchWorkItem { [weak self] in self?.stop() }; quiet = q
-            DispatchQueue.main.asyncAfter(deadline: .now() + endPause, execute: q)
+            quiet?.cancel()
+            let early = ear?.settled == true && Self.soundsFinished(now)   // Deepgram heard you stop on a finished sentence
+            let q = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                if early && Date().timeIntervalSince(voiceAt) < 0.4 {   // still a voice on the mic, words not in yet: the usual wait
+                    let again = DispatchWorkItem { [weak self] in self?.stop() }; quiet = again
+                    return DispatchQueue.main.asyncAfter(deadline: .now() + endPause, execute: again)
+                }
+                stop()
+            }
+            quiet = q
+            DispatchQueue.main.asyncAfter(deadline: .now() + (early ? endSettled : endPause), execute: q)
         }
         if !ahead.isEmpty && transcriptKey(rest()) != transcriptKey(ahead) { dropAhead() }   // the user kept talking: that start was for half a sentence
         aheadItem?.cancel()   // a longer pause = the user is probably done: start the AI now, keys still held
@@ -4267,6 +4291,16 @@ final class App: NSObject, WKScriptMessageHandler {
         DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: go)
     }
     var endPause: Double { conversing ? 2.0 : 1.3 }   // voice mode waits out a thinking pause
+    var endSettled: Double { conversing ? 0.8 : 0.5 }   // ...but not once Deepgram has heard a finished sentence end
+    var voiceAt = Date.distantPast   // the last time the mic held a voice
+    // "…and", "…um", "…the", or a trailing comma: a thought still going, so the full pause applies.
+    static func soundsFinished(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let last = t.split(separator: " ").last, !t.hasSuffix(","), !t.hasSuffix("-") else { return false }
+        let w = last.lowercased().trimmingCharacters(in: .punctuationCharacters)
+        return !["and", "or", "but", "so", "um", "uh", "uhh", "umm", "er", "the", "a", "an", "to", "of", "for", "with", "because",
+                 "then", "like", "is", "my", "your", "at", "in", "on", "from", "if", "that", "which", "about", "also", "plus"].contains(w)
+    }
     // Whisper's live words trail the voice by about a second: wait out only what is left of the pause, and none while still talking.
     func pauseWait() -> Double? {
         guard whisperListen else { return Prefs.num("aheadDelay") }
