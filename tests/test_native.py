@@ -351,6 +351,9 @@ final class DrawingStub { var active = false, advances = 0; func next() { advanc
 final class Harness {
     var quietFollowUp = false
     var handsFree = false, followUp = false
+    var conversing = false   // F.R.I.D.A.Y voice mode
+    static func isGoodbye(_ t: String) -> Bool { false }
+    func close(clear: Bool) {}; func speak(_ s: String) {}; func fillerArm(_ t: String) {}
     var drawingReply = false; let drawing = DrawingStub()
     func typed(_ text: String, heard: Bool = false) { request = text }
     var busy = true, selectionPending = false, fastBusy = false, liveRevised = false, pinned = false, guardUntil = Date.distantPast
@@ -632,6 +635,7 @@ final class Harness {
     var shortcutDown = false, toggleTalk = false, clickTalk = false, busy = false, speaking = false
     var dictateShortcutDown = false, dictating = false, dictatePressed = Date.distantPast, dictateTap: DispatchWorkItem?
     var events: [String] = [], text = "hello", began = Date(), wasUp = false, web = 0
+    var conversing = false   // F.R.I.D.A.Y voice mode: Esc/hotkey during her reply cuts in, then listens
     func start() { events.append("start"); engine.isRunning = true; toggleTalk = Prefs.toggle }
     func startDictation() { events.append("dictate"); engine.isRunning = true; dictating = true; toggleTalk = false }
     func dictationDeliveryFailed(_ value: String) { events.append("copied"); busy = false }
@@ -674,7 +678,7 @@ let escape = Harness(); escape.shortcut(true); escape.escape(); precondition(!es
 let limit = Harness(); limit.shortcut(true); limit.recordingLimit(); precondition(limit.events.contains("review") && !limit.events.contains("send"), "timeout submitted toggle request")
 let reply=Harness()
 let j: [String:Any] = ["a":"fixture-answer"]
-""" + source[source.index('                        self.retryOffer = true; self.askNeed'):source.index('self.show(); self.js("pick", j); continue')].replace("self.", "reply.") + """
+""" + source[source.index('self.retryOffer = true; self.askNeed'):source.index('self.show(); self.js("pick", j)')].replace("self.", "reply.") + """
 precondition(reply.retryOffer && reply.askFile=="fixture-answer", "choices card did not enable spoken replies")
 reply.busy=true;reply.offerText="Original task";reply.text="retry";reply.engine.isRunning=true;reply.feed=Input();reply.reading=Input()
 reply.stopOfferInput()

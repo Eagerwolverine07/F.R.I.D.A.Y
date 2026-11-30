@@ -24,6 +24,8 @@ enum MiniScreen {
  static func windowTarget(_ app:FixtureApp,windows:[[String:Any]])->[String:Any]? { precondition(presses==0,"AX stopped responding after the accepted press");return ["app":"Fixture"] }
 }
 enum Prefs { static func bool(_ key:String)->Bool { true } }
+func systemUI()->[String:String] { [:] }
+func openedSystemUI(_ before:[String:String])->String? { nil }
 enum Hands {
  struct Failure:Error { init(_ text:String) {} }
  static var claims=false,userWindowsFile:URL?=nil

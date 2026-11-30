@@ -58,6 +58,8 @@ final class OnboardingStub{var allowed:[String]=[];func allow(_ need:String,app:
 let onboarding=OnboardingStub()
 enum Onboarding{static var on=false;static func granted(_ need:String,app:String)->Bool{on}}
 final class EngineStub{var isRunning=false}
+final class ControlRoomStub{var hidesBox=false;func relay(_ call:String,_ arg:Any?){}}   // F.R.I.D.A.Y: only a full-screen Control Room hides the box
+let controlRoom=ControlRoomStub()
 final class AppStub{
  let web=WKWebView()
  let panel=KeyPanel(contentRect:NSRect(x:40,y:40,width:340,height:120),styleMask:[.nonactivatingPanel,.borderless],backing:.buffered,defer:false)

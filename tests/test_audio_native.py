@@ -15,7 +15,7 @@ class AudioNativeTests(unittest.TestCase):
         self.assertNotIn("CFPreferencesSetAppValue", source)
         self.assertNotIn("siriVoice", source)
         deliver = source[source.index("    func deliver("):source.index("    func linger(")]
-        self.assertIn("readAloudArguments(spoken(a))", deliver)
+        self.assertIn("let words = spoken(a)", deliver); self.assertIn("readAloudArguments(words)", deliver)   # F.R.I.D.A.Y: deliver() hands over to speak()
         drawing = source[source.index("final class ScreenDrawing"):source.index("// The box can take typing")]
         self.assertIn("p.arguments = sayArguments(words)", drawing)
 
@@ -53,7 +53,7 @@ print("read-aloud voice policy ok")
         self.assertNotIn('"-v", "?"', voice[voice.index("func usableReadAloudVoice"):])   # listed once, not per read
         self.assertIn("preferredReadAloudVoice(selections", voice)
         self.assertIn("if voice == nil { compactTip() }", voice)
-        tip = source[source.index("    func voiceQualityTip()"):source.index("    @discardableResult func shush()")]
+        tip = source[source.index("    func voiceQualityTip()"):source.index("    @discardableResult func shush(")]
         self.assertIn('bool(forKey: "voiceQualityTip")', tip)
         self.assertIn('set(true, forKey: "voiceQualityTip")', tip)
         self.assertIn("Manage Voices", tip)
