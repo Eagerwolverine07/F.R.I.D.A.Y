@@ -136,6 +136,12 @@ class MemoryCheckTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"open\([^)]*'a'\)", CODE)), 1)
         self.assertNotIn('rm ', SCRIPT.split("<<'FRIDAY_MEMORY_CHECK'")[0])
 
+    def test_offers_each_moment(self):
+        header = SCRIPT.split("<<'FRIDAY_MEMORY_CHECK'")[0]
+        for moment in ('Idle', 'Right after an ask', 'Right after an agent', 'After opening and closing windows'):
+            self.assertIn(f'"{moment}"', header)
+        self.assertIn('MOMENT="not chosen"', header)   # Cancel still measures
+
     def test_runs_end_to_end_here(self):
         # Off a Mac the probes are missing; it must still finish and write one report.
         with tempfile.TemporaryDirectory() as d:

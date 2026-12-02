@@ -3,7 +3,8 @@
 # Read-only: it only looks at what is running and changes nothing in F.R.I.D.A.Y.
 # Each run adds one report to Downloads/friday-memory-check.txt so Claude can compare runs.
 OUT="$HOME/Downloads/friday-memory-check.txt"
-MOMENT=$(osascript -e 'button returned of (display dialog "When are you measuring F.R.I.D.A.Y?" buttons {"Idle", "Right after an ask", "Right after an agent"} default button 1 with title "Check Friday Memory")' 2>/dev/null) || MOMENT="not chosen"
+MOMENT=$(osascript -e 'choose from list {"Idle", "Right after an ask", "Right after an agent", "After opening and closing windows"} with title "Check Friday Memory" with prompt "When are you measuring F.R.I.D.A.Y?" default items {"Idle"}' 2>/dev/null)
+case "$MOMENT" in ""|false) MOMENT="not chosen" ;; esac
 PY=""
 for p in /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do [ -x "$p" ] && { PY="$p"; break; }; done
 [ -n "$PY" ] || { echo "Could not find Python 3 on this Mac. Tell Claude."; exit 1; }
