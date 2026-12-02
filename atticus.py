@@ -2950,6 +2950,60 @@ TASK_ENDED = ('done', 'failed', 'cancelled')
 TASK_FIELDS = ('kind', 'parent', 'agent', 'title', 'ends', 'deadline')
 TASK_KEEP_DAYS = 14
 TASK_COMPACT_BYTES = 1_000_000
+AGENT_QUIET_SECS = 2 * 3600   # a running agent with no word for this long has stopped reporting
+ROUTE_LOST_SECS = 30 * 60   # an ask that started but never said how it ended
+ROUTE_KEEP_BYTES = 2_000_000
+
+
+def task_problem(message):
+    """No silent failures: anything the task list could not record goes to tasks-problems.log, shown by --tasks."""
+    path = os.path.join(DIR, 'tasks-problems.log')
+    try:
+        os.makedirs(DIR, mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try: os.write(fd, (time.strftime('%Y-%m-%d %H:%M:%S') + ' ' + ' '.join(str(message).split())[:400] + '\n').encode())
+        finally: os.close(fd)
+        if os.path.getsize(path) > 20_000:
+            with open(path, encoding='utf-8', errors='replace') as f: keep = f.readlines()[-50:]
+            private_text(path, ''.join(keep))
+    except OSError:
+        pass   # the disk itself is failing: nothing more can be written anywhere
+
+
+def task_problems(limit=5):
+    try:
+        with open(os.path.join(DIR, 'tasks-problems.log'), encoding='utf-8', errors='replace') as f: return [l.rstrip('\n') for l in f.readlines()[-limit:]]
+    except OSError:
+        return []
+
+
+def private_text(path, text):
+    with tempfile.NamedTemporaryFile('w', dir=os.path.dirname(path), delete=False, encoding='utf-8') as f:
+        os.fchmod(f.fileno(), 0o600); f.write(text); tmp = f.name
+    try: os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+
+
+def locked_append(name, row, limit, trim):
+    """Append one JSON line to DIR/name under DIR/name.lock; past `limit` bytes, trim(lines) -> the lines to keep."""
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    path = os.path.join(DIR, name)
+    line = (json.dumps(row, ensure_ascii=False) + '\n').encode()
+    lock = os.open(path + '.lock', os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)   # writers and the trimmer take turns, so nothing lands in a replaced file
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            size = os.fstat(fd).st_size
+            if size and os.pread(fd, 1, size - 1) != b'\n': line = b'\n' + line   # a torn last line (crash, full disk) stays apart
+            if os.write(fd, line) != len(line): raise OSError('short write')
+        finally: os.close(fd)
+        if os.path.getsize(path) > limit:
+            with open(path, encoding='utf-8', errors='replace') as f: lines = f.readlines()
+            private_text(path, ''.join(trim(lines)))
+    finally:
+        os.close(lock)
 
 
 def tasks_path():
@@ -2967,32 +3021,20 @@ def task_event(event, identifier, **fields):
     if status is not None and status not in TASK_STATUSES: raise ValueError(f'unknown task status {status}')
     row = {'event': event, 'id': identifier, 'at': round(time.time(), 3), **{k: v for k, v in fields.items() if v is not None}}
     try:
-        os.makedirs(DIR, mode=0o700, exist_ok=True)
-        lock = os.open(os.path.join(DIR, 'tasks.lock'), os.O_RDWR | os.O_CREAT, 0o600)
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX)   # writers and the compactor take turns, so nothing lands in a replaced file
-            fd = os.open(tasks_path(), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            try: os.write(fd, (json.dumps(row, ensure_ascii=False) + '\n').encode())
-            finally: os.close(fd)
-            if os.path.getsize(tasks_path()) > TASK_COMPACT_BYTES: tasks_compact()
-        finally: os.close(lock)
-    except OSError:
-        pass
+        locked_append('tasks.jsonl', row, TASK_COMPACT_BYTES, tasks_compact)
+    except Exception as error:   # the job itself carries on; the gap is written down, never silent
+        task_problem(f'Could not record {event} for {identifier}: {type(error).__name__}: {error}')
     return row
 
 
 def task_rows(path=None):
     try:
-        with open(path or tasks_path(), encoding='utf-8', errors='replace') as f: lines = f.readlines()
-    except OSError:
+        with open(path or tasks_path(), encoding='utf-8', errors='replace') as f: return task_parse(f.readlines())
+    except FileNotFoundError:
         return []
-    rows = []
-    for line in lines:
-        try: row = json.loads(line)
-        except ValueError: continue   # a torn last line from a crash is skipped, never fatal
-        if isinstance(row, dict) and row.get('event') in TASK_EVENTS and isinstance(row.get('id'), str) and isinstance(row.get('at'), (int, float)):
-            rows.append(row)
-    return rows
+    except OSError as error:
+        task_problem(f'Could not read the task list: {type(error).__name__}: {error}')
+        return []
 
 
 def task_fold(rows, now=None):
@@ -3014,6 +3056,7 @@ def task_fold(rows, now=None):
         if ignored: status = None
         if status and status != t['status']:
             if t['status'] in TASK_ENDED and status not in TASK_ENDED: t['retries'] += 1; t['ended'] = None; t['why'] = ''   # resumed
+            elif t['status'] == 'running' and status == 'queued': t['retries'] += 1   # put back in line after a restart: tried again
             if status in TASK_ENDED: t['ended'] = at
             t['status'] = status
         if isinstance(row.get('why'), str) and row['why'] and not ignored: t['why'] = row['why'][:200]
@@ -3021,6 +3064,8 @@ def task_fold(rows, now=None):
     for t in tasks.values():   # no silent failures: past its deadline with no word is a failure, with the reason
         if t['status'] not in TASK_ENDED and isinstance(t.get('deadline'), (int, float)) and now > t['deadline']:
             t.update(status='failed', ended=t['deadline'], why=t['why'] or ('It never reported going off.' if t['kind'] == 'timer' else 'It stopped reporting.'))
+        elif t['kind'] == 'agent' and t['status'] == 'running' and now - t['updated'] > AGENT_QUIET_SECS:   # any later word brings it back
+            t.update(status='failed', ended=t['updated'] + AGENT_QUIET_SECS, why=f'It stopped reporting for {AGENT_QUIET_SECS // 3600} hours.')
     return tasks
 
 
@@ -3031,17 +3076,23 @@ def task_list(now=None, limit=100):
     return (live + [t for t in tasks if t['status'] in TASK_ENDED])[:limit]
 
 
-def tasks_compact(now=None):
-    """Called with tasks.lock held: drop updates of jobs that ended more than TASK_KEEP_DAYS ago."""
+def task_parse(lines):
+    rows = []
+    for line in lines:
+        try: row = json.loads(line)
+        except ValueError: continue   # a torn last line from a crash is skipped, never fatal
+        if isinstance(row, dict) and row.get('event') in TASK_EVENTS and isinstance(row.get('id'), str) and isinstance(row.get('at'), (int, float)):
+            rows.append(row)
+    return rows
+
+
+def tasks_compact(lines, now=None):
+    """Called with tasks.jsonl.lock held: drop updates of jobs that ended more than TASK_KEEP_DAYS ago."""
     now = time.time() if now is None else now
-    rows = task_rows()
+    rows = task_parse(lines)
     tasks = task_fold(rows, now)
     gone = {i for i, t in tasks.items() if t['status'] in TASK_ENDED and now - (t['ended'] or t['updated']) > TASK_KEEP_DAYS * 86400}
-    keep = [r for r in rows if r['id'] not in gone]
-    with tempfile.NamedTemporaryFile('w', dir=DIR, delete=False, encoding='utf-8') as f:
-        os.fchmod(f.fileno(), 0o600)
-        f.writelines(json.dumps(r, ensure_ascii=False) + '\n' for r in keep); tmp = f.name
-    os.replace(tmp, tasks_path())
+    return [json.dumps(r, ensure_ascii=False) + '\n' for r in rows if r['id'] not in gone]
 
 
 AGENT_TASK = {'offered': ('task.waiting', 'waiting'), 'queued': ('task.waiting', 'queued'), 'running': ('task.started', 'running'),
@@ -3049,26 +3100,29 @@ AGENT_TASK = {'offered': ('task.waiting', 'waiting'), 'queued': ('task.waiting',
               'done': ('task.completed', 'done'), 'failed': ('task.failed', 'failed'), 'stopped': ('task.cancelled', 'cancelled')}
 
 
-def agent_task_update(row, seen):
-    """An agent's row -> the standard updates for what changed since `seen` (id -> (status, step, at)), which it updates."""
+def agent_task_update(row, seen, known=None):
+    """An agent's row -> the standard updates for what changed since `seen` (id -> (list status, step, at)), which it updates.
+    `known`: the list as a restarted manager found it, so nothing is reported twice."""
     mapped = AGENT_TASK.get(row.get('status'))
     if not mapped or not row.get('id'): return []
     identifier, (event, status), step = 'agent-' + row['id'], mapped, str(row.get('step') or '')[:200]
     last = seen.get(row['id'])
+    if last is None and known and identifier in known:
+        last = (known[identifier]['status'], known[identifier]['progress'], 0)
     timing = row.get('turn_timing') or next(iter((row.get('turn_timings') or {}).values()), {})
     parent = 'ask-' + timing['id'] if isinstance(timing, dict) and timing.get('id') else None
     out = []
     if last is None:
         out.append(task_event('task.created', identifier, kind='agent', title=str(row.get('title') or '')[:120], parent=parent,
                               agent=row.get('named') if isinstance(row.get('named'), str) else None))
-    if last is None or last[0] != row['status']:
+    if last is None or last[0] != status:
         why = str(row.get('result') or row.get('step') or '')[:200] if status in ('failed', 'cancelled') else None
         out.append(task_event(event, identifier, status=status, progress=step or None, why=why))
     elif status == 'running' and step and step != last[1] and time.time() - last[2] >= 1:   # steps, at most one a second
         out.append(task_event('task.progress', identifier, progress=step))
     else:
         return out
-    seen[row['id']] = (row['status'], step, time.time())
+    seen[row['id']] = (status, step, time.time())
     return out
 
 
@@ -3085,13 +3139,41 @@ def route_log(turn, route, outcome):
     row = {'at': time.strftime('%Y-%m-%d %H:%M:%S'), 'ask': 'ask-' + turn['id'], 'route': route, 'how': turn.get('path') or 'model',
            'model': turn.get('model'), 'secs': secs, 'outcome': outcome, 'words': str(turn.get('task') or '')[:120]}
     if route == 'agent': row['handoffs'] = len(turn.get('handoff_ids', []))   # its agents' tasks name this ask as their parent
+    route_write(row)
+
+
+def route_write(row):
+    try: locked_append('routes.jsonl', row, ROUTE_KEEP_BYTES, lambda lines: lines[-5000:])
+    except Exception as error: task_problem(f'Could not record the path of {row.get("ask")}: {type(error).__name__}: {error}')
+
+
+def route_begin(turn):
+    """Written as an ask starts, so one that is killed before it ends still shows up (as lost)."""
+    if turn.get('id'): route_write({'at': turn.get('at'), 'ask': 'ask-' + turn['id'], 'outcome': 'started', 'words': str(turn.get('task') or '')[:120]})
+
+
+def routes(limit=50, now=None):
+    """The last asks, one row each (the start line folded into its ending); an ask silent for 30 minutes is lost."""
+    now = time.time() if now is None else now
     try:
-        os.makedirs(DIR, mode=0o700, exist_ok=True)
-        fd = os.open(os.path.join(DIR, 'routes.jsonl'), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        try: os.write(fd, (json.dumps(row, ensure_ascii=False) + '\n').encode())
-        finally: os.close(fd)
+        with open(os.path.join(DIR, 'routes.jsonl'), encoding='utf-8', errors='replace') as f: lines = f.readlines()[-4 * limit:]
     except OSError:
-        pass
+        return []
+    asks = {}
+    for line in lines:
+        try: row = json.loads(line)
+        except ValueError: continue
+        if not isinstance(row, dict) or not isinstance(row.get('ask'), str): continue
+        asks[row['ask']] = {**asks.get(row['ask'], {}), **row}
+    out = []
+    for row in asks.values():
+        if row.get('outcome') == 'not_handled': continue   # a quick-command probe; the real ask has its own line
+        if row.get('outcome') == 'started':
+            try: started = time.mktime(time.strptime(row.get('at') or '', '%Y-%m-%d %H:%M:%S'))
+            except (ValueError, OverflowError): started = 0
+            row = {**row, 'route': None, 'outcome': 'lost' if now - started > ROUTE_LOST_SECS else 'running'}
+        out.append(row)
+    return out[-limit:]
 
 
 # Timers and alarms: a detached `sleep` that chimes, speaks and posts a notification; F.R.I.D.A.Y can quit meanwhile.
@@ -5987,6 +6069,7 @@ def begin_turn(task):
                 confirmed=not bool(os.environ.get('ATTICUS_COMMIT')), pics=0, cursor=os.environ.get('ATTICUS_CARET') == '1',
                 model=main_model(), path='model', escalated=False, escalate_why=None, attempt_usd=[], attempt_usage=[])
     checkpoint()
+    route_begin(TURN)
 
 
 def end_turn(status='cancelled', emit=True):
@@ -6942,8 +7025,12 @@ class Agents:
         return True
 
     def task_update(self, row):
-        try: agent_task_update(row, self.__dict__.setdefault('task_seen', {}))
-        except Exception: pass   # the task list must never stop an agent's own work
+        try:
+            if 'task_known' not in self.__dict__:   # once per manager: what the list already holds from before a restart
+                self.task_known = {i: t for i, t in task_fold(task_rows(), now=0).items() if t['kind'] == 'agent'}
+            agent_task_update(row, self.__dict__.setdefault('task_seen', {}), self.task_known)
+        except Exception as error:   # the task list must never stop an agent's own work, and never hides that it missed something
+            task_problem(f'Could not follow agent {row.get("id")}: {type(error).__name__}: {error}')
 
     def save(self, row):
         if row.get('turn_timing'):
@@ -10022,6 +10109,7 @@ def main():
         r = licensed() and fast(' '.join(args[1:]))
         if not r:
             checkpoint(status='not_handled')
+            route_log(TURN, 'fast', 'not_handled')
             sys.exit(1)
         TURN['path'] = 'shortcut' if getattr(fast, 'shortcut', None) else 'instant'
         if r.startswith('The user said no.'): end_turn('cancelled', emit=False)
@@ -10053,16 +10141,9 @@ def main():
     if args[:1] == ['--timer-done'] and len(args) == 2:   # a timer's own shell, right after it went off
         return timer_done(args[1])
     if args == ['--tasks']:   # the one task list, newest first (for the Control Room)
-        return print(json.dumps({'tasks': task_list()}, ensure_ascii=False))
+        return print(json.dumps({'tasks': task_list(), 'problems': task_problems()}, ensure_ascii=False))
     if args == ['--routes']:   # the last 50 asks and the path each took
-        try:
-            with open(os.path.join(DIR, 'routes.jsonl'), encoding='utf-8', errors='replace') as f: lines = f.readlines()[-50:]
-        except OSError: lines = []
-        rows = []
-        for line in lines:
-            try: rows.append(json.loads(line))
-            except ValueError: pass
-        return print(json.dumps({'routes': rows}, ensure_ascii=False))
+        return print(json.dumps({'routes': routes(), 'problems': task_problems()}, ensure_ascii=False))
     if args[:1] == ['--newsroom-show'] and len(args) > 1:   # after "show my briefing": wait for that short answer, then fill the box
         time.sleep(1.5)
         with open(args[1]) as f: text = f.read()

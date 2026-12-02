@@ -94,8 +94,8 @@ class CompactTests(Scratch):
                 {'event': 'task.created', 'id': 'old-live', 'at': old}, {'event': 'task.started', 'id': 'old-live', 'at': old + 1},
                 {'event': 'task.created', 'id': 'recent', 'at': time.time() - 86400}, {'event': 'task.failed', 'id': 'recent', 'at': time.time() - 86000}]
         with open(a.tasks_path(), 'w') as f: f.writelines(json.dumps(r) + '\n' for r in rows)
-        a.tasks_compact()
-        self.assertEqual({r['id'] for r in self.events()}, {'old-live', 'recent'})
+        with mock.patch.object(a, 'TASK_COMPACT_BYTES', 10): a.task_event('task.created', 'new')   # the next write trims
+        self.assertEqual({r['id'] for r in self.events()}, {'old-live', 'recent', 'new'})
         self.assertEqual(stat.S_IMODE(os.stat(a.tasks_path()).st_mode), 0o600)
 
     def test_many_writers_lose_nothing_even_while_compacting(self):
@@ -141,6 +141,9 @@ class TimerTests(Scratch):
         for bad in ('newsroom-0123456789ab', 'timer-../../x', 'timer-0123456789ab'):
             a.timer_done(bad)
         self.assertEqual(self.events(), [])
+        a.task_event('task.created', 'timer-NOT A ID', kind='timer'); a.task_event('task.started', 'timer-NOT A ID')
+        a.timer_done('timer-NOT A ID')   # only the ids F.R.I.D.A.Y makes, even for a timer the list knows
+        self.assertEqual(self.task('timer-NOT A ID')['status'], 'running')
         a.task_event('task.created', 'timer-0123456789ab', kind='timer'); a.task_event('task.cancelled', 'timer-0123456789ab')
         a.timer_done('timer-0123456789ab')
         self.assertEqual(self.task('timer-0123456789ab')['status'], 'cancelled')
@@ -222,9 +225,7 @@ class AgentTaskTests(Scratch):
 
 class RouteTests(Scratch):
     def routes(self):
-        path = os.path.join(self.dir.name, 'routes.jsonl')
-        if not os.path.exists(path): return []
-        with open(path) as f: return [json.loads(l) for l in f]
+        return a.routes()
 
     def tearDown(self):
         a.TURN.clear()
@@ -263,7 +264,7 @@ class CommandLineTests(Scratch):
         self.assertEqual(out.returncode, 0, out.stderr); return json.loads(out.stdout)
 
     def test_tasks_and_routes(self):
-        self.assertEqual(self.cli('--tasks'), {'tasks': []}); self.assertEqual(self.cli('--routes'), {'routes': []})
+        self.assertEqual(self.cli('--tasks'), {'tasks': [], 'problems': []}); self.assertEqual(self.cli('--routes'), {'routes': [], 'problems': []})
         a.task_event('task.created', 'x', kind='newsroom', title='News briefing'); a.task_event('task.started', 'x')
         a.begin_turn('hello'); a.log_turn('hello', 'Hi.', time.time()); a.TURN.clear()
         self.assertEqual([(t['id'], t['status']) for t in self.cli('--tasks')['tasks']], [('x', 'running')])
