@@ -2941,6 +2941,159 @@ def quick_time(t):
     return None
 
 
+# F.R.I.D.A.Y task list: every job (agents, Newsroom, timers) is one record, rebuilt from the standard updates in
+# tasks.jsonl (append-only, 0600), so a restart loses nothing. A job that stops reporting past its deadline shows as failed.
+TASK_EVENTS = {'task.created': 'queued', 'task.started': 'running', 'task.progress': None, 'task.waiting': 'waiting',
+               'task.completed': 'done', 'task.failed': 'failed', 'task.cancelled': 'cancelled'}
+TASK_STATUSES = ('queued', 'waiting', 'needs-you', 'running', 'done', 'failed', 'cancelled')
+TASK_ENDED = ('done', 'failed', 'cancelled')
+TASK_FIELDS = ('kind', 'parent', 'agent', 'title', 'ends', 'deadline')
+TASK_KEEP_DAYS = 14
+TASK_COMPACT_BYTES = 1_000_000
+
+
+def tasks_path():
+    return os.path.join(DIR, 'tasks.jsonl')
+
+
+def task_id(kind):
+    return f'{kind}-{uuid.uuid4().hex[:12]}'
+
+
+def task_event(event, identifier, **fields):
+    """Append one standard update. Never raises: a full disk must not stop the job itself."""
+    if event not in TASK_EVENTS: raise ValueError(f'unknown task event {event}')
+    status = fields.get('status')
+    if status is not None and status not in TASK_STATUSES: raise ValueError(f'unknown task status {status}')
+    row = {'event': event, 'id': identifier, 'at': round(time.time(), 3), **{k: v for k, v in fields.items() if v is not None}}
+    try:
+        os.makedirs(DIR, mode=0o700, exist_ok=True)
+        lock = os.open(os.path.join(DIR, 'tasks.lock'), os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)   # writers and the compactor take turns, so nothing lands in a replaced file
+            fd = os.open(tasks_path(), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            try: os.write(fd, (json.dumps(row, ensure_ascii=False) + '\n').encode())
+            finally: os.close(fd)
+            if os.path.getsize(tasks_path()) > TASK_COMPACT_BYTES: tasks_compact()
+        finally: os.close(lock)
+    except OSError:
+        pass
+    return row
+
+
+def task_rows(path=None):
+    try:
+        with open(path or tasks_path(), encoding='utf-8', errors='replace') as f: lines = f.readlines()
+    except OSError:
+        return []
+    rows = []
+    for line in lines:
+        try: row = json.loads(line)
+        except ValueError: continue   # a torn last line from a crash is skipped, never fatal
+        if isinstance(row, dict) and row.get('event') in TASK_EVENTS and isinstance(row.get('id'), str) and isinstance(row.get('at'), (int, float)):
+            rows.append(row)
+    return rows
+
+
+def task_fold(rows, now=None):
+    """The standard updates -> {id: record}. Replaying the same update twice changes nothing."""
+    now = time.time() if now is None else now
+    tasks = {}
+    for row in rows:
+        event, at = row['event'], row['at']
+        t = tasks.get(row['id'])
+        if t is None:
+            t = tasks[row['id']] = {'id': row['id'], 'kind': 'task', 'parent': None, 'agent': None, 'title': '', 'status': 'queued',
+                                    'progress': '', 'retries': 0, 'created': at, 'updated': at, 'ended': None, 'why': ''}
+        for key in TASK_FIELDS:
+            if key in row: t[key] = row[key]
+        if isinstance(row.get('progress'), str): t['progress'] = row['progress'][:200]
+        status = row.get('status') if row.get('status') in TASK_STATUSES else TASK_EVENTS[event]
+        if event == 'task.created' and t['updated'] != at and t['status'] != 'queued': status = None   # a repeated "created" keeps the progress made
+        ignored = status in TASK_ENDED and t['status'] in TASK_ENDED   # a finished job keeps its outcome unless it is resumed first
+        if ignored: status = None
+        if status and status != t['status']:
+            if t['status'] in TASK_ENDED and status not in TASK_ENDED: t['retries'] += 1; t['ended'] = None; t['why'] = ''   # resumed
+            if status in TASK_ENDED: t['ended'] = at
+            t['status'] = status
+        if isinstance(row.get('why'), str) and row['why'] and not ignored: t['why'] = row['why'][:200]
+        t['updated'] = max(t['updated'], at)
+    for t in tasks.values():   # no silent failures: past its deadline with no word is a failure, with the reason
+        if t['status'] not in TASK_ENDED and isinstance(t.get('deadline'), (int, float)) and now > t['deadline']:
+            t.update(status='failed', ended=t['deadline'], why=t['why'] or ('It never reported going off.' if t['kind'] == 'timer' else 'It stopped reporting.'))
+    return tasks
+
+
+def task_list(now=None, limit=100):
+    """Newest first: what is live, then what ended."""
+    tasks = sorted(task_fold(task_rows(), now).values(), key=lambda t: t['updated'], reverse=True)
+    live = [t for t in tasks if t['status'] not in TASK_ENDED]
+    return (live + [t for t in tasks if t['status'] in TASK_ENDED])[:limit]
+
+
+def tasks_compact(now=None):
+    """Called with tasks.lock held: drop updates of jobs that ended more than TASK_KEEP_DAYS ago."""
+    now = time.time() if now is None else now
+    rows = task_rows()
+    tasks = task_fold(rows, now)
+    gone = {i for i, t in tasks.items() if t['status'] in TASK_ENDED and now - (t['ended'] or t['updated']) > TASK_KEEP_DAYS * 86400}
+    keep = [r for r in rows if r['id'] not in gone]
+    with tempfile.NamedTemporaryFile('w', dir=DIR, delete=False, encoding='utf-8') as f:
+        os.fchmod(f.fileno(), 0o600)
+        f.writelines(json.dumps(r, ensure_ascii=False) + '\n' for r in keep); tmp = f.name
+    os.replace(tmp, tasks_path())
+
+
+AGENT_TASK = {'offered': ('task.waiting', 'waiting'), 'queued': ('task.waiting', 'queued'), 'running': ('task.started', 'running'),
+              'needs-you': ('task.waiting', 'needs-you'), 'waiting-screen': ('task.waiting', 'waiting'),
+              'done': ('task.completed', 'done'), 'failed': ('task.failed', 'failed'), 'stopped': ('task.cancelled', 'cancelled')}
+
+
+def agent_task_update(row, seen):
+    """An agent's row -> the standard updates for what changed since `seen` (id -> (status, step, at)), which it updates."""
+    mapped = AGENT_TASK.get(row.get('status'))
+    if not mapped or not row.get('id'): return []
+    identifier, (event, status), step = 'agent-' + row['id'], mapped, str(row.get('step') or '')[:200]
+    last = seen.get(row['id'])
+    timing = row.get('turn_timing') or next(iter((row.get('turn_timings') or {}).values()), {})
+    parent = 'ask-' + timing['id'] if isinstance(timing, dict) and timing.get('id') else None
+    out = []
+    if last is None:
+        out.append(task_event('task.created', identifier, kind='agent', title=str(row.get('title') or '')[:120], parent=parent,
+                              agent=row.get('named') if isinstance(row.get('named'), str) else None))
+    if last is None or last[0] != row['status']:
+        why = str(row.get('result') or row.get('step') or '')[:200] if status in ('failed', 'cancelled') else None
+        out.append(task_event(event, identifier, status=status, progress=step or None, why=why))
+    elif status == 'running' and step and step != last[1] and time.time() - last[2] >= 1:   # steps, at most one a second
+        out.append(task_event('task.progress', identifier, progress=step))
+    else:
+        return out
+    seen[row['id']] = (row['status'], step, time.time())
+    return out
+
+
+def turn_route(turn, status=None):
+    if (status or turn.get('status')) == 'handed_off' or turn.get('handoff_ids'): return 'agent'
+    return 'fast' if turn.get('path') in ('instant', 'shortcut') else 'chat'
+
+
+def route_log(turn, route, outcome):
+    """One line per ask: which path it took (fast, chat or agent), how long, and how it ended."""
+    if not turn or turn.get('_routed') or not turn.get('id'): return
+    turn['_routed'] = True
+    secs = round(time.monotonic() - turn['_monotonic'], 3) if '_monotonic' in turn else turn.get('secs')
+    row = {'at': time.strftime('%Y-%m-%d %H:%M:%S'), 'ask': 'ask-' + turn['id'], 'route': route, 'how': turn.get('path') or 'model',
+           'model': turn.get('model'), 'secs': secs, 'outcome': outcome, 'words': str(turn.get('task') or '')[:120]}
+    if route == 'agent': row['handoffs'] = len(turn.get('handoff_ids', []))   # its agents' tasks name this ask as their parent
+    try:
+        os.makedirs(DIR, mode=0o700, exist_ok=True)
+        fd = os.open(os.path.join(DIR, 'routes.jsonl'), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try: os.write(fd, (json.dumps(row, ensure_ascii=False) + '\n').encode())
+        finally: os.close(fd)
+    except OSError:
+        pass
+
+
 # Timers and alarms: a detached `sleep` that chimes, speaks and posts a notification; F.R.I.D.A.Y can quit meanwhile.
 def timers_path():
     return os.path.join(DIR, 'friday-timers.json')
@@ -2975,9 +3128,14 @@ def span(seconds):
 def start_timer(seconds, label, done):
     chime = 'afplay /System/Library/Sounds/Glass.aiff'
     note = 'display notification ' + json.dumps(done) + ' with title "F.R.I.D.A.Y"'
-    script = f'sleep {int(seconds)}; {chime}; {chime}; say {shlex.quote(done)}; osascript -e {shlex.quote(note)}; {chime}'
+    identifier = task_id('timer')
+    script = (f'sleep {int(seconds)}; {chime}; {chime}; say {shlex.quote(done)}; osascript -e {shlex.quote(note)}; {chime}; '
+              f'/bin/sh {shlex.quote(ME)} --timer-done {identifier}')   # the task list hears it went off
     p = subprocess.Popen(['/bin/sh', '-c', script], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    save_timers(timers() + [{'pid': p.pid, 'ends': time.time() + seconds, 'label': label}])
+    ends = time.time() + seconds
+    save_timers(timers() + [{'pid': p.pid, 'ends': ends, 'label': label, 'task': identifier}])
+    task_event('task.created', identifier, kind='timer', title=label, ends=round(ends, 3), deadline=round(ends + 300, 3))
+    task_event('task.started', identifier, progress=f'Goes off at {datetime.fromtimestamp(ends).strftime("%-I:%M %p")}')
     fast.cmds = []
 
 
@@ -3007,6 +3165,7 @@ def quick_timer(t):
         for r in rows:
             try: os.killpg(r['pid'], signal.SIGTERM)
             except (OSError, KeyError, TypeError): pass
+            if isinstance(r.get('task'), str): task_event('task.cancelled', r['task'], why='You cancelled it.')
         save_timers([])
         if not rows: return 'There are no timers running.'
         return f"Cancelled {len(rows)} timers and alarms." if len(rows) > 1 else f"Cancelled your {rows[0]['label']}."
@@ -4169,6 +4328,28 @@ def newsroom(speak=True, now=None):
     subprocess.run(['open', page], capture_output=True)   # the app isn't running: a page to read along instead
     if speak: news_spoken(news_speak(script))
     return path
+
+
+def newsroom_task():
+    """--newsroom as one job in the task list."""
+    identifier = task_id('newsroom')
+    task_event('task.created', identifier, kind='newsroom', title='News briefing', deadline=round(time.time() + 900, 3))
+    task_event('task.started', identifier, progress='Gathering the news')
+    try:
+        path = newsroom()
+    except BaseException as error:
+        task_event('task.failed', identifier, why=f'It crashed ({type(error).__name__}).')
+        raise
+    if path: task_event('task.completed', identifier, progress='Briefing ready')
+    else: task_event('task.failed', identifier, why='No news source could be reached.')
+    return path
+
+
+def timer_done(identifier):
+    """Only a known, still-running timer can be marked as gone off."""
+    if not re.fullmatch(r'timer-[0-9a-f]{12}', identifier): return
+    t = task_fold(task_rows(), now=0).get(identifier)   # late (the Mac slept) still counts as gone off
+    if t and t['kind'] == 'timer' and t['status'] not in TASK_ENDED: task_event('task.completed', identifier, progress='Went off')
 
 
 NEWS_AGENT = 'com.friday.newsroom'
@@ -5817,6 +5998,7 @@ def end_turn(status='cancelled', emit=True):
         elapsed = round(now - TURN['_monotonic'], 3) if '_monotonic' in TURN else None
         phases = {'done_secs': elapsed} if elapsed is not None and status != 'handed_off' else {}
         checkpoint(status=status, outcome=turn_outcome({**TURN, 'status': status, 'outcome': None}), **phases)
+        route_log(TURN, turn_route(TURN, status), status)
     if TURN and emit:
         ask_done(TURN, final=True)
 
@@ -5841,7 +6023,9 @@ def log_turn(task, reply, started, cost=0, steps=0, ran=(), pics=0, *, model=Non
         row['outcome'] = turn_outcome({**row, 'status': 'completed' if status == 'running' else status})
         TURN.update(row, status='completed' if status == 'running' else status,
                     confirmed=not os.environ.get('ATTICUS_COMMIT') or os.path.exists(os.environ['ATTICUS_COMMIT']))
+        TURN['route'] = turn_route(TURN)
         append_log({k: v for k, v in TURN.items() if not k.startswith('_')})
+        route_log(TURN, TURN['route'], TURN['status'])
         ask_done(TURN)
     else:
         append_log(row)
@@ -6741,6 +6925,7 @@ class Agents:
             self.stop_process(row['id']); self.offers.discard(row['id'])
             self.pings = [i for i in self.pings if i != row['id']]
             if self.idle is row: self.idle = None
+            self.task_update(row)
             # Keep evidence in the existing supervisor-owned gate folder; never recreate lost task state.
             try: private_json(os.path.join(agent_gate_dir(row['directory']), 'terminal.json'), row)
             except OSError: pass   # the whole data root may also have disappeared; the service still reports the loss
@@ -6756,12 +6941,17 @@ class Agents:
             f.write(json.dumps({'at': time.time(), **event}, ensure_ascii=False) + '\n'); f.flush()
         return True
 
+    def task_update(self, row):
+        try: agent_task_update(row, self.__dict__.setdefault('task_seen', {}))
+        except Exception: pass   # the task list must never stop an agent's own work
+
     def save(self, row):
         if row.get('turn_timing'):
             row.setdefault('turn_timings', {})[row['handoffId']] = row.pop('turn_timing')
         if row.get('status') in ('done', 'failed', 'stopped'):
             for identifier, origin in row.pop('turn_timings', {}).items():
                 log_handoff_result({**row, 'handoffId': identifier, 'turn_timing': origin})
+        if row.get('status') != 'idle': self.task_update(row)   # the one task list hears every change
         if row.get('_directoryLost') or row.get('status') == 'idle': return   # prewarming is process state, not agent history
         try:
             private_json(os.path.join(row['directory'], 'state.json'), row)
@@ -9833,6 +10023,7 @@ def main():
         if not r:
             checkpoint(status='not_handled')
             sys.exit(1)
+        TURN['path'] = 'shortcut' if getattr(fast, 'shortcut', None) else 'instant'
         if r.startswith('The user said no.'): end_turn('cancelled', emit=False)
         elif failed_action_reply(r, bool(getattr(fast, 'cmds', []))): end_turn('failed', emit=False)
         remember_turn(' '.join(args[1:]), r, getattr(fast, 'shortcut', None))
@@ -9858,7 +10049,20 @@ def main():
     if args[:1] == ['--control-state']:   # F.R.I.D.A.Y Control Room: the window's live readings
         return print(json.dumps(control_state(), ensure_ascii=False))
     if args[:1] == ['--newsroom']:   # F.R.I.D.A.Y: the spoken briefing ("brief me", or the daily LaunchAgent)
-        return print(newsroom() or 'No briefing.')
+        return print(newsroom_task() or 'No briefing.')
+    if args[:1] == ['--timer-done'] and len(args) == 2:   # a timer's own shell, right after it went off
+        return timer_done(args[1])
+    if args == ['--tasks']:   # the one task list, newest first (for the Control Room)
+        return print(json.dumps({'tasks': task_list()}, ensure_ascii=False))
+    if args == ['--routes']:   # the last 50 asks and the path each took
+        try:
+            with open(os.path.join(DIR, 'routes.jsonl'), encoding='utf-8', errors='replace') as f: lines = f.readlines()[-50:]
+        except OSError: lines = []
+        rows = []
+        for line in lines:
+            try: rows.append(json.loads(line))
+            except ValueError: pass
+        return print(json.dumps({'routes': rows}, ensure_ascii=False))
     if args[:1] == ['--newsroom-show'] and len(args) > 1:   # after "show my briefing": wait for that short answer, then fill the box
         time.sleep(1.5)
         with open(args[1]) as f: text = f.read()
@@ -10039,6 +10243,7 @@ def main():
         quick = ' '.join(done + [quick])
         if warm:
             stop_claude(warm)
+        TURN['path'] = 'shortcut' if getattr(fast, 'shortcut', None) else 'instant'
         if quick_cancelled: end_turn('cancelled', emit=False)
         elif quick_failed: end_turn('failed', emit=False)
         remember_turn(task, quick, getattr(fast, 'shortcut', None))
