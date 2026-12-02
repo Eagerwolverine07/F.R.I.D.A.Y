@@ -80,21 +80,34 @@ def is_helper(cmd): return 'atticus.py' in cmd and ('Atticus.app' in cmd or 'F.R
 def is_claude(cmd): return bool(re.search(r'(^|/)claude(\s|$)|@anthropic-ai/claude-code|claude-code/cli', cmd))
 
 
+def other_app(cmd):
+    """A process inside another app's bundle (Claude, Chrome, ...) is that app's memory, even when F.R.I.D.A.Y opened it."""
+    m = re.match(r'(/[^ ]*?/)?([^/]+)\.app/', cmd)
+    return bool(m) and m.group(2) != 'Atticus' and not cmd.startswith(('/System/', '/usr/', '/Library/Apple/'))
+
+
 def friday_pids(rows, env, responsible):
-    """F.R.I.D.A.Y's processes: the app, its helpers, anything carrying its environment, their children, and its WebKit pages."""
+    """F.R.I.D.A.Y's processes -> why each counts: the app, its helpers, anything carrying its environment,
+    their children, and pages macOS holds her responsible for. Other apps' processes never count."""
     apps = {p for p, r in rows.items() if is_app(r['cmd'])}
-    members = set(apps) | {p for p, r in rows.items() if is_helper(r['cmd'])} | (set(env) & set(rows))
+    why = {p: 'her app' for p in apps}
+    why.update({p: 'her helper' for p, r in rows.items() if p not in why and is_helper(r['cmd'])})
+    why.update({p: 'her settings in its environment' for p in env if p in rows and p not in why})
     if not env:   # environment unreadable: fall back to F.R.I.D.A.Y's words in Claude's command line
-        members |= {p for p, r in rows.items() if is_claude(r['cmd']) and re.search(r'F\.R\.I\.D\.A\.Y|Atticus|ATTICUS', r['cmd'])}
+        why.update({p: 'her words in its command' for p, r in rows.items() if p not in why and is_claude(r['cmd'])
+                    and re.search(r'F\.R\.I\.D\.A\.Y|Atticus|ATTICUS', r['cmd'])})
     if responsible:
-        members |= {p for p in rows if p not in members and responsible(p) in apps}
+        why.update({p: 'macOS says she owns it' for p in rows if p not in why and responsible(p) in apps})
+    why = {p: w for p, w in why.items() if not other_app(rows[p]['cmd'])}
     children = {}
     for p, r in rows.items(): children.setdefault(r['ppid'], []).append(p)
-    todo = list(members)
+    todo = list(why)
     while todo:
-        for child in children.get(todo.pop(), []):
-            if child not in members: members.add(child); todo.append(child)
-    return members
+        parent = todo.pop()
+        for child in children.get(parent, []):
+            if child not in why and not other_app(rows[child]['cmd']):
+                why[child] = f'started by pid {parent}'; todo.append(child)
+    return why
 
 
 def agent_state(agent_id, data=DATA):
@@ -129,7 +142,8 @@ def label(pid, rows, env, now, data=DATA):
         return 'Claude (one-off helper)', 'claude' + extra
     if is_app(cmd): return ('Hands helper', 'hands') if '--hands' in cmd else ('The app itself (voice, windows)', 'Atticus')
     if 'com.apple.WebKit.WebContent' in cmd: return 'Window pages (WebKit)', 'one per loaded window'
-    if 'com.apple.WebKit' in cmd: return 'WebKit shared (graphics, network)', cmd.rsplit('/', 1)[-1].split()[0]
+    if 'localspeechrecognition' in cmd: return 'Apple speech (her hearing)', 'localspeechrecognition'
+    if 'com.apple.WebKit' in cmd or 'SafariPlatformSupport' in cmd: return 'WebKit shared (graphics, network)', cmd.rsplit('/', 1)[-1].split()[0]
     if is_helper(cmd):
         mode = re.search(r'atticus\.py\S*\s+(--[\w-]+)', cmd)
         return f'Python helper {mode.group(1) if mode else "(main)"}', ''
@@ -156,6 +170,21 @@ def installed_commit():
     except (OSError, ValueError, plistlib.InvalidFileException): return '?', '?'
 
 
+def recent_agents(env, members, now, data=DATA, hours=24):
+    """Status and times of her agents from the last day (no titles or content), and whether each still has a process."""
+    alive = {env[p].get('ATTICUS_AGENT') for p in members if p in env}
+    found = []
+    try: names = os.listdir(os.path.join(data, 'agents'))
+    except OSError: return ['  (no agent records found)']
+    for name in names:
+        state = agent_state(name, data)
+        if not state or now - (state.get('created') or 0) > hours * 3600: continue
+        clock = lambda t: time.strftime('%H:%M:%S', time.localtime(t)) if t else '-'
+        found.append((state.get('created') or 0, f"  {name[:8]}  started {clock(state.get('created'))}  ended {clock(state.get('ended'))}"
+                      f"  {state.get('status', '?'):<9} process now: {'yes' if name in alive else 'no'}"))
+    return [line for _, line in sorted(found)[-8:]] or ['  (none in the last 24 hours)']
+
+
 def fmt_age(secs):
     return f'{secs // 3600}h{secs % 3600 // 60:02d}m' if secs >= 3600 else f'{secs // 60}m{secs % 60:02d}s'
 
@@ -170,7 +199,7 @@ def report(rows, env, footprint, responsible, moment, now, system, commit, data=
         group, detail = label(p, rows, env, now, data)
         g = groups.setdefault(group, {'mb': 0, 'n': 0})
         g['mb'] += size(p) / MB; g['n'] += 1
-        lines.append(f'  {size(p) / MB:7.0f}  {fmt_age(rows[p]["age"]):>7}  {group}: {detail}  [pid {p}]')
+        lines.append(f'  {size(p) / MB:7.0f}  {fmt_age(rows[p]["age"]):>7}  {group}: {detail}  [pid {p}, {members[p]}]')
     total = sum(g['mb'] for g in groups.values())
     others = {}
     for p, r in rows.items():
@@ -185,6 +214,7 @@ def report(rows, env, footprint, responsible, moment, now, system, commit, data=
         out += [f'F.R.I.D.A.Y total: {total:.0f} MB in {len(members)} processes', '', 'By kind (MB, count):']
         out += [f'  {g["mb"]:7.0f}  x{g["n"]:<3} {name}' for name, g in sorted(groups.items(), key=lambda kv: -kv[1]['mb'])]
         out += ['', 'Each process (MB, running for, what):'] + lines + ['']
+    out += ['Her agents in the last 24 hours:'] + recent_agents(env, members, now, data) + ['']
     out += ['Biggest other apps (MB):'] + [f'  {mb:7.0f}  {name}' for name, mb in sorted(others.items(), key=lambda kv: -kv[1])[:8]]
     out += ['DATA ' + json.dumps({'moment': moment, 'at': int(now), 'commit': commit[0], 'total_mb': round(total), **system,
                                   'groups': {k: [round(v['mb']), v['n']] for k, v in groups.items()}}), '', '']
