@@ -426,6 +426,10 @@ class ArtTests(Scratch):
 class WholeScreenTests(Scratch):
     """One stalled or broken reading must never take the whole Command Center down with it."""
 
+    def setUp(self):
+        super().setUp()   # this Mac's own readings differ from a test machine's: pin the one we assert on
+        p = mock.patch.object(a, 'control_system', return_value={'cpu': 11}); p.start(); self.addCleanup(p.stop)
+
     def test_a_failing_music_reading_leaves_every_other_panel_standing(self):
         with mock.patch.object(a, 'control_music', side_effect=OSError('Spotify went away')):
             state = a.control_state()
@@ -499,6 +503,10 @@ class MusicButtonTests(Scratch):
 
 class DeadlineTests(Scratch):
     """A reading that sticks must not freeze the screen: it gives up and shows what it has."""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(a, 'control_system', return_value={'cpu': 11}); p.start(); self.addCleanup(p.stop)
 
     def test_a_stuck_reading_gives_up_and_hands_over_what_it_gathered(self):
         with mock.patch.object(a, 'CONTROL_DEADLINE', 1), mock.patch.object(a, 'control_feed', side_effect=lambda: time.sleep(30)):
