@@ -534,3 +534,25 @@ class DeadlineTests(Scratch):
              mock.patch('builtins.print') as out:
             a.main()
         timed.assert_called_once(); out.assert_called_once_with('{"ok": 1}')
+
+
+class SilentFailureTests(Scratch):
+    """A panel that goes blank must always leave a trail: this is how the music failure stayed invisible for hours."""
+
+    def test_a_cached_reading_that_fails_is_written_down(self):
+        with mock.patch.object(a, 'spotify_connected', return_value=True), \
+             mock.patch.object(a, 'spotify_api', side_effect=a.SpotifyError(401, 'The access token expired')):
+            self.assertIsNone(a.control_cached('music', 9, a.control_music))
+        log = open(os.path.join(self.dir.name, 'tasks-problems.log')).read()
+        self.assertIn('could not read music', log); self.assertIn('The access token expired', log)
+
+    def test_the_last_good_reading_is_still_preferred_over_nothing(self):
+        a.private_json(os.path.join(self.dir.name, 'control-music.json'), {'title': 'Bad Habit'})
+        os.utime(os.path.join(self.dir.name, 'control-music.json'), (0, 0))   # long stale
+        with mock.patch.object(a, 'control_music', side_effect=OSError('offline')):
+            self.assertEqual(a.control_cached('music', 9, a.control_music), {'title': 'Bad Habit'})
+        self.assertIn('could not read music', open(os.path.join(self.dir.name, 'tasks-problems.log')).read())
+
+    def test_a_good_reading_writes_nothing_to_the_problem_log(self):
+        a.control_cached('music', 9, lambda: {'connected': False})
+        self.assertFalse(os.path.exists(os.path.join(self.dir.name, 'tasks-problems.log')))

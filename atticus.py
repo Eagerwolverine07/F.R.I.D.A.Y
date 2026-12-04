@@ -3619,7 +3619,9 @@ def control_cached(name, ttl, make):
             with open(path) as f: return json.load(f)
     except (OSError, ValueError): pass
     try: value = make()
-    except Exception: value = None
+    except Exception as error:
+        task_problem(f'Control Room could not read {name}: {type(error).__name__}: {error}')   # never silently: a blank panel must leave a trail
+        value = None
     if value is None:
         try:
             with open(path) as f: return json.load(f)
