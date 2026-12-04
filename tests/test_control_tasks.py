@@ -212,6 +212,9 @@ class PageWiringTests(unittest.TestCase):
         self.assertNotIn('s.agents', PAGE); self.assertNotIn('s.timers', PAGE)
         self.assertIn("needs ? needs + ' NEED YOU' : active.length ? active.length + ' RUNNING' : ''", update)
 
+    def test_reactor_is_thirty_percent_smaller(self):
+        self.assertIn('.reactor{position:relative;width:min(70%,43.4vh);aspect-ratio:1}', PAGE)   # 0.7 × (100%, 62vh)
+
     def test_light_on_the_mac(self):
         self.assertIn('body.paused .layer,body.paused .cur{animation-play-state:paused}', PAGE)
         self.assertIn('@media (prefers-reduced-motion:reduce){.layer,.cur{animation:none}}', PAGE)

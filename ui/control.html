@@ -28,7 +28,7 @@ h2 small{font-size:11px;letter-spacing:2px;color:var(--rose)}
 
 #mode{font-size:16px;letter-spacing:10px;margin-right:-10px;color:var(--gold)}
 @keyframes spin{to{transform:rotate(360deg)}}@keyframes pulse{0%,100%{opacity:.85;transform:scale(1)}50%{opacity:1;transform:scale(1.08)}}
-.reactor{position:relative;width:min(100%,62vh);aspect-ratio:1}
+.reactor{position:relative;width:min(70%,43.4vh);aspect-ratio:1}   /* 30% smaller than the first build (100%, 62vh) */
 .layer{position:absolute;inset:0;width:100%;height:100%;will-change:transform}   /* each spinning part is its own GPU layer: turned, never redrawn */
 .r1{animation:spin 40s linear infinite}.r2{animation:spin 24s linear infinite reverse}.r3{animation:spin 12s linear infinite}.r2b{animation:spin 8s linear infinite reverse}
 .core{animation:pulse 2.4s ease-in-out infinite}.lvl{animation:pulse 3s ease-in-out infinite}
