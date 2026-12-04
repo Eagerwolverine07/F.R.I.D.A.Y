@@ -34,18 +34,21 @@ h2 small{font-size:11px;letter-spacing:2px;color:var(--rose)}
 .core{animation:pulse 2.4s ease-in-out infinite}.lvl{animation:pulse 3s ease-in-out infinite}
 body.busy .r3{animation-duration:3s}body.busy .r2b{animation-duration:2s}
 body.hear .lvl,body.talk .lvl{animation-duration:.5s}body.talk .core{animation-duration:.8s}
-body.paused .layer{animation-play-state:paused}
+body.paused .layer,body.paused .cur{animation-play-state:paused}
 .scroll{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--edge) transparent;padding-right:4px}
 .scroll::-webkit-scrollbar{width:6px}.scroll::-webkit-scrollbar-thumb{background:var(--edge);border-radius:3px}
 .talk-log{display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.5}
 .talk-log p{margin:0}.you{color:var(--soft)}.fri{color:var(--text)}
-#agents{display:flex;flex-direction:column;gap:10px;font-size:12px}
+#agents{display:flex;flex-direction:column;gap:10px;font-size:12px;flex:1;min-height:0;overflow-y:auto}
+.task.ended{opacity:.8}.why{color:var(--dim);font-size:11px;margin-top:3px;letter-spacing:.5px}
+.log{color:var(--dim);font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.log b{font-weight:400;color:var(--gold)}
+@keyframes blink{50%{opacity:0}}.cur{color:var(--gold);animation:blink 1s steps(1) infinite}
 .empty{color:var(--dim);font-size:12px}
 form{display:flex;align-items:center;gap:12px;border:1px solid var(--glow);border-radius:8px;padding:0 18px;height:52px;background:var(--panel)}
 form span{color:var(--gold);font-size:19px}
 input{flex:1;background:transparent;border:0;outline:none;color:var(--text);font:15px "SF Mono",Menlo,monospace;letter-spacing:1px}
 input::placeholder{color:var(--dim)}
-@media (prefers-reduced-motion:reduce){.layer{animation:none}}
+@media (prefers-reduced-motion:reduce){.layer,.cur{animation:none}}
 </style></head>
 <body>
 <div class="wrap">
@@ -76,7 +79,7 @@ input::placeholder{color:var(--dim)}
 </div>
 <div class="col">
 <section style="flex:1.2;display:flex;flex-direction:column"><h2>TRANSCRIPT</h2><div class="scroll" id="talkBox"><div class="talk-log" id="talk"><p class="empty">Nothing yet today.</p></div><div class="talk-log" id="live" style="margin-top:10px"></div></div></section>
-<section style="flex:1"><h2>AGENTS <small id="running"></small></h2><div id="agents"><p class="empty">No agents running.</p></div></section>
+<section style="flex:1;display:flex;flex-direction:column;min-height:0"><h2>AGENTS <small id="running"></small></h2><div id="agents"><p class="empty">Nothing running.</p></div></section>
 </div>
 </main>
 <form id="ask"><span aria-hidden="true">›</span><input id="text" aria-label="Ask F.R.I.D.A.Y" placeholder="Type to ask, or just say “Friday”…   (Enter to send · Esc to close)" autocomplete="off"></form>
@@ -96,6 +99,29 @@ setInterval(tick, 1000); tick()
 const atBottom = () => { const b = $('talkBox'); return b.scrollHeight - b.scrollTop - b.clientHeight < 48 }
 const stick = was => { if (was) $('talkBox').scrollTop = $('talkBox').scrollHeight }
 function meter(id, v) { if (v == null) return; $(id).style.width = v + '%'; $(id + 'N').textContent = v + '%' }
+const ENDED = ['done', 'failed', 'cancelled']
+const TASK_COLOR = {running:'--gold', 'needs-you':'--rose', failed:'--rose', waiting:'--dim', queued:'--dim', done:'--dim', cancelled:'--dim'}
+function taskName(t) {
+  if (t.kind === 'timer') return 'TIMER · ' + t.title.replace(/ ?timer$/i, '').toUpperCase()
+  if (t.kind === 'newsroom') return 'NEWSROOM'
+  return t.title.toUpperCase()
+}
+function taskState(t) {
+  if (t.kind === 'timer' && t.left != null) return mmss(t.left * 1000) + ' LEFT'
+  if (t.status === 'running') return (t.step || 'running').toUpperCase()
+  if (t.status === 'done' && t.kind === 'timer') return 'WENT OFF'
+  return t.status === 'needs-you' ? 'NEEDS YOU' : t.status.toUpperCase()
+}
+function taskRows(s) {
+  const rows = (s.tasks || []).map(t => `<div class="task${ENDED.includes(t.status) ? ' ended' : ''}"><div class="row"><span>${esc(taskName(t))}</span>` +
+    `<span style="color:var(${TASK_COLOR[t.status] || '--dim'})">${esc(taskState(t))}${t.retries ? esc(' · RETRY ' + t.retries) : ''}</span></div>` +
+    (t.status === 'failed' && t.why ? `<div class="why">${esc(t.why)}</div>` : '') + '</div>')
+  if (s.reading) rows.unshift('<div class="row"><span>NEWSROOM</span><span style="color:var(--gold)">READING ALOUD</span></div>')
+  if (s.problems) rows.push(`<div class="row" style="color:var(--rose)"><span>TASK LIST</span><span>${esc(s.problems + (s.problems === 1 ? ' PROBLEM' : ' PROBLEMS') + ' TODAY')}</span></div>`)
+  if (s.briefing) rows.push(`<div class="row" style="color:var(--dim)"><span>DAILY BRIEFING</span><span>${esc(s.briefing)}</span></div>`)
+  const last = s.last ? `${esc((s.last.at || '').slice(11, 19))} <b>${esc((s.last.route || s.last.outcome || '').toUpperCase())}</b> · ${esc(s.last.words)}` : '<b>friday</b> core online'
+  return (rows.length ? rows.join('') : '<p class="empty">Nothing running.</p>') + `<div class="log">${last}<span class="cur" aria-hidden="true"> ▌</span></div>`
+}
 window.control = {
   update(s) {
     const sys = s.system || {}; meter('cpu', sys.cpu); meter('mem', sys.memory)
@@ -118,12 +144,9 @@ window.control = {
     if (live.heard && t.length && t[t.length - 1].you.trim() === live.heard.trim() && !live.streaming) control.live('reset', '')   // the finished turn is in the log now
     $('talk').innerHTML = t.length ? t.map(r => `<p class="you">YOU › ${esc(r.you)}</p><p class="fri">» ${esc(r.friday)}</p>`).join('') : '<p class="empty">Nothing yet today.</p>'
     stick(wasBottom)
-    const a = s.agents || [], timers = s.timers || [], active = a.filter(r => r.status !== 'done').length + timers.length
-    $('running').textContent = active ? active + ' RUNNING' : ''
-    const rows = a.map(r => `<div class="row"><span>${esc(r.title.toUpperCase())}</span><span style="color:var(${r.status === 'done' ? '--dim' : r.status === 'needs-you' ? '--rose' : '--gold'})">${esc(r.status === 'needs-you' ? 'NEEDS YOU' : r.status === 'done' ? 'DONE' : (r.step || r.status).toUpperCase().slice(0, 28))}</span></div>`)
-      .concat(timers.map(r => `<div class="row"><span>TIMER · ${esc(r.label.toUpperCase())}</span><span style="color:var(--gold)">${mmss(r.left * 1000)} LEFT</span></div>`))
-      .concat(s.briefing ? [`<div class="row" style="color:var(--dim)"><span>DAILY BRIEFING</span><span>${esc(s.briefing)}</span></div>`] : [])
-    $('agents').innerHTML = rows.length ? rows.join('') : '<p class="empty">No agents running.</p>'
+    $('agents').innerHTML = taskRows(s)   // the one task list only: agents, briefings and timers, failures with their reason
+    const active = (s.tasks || []).filter(t => !ENDED.includes(t.status)), needs = active.filter(t => t.status === 'needs-you').length
+    $('running').textContent = needs ? needs + ' NEED YOU' : active.length ? active.length + ' RUNNING' : ''
   },
   live(kind, text) {   // the conversation as it happens: what you said, then her answer as it streams
     if (kind === 'reset') { live.heard = live.answer = ''; live.streaming = false }

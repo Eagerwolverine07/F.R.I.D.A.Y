@@ -39,16 +39,16 @@ class StateTests(unittest.TestCase):
     def test_whole_state_is_json_and_survives_failures(self):
         with open(os.path.join(self.dir, 'log.jsonl'), 'w') as f:
             for i in range(6): f.write(json.dumps({'task': f'q{i}', 'reply': f'a{i}'}) + '\n')
-        os.makedirs(os.path.join(self.dir, 'agents', 'x1'))
-        with open(os.path.join(self.dir, 'agents', 'x1', 'context.json'), 'w') as f:
-            json.dump({'title': 'Inbox triage', 'status': 'running', 'step': 'Reading mail', 'created': time.time()}, f)
+        a.task_event('task.created', 'agent-x1', kind='agent', title='Inbox triage'); a.task_event('task.started', 'agent-x1', progress='Reading mail')
+        a.task_event('task.created', 'timer-1', kind='timer', title='tea', ends=time.time() + 90); a.task_event('task.started', 'timer-1')
         with mock.patch.object(a.subprocess, 'run', side_effect=OSError), mock.patch.object(a, 'weather_data', return_value=None), \
-             mock.patch.object(a, 'spotify_connected', return_value=False), mock.patch.object(a, 'timers', return_value=[{'label': 'tea', 'ends': time.time() + 90}]):
+             mock.patch.object(a, 'spotify_connected', return_value=False):
             state = json.loads(json.dumps(a.control_state()))
         self.assertEqual(state['system'], {})
         self.assertEqual([r['you'] for r in state['transcript']], ['q0', 'q1', 'q2', 'q3', 'q4', 'q5'])
-        self.assertEqual(state['agents'][0]['title'], 'Inbox triage')
-        self.assertEqual(state['timers'][0]['label'], 'tea'); self.assertIn(state['timers'][0]['left'], (89, 90))
+        tasks = {t['title']: t for t in state['tasks']}   # agents and timers both come from the one task list
+        self.assertEqual(tasks['Inbox triage']['step'], 'Reading mail')
+        self.assertIn(tasks['tea']['left'], (89, 90))
         self.assertEqual(state['music'], {'connected': False})
 
     def test_now_playing(self):
@@ -84,7 +84,7 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(PAGE.count('<line x1'), PAGE.count('<line x1'))
         self.assertIn('id="spec"', PAGE); self.assertNotIn("setAttribute('d'", PAGE)   # the outer ring itself never bends
         self.assertIn("prefers-reduced-motion: reduce)').matches", PAGE)
-        for field in ('r.you', 'r.friday', 'r.title.toUpperCase()', 'r.label.toUpperCase()'):
+        for field in ('r.you', 'r.friday', 'taskName(t)', 'taskState(t)', 't.why', 's.last.words'):
             self.assertIn('esc(' + field + ')', PAGE)
 
     def test_wake_word_stays_in_the_control_room(self):
@@ -104,7 +104,7 @@ class WiringTests(unittest.TestCase):
         self.assertIn('.layer{position:absolute;inset:0;width:100%;height:100%;will-change:transform}', PAGE)
         self.assertNotIn('<g class="r1">', PAGE)
         self.assertIn('if (wave.still || document.body.classList.contains(\'paused\')) { wave.running = false; return }', PAGE)
-        self.assertIn('body.paused .layer{animation-play-state:paused}', PAGE); self.assertIn('pause(on)', PAGE)
+        self.assertIn('body.paused .layer,body.paused .cur{animation-play-state:paused}', PAGE); self.assertIn('pause(on)', PAGE)
         room = SWIFT[SWIFT.index('final class ControlRoom'):SWIFT.index('let app = App()')]
         for piece in ('windowDidChangeOcclusionState', 'windowDidMiniaturize', 'p.qualityOfService = .background', 'withTimeInterval: 5,'):
             self.assertIn(piece, room)

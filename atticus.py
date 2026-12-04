@@ -3641,19 +3641,33 @@ def control_music():
             'playing': bool(now.get('is_playing')), 'at': now.get('progress_ms') or 0, 'length': item.get('duration_ms') or 0}
 
 
-def control_agents():
-    root, rows = os.path.join(DIR, 'agents'), []
-    try: names = os.listdir(root)
-    except OSError: names = []
-    for name in names:
-        try:
-            with open(os.path.join(root, name, 'context.json')) as f: row = json.load(f)
-        except (OSError, ValueError): continue
-        status, ended = row.get('status', ''), row.get('ended') or 0
-        if status in ('running', 'queued', 'needs-you', 'waiting-screen') or (status == 'done' and time.time() - ended < 1800):
-            rows.append({'title': str(row.get('title', ''))[:40], 'status': status, 'step': str(row.get('step') or '')[:60], 'at': row.get('created') or 0})
-    if os.path.exists(os.path.join(NEWS_DIR, 'speaking.pid')): rows.append({'title': 'Newsroom', 'status': 'running', 'step': 'Reading your briefing', 'at': time.time()})
-    return sorted(rows, key=lambda r: (r['status'] != 'running', -r['at']))[:6]
+CONTROL_RECENT_SECS = 1800   # finished jobs stay on the panel this long, failures included
+CONTROL_ORDER = {'needs-you': 0, 'running': 1, 'waiting': 2, 'queued': 3, 'failed': 4, 'done': 5, 'cancelled': 6}
+
+
+def control_tasks(now=None, limit=8):
+    """The Agents panel, from the one task list only: live jobs, then those that ended in the last 30 minutes (a failure keeps its reason)."""
+    now = time.time() if now is None else now
+    rows = []
+    for t in task_list(now, limit=200):
+        if t['status'] in TASK_ENDED and now - (t['ended'] or t['updated']) > CONTROL_RECENT_SECS: continue
+        row = {'kind': t['kind'], 'title': str(t['title'] or t['kind'])[:40], 'status': t['status'], 'step': str(t['progress'] or '')[:60],
+               'why': str(t['why'] or '')[:90], 'retries': t['retries'], 'at': t['updated']}
+        if t['kind'] == 'timer' and t['status'] not in TASK_ENDED and isinstance(t.get('ends'), (int, float)): row['left'] = max(0, round(t['ends'] - now))
+        rows.append(row)
+    rows.sort(key=lambda r: (CONTROL_ORDER.get(r['status'], 9), -r['at']))
+    return rows[:limit]
+
+
+def control_problems(now=None):
+    """How many things the task list could not record in the last day (0 when all is well)."""
+    now = time.time() if now is None else now
+    count = 0
+    for line in task_problems(50):
+        try: at = time.mktime(time.strptime(line[:19], '%Y-%m-%d %H:%M:%S'))
+        except (ValueError, OverflowError): continue
+        count += now - at < 86400
+    return count
 
 
 def control_state():
@@ -3661,8 +3675,13 @@ def control_state():
     state = {'system': control_system()}
     state['weather'] = control_cached('weather', 900, control_weather)
     state['music'] = control_cached('music', 9, control_music)   # Spotify online at most every ~10 s
-    state['agents'] = control_agents()
-    state['timers'] = [{'label': r['label'], 'left': max(0, round(r['ends'] - time.time()))} for r in sorted(timers(), key=lambda r: r['ends'])[:3]]
+    def part(name, read):   # one reading that fails is left out and written down; the rest of the screen still shows
+        try: state[name] = read()
+        except Exception as error: task_problem(f'Control Room could not read {name}: {type(error).__name__}: {error}')
+    part('tasks', control_tasks)
+    part('problems', control_problems)
+    part('last', lambda: {k: r[-1].get(k) for k in ('at', 'route', 'outcome', 'words')} if (r := routes(limit=1)) else None)   # her latest ask and its path
+    state['reading'] = os.path.exists(os.path.join(NEWS_DIR, 'speaking.pid'))   # the briefing being read aloud (playback, not a job)
     plist = os.path.expanduser(f'~/Library/LaunchAgents/{NEWS_AGENT}.plist')
     try:
         with open(plist, 'rb') as f: when = plistlib.load(f).get('StartCalendarInterval', {})
