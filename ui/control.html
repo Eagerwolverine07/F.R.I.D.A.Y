@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>F.R.I.D.A.Y Control Room</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https://i.scdn.co https://mosaic.scdn.co https://image-cdn-ak.spotifycdn.com https://image-cdn-fa.spotifycdn.com data:; form-action 'none'; base-uri 'none'">
 <!-- F.R.I.D.A.Y Control Room (Command Center): Atticus.swift's ControlRoom fills it with control.update(state), control.mode(name),
      control.live(kind, text) and control.pause(on). Every number comes from atticus.py --control-state (album art too, as a data: picture);
      nothing here reaches the network. Now Playing's buttons post {music}; the app runs atticus.py --music. -->
@@ -138,7 +139,7 @@ body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:pa
 <section><h2>ASK PATHS · TODAY <small id="asks"></small></h2><div class="stack" id="paths" style="gap:12px"></div></section>
 <section class="np"><h2><span class="np-h"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M7 7v10M11 4v16M15 8v8M19 11v2"/></svg>NOW PLAYING</span><small>SPOTIFY</small></h2>
 <div class="np-row">
-<div class="art"><img id="art" alt=""><svg id="artNone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+<div class="art"><img id="art" alt="" onerror="this.removeAttribute('src');this.parentElement.classList.remove('has')"><svg id="artNone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
 <div class="np-txt"><div class="song" id="song">Nothing playing</div><div class="muted" id="artist">SAY “PLAY SOME MUSIC”</div></div>
 <div class="np-ctl">
 <button type="button" class="mbtn" data-music="previous" aria-label="Previous song"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14"/><path d="M19 5L9 12l10 7z"/></svg></button>
@@ -165,6 +166,7 @@ function tick() {
   $('date').textContent = d.toLocaleDateString('en-US', {weekday:'long', day:'numeric', month:'long', year:'numeric'}).toUpperCase().replace(/,/g, '').replace(/^(\w+) (\w+) (\d+) (\d+)$/, '$1 · $3 $2 $4')
 }
 setInterval(() => { tick(); if (np.playing) showPos() }, 1000); tick()
+const ART = /^https:\/\/(?:i\.scdn\.co\/image\/|mosaic\.scdn\.co\/|image-cdn-(?:ak|fa)\.spotifycdn\.com\/image\/)[\w\-./]+$/
 let np = {}
 function music(m) {   // Now Playing: art, words, the play/pause icon and where the song is
   if (m.title) {
@@ -173,7 +175,7 @@ function music(m) {   // Now Playing: art, words, the play/pause icon and where 
   } else {
     $('mchip').textContent = 'NOTHING PLAYING'; $('song').textContent = 'Nothing playing'; $('artist').textContent = m.connected === false ? 'SPOTIFY NOT CONNECTED' : 'SAY “PLAY SOME MUSIC”'
   }
-  const art = typeof m.art === 'string' && m.art.startsWith('data:image/') ? m.art : ''   // only a picture she fetched herself: the page never loads from the net
+  const art = ART.test(m.art || '') ? m.art : ''   // Spotify's own image servers only; the rule above stops the page loading anything else
   if ($('art').getAttribute('src') !== art) { if (art) $('art').setAttribute('src', art); else $('art').removeAttribute('src') }
   $('art').parentElement.classList.toggle('has', !!art)
   np = { at: m.at || 0, length: m.length || 0, playing: !!(m.title && m.playing), since: Date.now() }

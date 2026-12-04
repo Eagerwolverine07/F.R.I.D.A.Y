@@ -312,7 +312,7 @@ class NowPlayingPageTests(PageTests):
         return {'music': {'connected': True, 'title': 'Bad Habit', 'artist': 'Steve Lacy', 'playing': True, 'at': 60000, 'length': 200000, **over}}
 
     def test_cover_buttons_and_bar(self):
-        art = 'data:image/jpeg;base64,abc'
+        art = 'https://i.scdn.co/image/ab67616d0000b273abc'
         o = self.run_page([['update', self.playing(art=art)]])
         self.assertEqual(o['art'], art)
         self.assertEqual(o['progBefore'], '30%')   # a minute into a 200-second song
@@ -321,9 +321,10 @@ class NowPlayingPageTests(PageTests):
         self.assertEqual(o['progWidth'], '25%'); self.assertEqual(o['knobLeft'], '25%'); self.assertEqual(o['atText'], '0:50')   # the bar jumps at once, not at the next reading
         self.assertEqual(o['playLabelAfterClick'], 'Play')   # pressing pause shows play straight away
 
-    def test_only_a_picture_she_fetched_is_ever_shown(self):
-        for bad in ('https://evil.example/cover.jpg', 'javascript:alert(1)', '/etc/passwd', 'data:text/html,<script>'):
-            self.assertEqual(self.run_page([['update', self.playing(art=bad)]])['art'], '', bad)   # the page never loads from the net
+    def test_a_cover_from_anywhere_but_spotify_is_refused(self):
+        for bad in ('https://evil.example/cover.jpg', 'javascript:alert(1)', '/etc/passwd', 'data:text/html,<script>',
+                    'http://i.scdn.co/image/a', 'https://i.scdn.co.evil.example/image/a', 'https://i.scdn.co/image/a?x=y'):
+            self.assertEqual(self.run_page([['update', self.playing(art=bad)]])['art'], '', bad)
 
     def test_the_button_says_what_it_does(self):
         self.assertEqual(self.run_page([['update', self.playing()]])['playLabel'], 'Pause')
@@ -365,7 +366,9 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn('.row3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}', PAGE)
         self.assertIn('<small>SPOTIFY</small>', PAGE); self.assertNotIn('Spotify_Logo', PAGE)   # the word, never their logo
         for label in ('Previous song', 'Next song'): self.assertIn(f'aria-label="{label}"', PAGE)
-        self.assertIn("m.art === 'string' && m.art.startsWith('data:image/')", PAGE)
+        self.assertIn("img-src https://i.scdn.co https://mosaic.scdn.co", PAGE)   # the page may load pictures from Spotify and nowhere else
+        self.assertIn("default-src 'none'", PAGE); self.assertIn("form-action 'none'", PAGE)
+        self.assertIn('ART.test(m.art', PAGE)
 
     def test_the_app_passes_the_buttons_through_to_spotify(self):
         handler = SWIFT[SWIFT.index('if b["ready"] != nil'):SWIFT.index('if b["close"] != nil')]
@@ -374,7 +377,12 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn('self?.refresh()', handler)   # the panel catches up the moment Spotify answers
         self.assertIn('body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}', PAGE)
         self.assertIn('@media (prefers-reduced-motion:reduce){.layer,.tape,.pill i{animation:none}}', PAGE)
-        self.assertNotRegex(PAGE, r'https?://(?!www\.w3\.org)')   # nothing on the page reaches the network
+        allowed = r'https://(?:i\.scdn\.co|mosaic\.scdn\.co|image-cdn-(?:ak|fa)\.spotifycdn\.com)'   # album covers, named in the rule below
+        self.assertNotRegex(PAGE, rf'https?://(?!www\.w3\.org|i\.scdn\.co|mosaic\.scdn\.co|image-cdn-(?:ak|fa)\.spotifycdn\.com)')   # nothing else reaches the network
+        policy = re.search(r'Content-Security-Policy" content="([^"]+)"', PAGE)[1]
+        self.assertTrue(all(re.fullmatch(rf'{allowed}', h) for h in re.findall(r'https://\S+', policy)))   # every address in the rule is Spotify's
+        for host in re.findall(r'https://\S+', PAGE):
+            self.assertRegex(host.rstrip('",'), allowed)   # and the page names no other
 
     def test_every_hook_the_app_calls_is_there(self):
         for hook in ('update(s) {', 'live(kind, text) {', 'pause(on) {', 'mode(name) {', 'post({ready:true})', 'post({close:true})', "post({send:t})", 'post({send:b.dataset.say})'):
@@ -387,62 +395,54 @@ if __name__ == '__main__': unittest.main()
 
 
 class ArtTests(Scratch):
-    """The album cover: fetched here once, kept, and never from anywhere but Spotify's own image servers."""
+    """The album cover is Spotify's own web address, handed straight to the page: nothing is downloaded or kept here."""
 
-    def setUp(self):
-        super().setUp(); self.runs = []
-        self.reply = subprocess.CompletedProcess([], 0, b'\xff\xd8ffff', b'')
-        p = mock.patch.object(a.subprocess, 'run', side_effect=lambda cmd, **k: self.runs.append(cmd) or self.reply); p.start(); self.addCleanup(p.stop)
-
-    def test_fetches_once_then_remembers(self):
-        url = 'https://i.scdn.co/image/ab67616d0000b273abc'
-        self.assertEqual(a.control_art(url), 'data:image/jpeg;base64,' + a.base64.b64encode(b'\xff\xd8ffff').decode())
-        self.assertEqual(a.control_art(url), a.control_art(url))   # the same picture, with no second download
-        self.assertEqual(len(self.runs), 1)
-        self.assertEqual(self.runs[0][0], 'curl'); self.assertIn('--max-filesize', self.runs[0]); self.assertIn('=https', self.runs[0])
-        self.assertEqual(a.stat.S_IMODE(os.stat(os.path.join(self.dir.name, 'art')).st_mode), 0o700)
-
-    def test_only_spotifys_own_image_servers(self):
+    def test_only_spotifys_own_image_servers_are_passed_on(self):
+        for good in ('https://i.scdn.co/image/ab67616d0000b273abc', 'https://mosaic.scdn.co/640/x', 'https://image-cdn-ak.spotifycdn.com/image/abc'):
+            self.assertEqual(a.control_art(good), good)
         for bad in ('https://evil.example/cover.jpg', 'http://i.scdn.co/image/a', 'https://i.scdn.co.evil.example/image/a',
-                    'file:///etc/passwd', 'https://i.scdn.co/image/../../x'.replace('image/..', 'other'), '', None, 42):
+                    'file:///etc/passwd', 'javascript:alert(1)', 'data:image/jpeg;base64,abc', '', None, 42):
             self.assertIsNone(a.control_art(bad), bad)
-        self.assertEqual(self.runs, [])   # nothing was ever fetched
 
-    def test_a_reply_that_is_not_a_picture_is_dropped(self):
-        for reply in (subprocess.CompletedProcess([], 0, b'<html>no</html>', b''), subprocess.CompletedProcess([], 22, b'', b'404'),
-                      subprocess.CompletedProcess([], 0, b'', b'')):
-            self.reply = reply
-            self.assertIsNone(a.control_art('https://i.scdn.co/image/ab1'))
-        self.assertFalse(os.path.isdir(os.path.join(self.dir.name, 'art')))   # nothing bad was ever written
-
-    def test_a_png_cover_and_a_curl_that_never_comes_back(self):
-        self.reply = subprocess.CompletedProcess([], 0, b'\x89PNG\r\n\x1a\n!', b'')
-        self.assertTrue(a.control_art('https://mosaic.scdn.co/640/x').startswith('data:image/png;base64,'))
-        with mock.patch.object(a.subprocess, 'run', side_effect=subprocess.TimeoutExpired('curl', 10)):
-            self.assertIsNone(a.control_art('https://i.scdn.co/image/slow'))
-
-    def test_it_keeps_the_last_twenty_covers_and_no_more(self):
-        for n in range(26):
-            self.reply = subprocess.CompletedProcess([], 0, b'\xff\xd8' + str(n).encode(), b'')
-            a.control_art(f'https://i.scdn.co/image/song{n}'); time.sleep(0.002)
-        self.assertEqual(len(os.listdir(os.path.join(self.dir.name, 'art'))), a.ART_KEEP)
-        self.assertIsNotNone(a.control_art('https://i.scdn.co/image/song25'))   # the newest is still there
+    def test_nothing_is_downloaded_or_written_to_disk(self):
+        with mock.patch.object(a.subprocess, 'run', side_effect=AssertionError('nothing may be downloaded')), \
+             mock.patch.object(a.urllib.request, 'urlopen', side_effect=AssertionError('nothing may be downloaded')):
+            self.assertTrue(a.control_art('https://i.scdn.co/image/abc'))
+        self.assertFalse(os.path.isdir(os.path.join(self.dir.name, 'art')))
 
     def test_the_cover_reaches_the_panel_at_a_sensible_size(self):
         images = [{'url': 'https://i.scdn.co/image/small', 'width': 64}, {'url': 'https://i.scdn.co/image/mid', 'width': 300}, {'url': 'https://i.scdn.co/image/huge', 'width': 640}]
         with mock.patch.object(a, 'spotify_connected', return_value=True), mock.patch.object(a, 'spotify_api', return_value={
                 'is_playing': True, 'progress_ms': 1000, 'item': {'name': 'Bad Habit', 'duration_ms': 232000, 'artists': [{'name': 'Steve Lacy'}], 'album': {'images': images}}}):
-            self.assertEqual(a.control_music()['art'], 'data:image/jpeg;base64,' + a.base64.b64encode(b'\xff\xd8ffff').decode())
-            self.assertIn('https://i.scdn.co/image/mid', self.runs[0])   # the 300 px one: sharp on a Retina screen, small to keep
-            self.runs.clear()
-            with mock.patch.object(a, 'control_art', return_value=None) as art:
-                self.assertIsNone(a.control_music()['art']); art.assert_called_once()
+            self.assertEqual(a.control_music()['art'], 'https://i.scdn.co/image/mid')   # ~300 px: sharp on a Retina screen, small to fetch
 
     def test_a_song_with_no_cover_at_all(self):
         with mock.patch.object(a, 'spotify_connected', return_value=True), mock.patch.object(a, 'spotify_api', return_value={
                 'is_playing': False, 'item': {'name': 'x', 'artists': [], 'album': {}}}):
             m = a.control_music()
-        self.assertIsNone(m['art']); self.assertEqual(m['title'], 'x'); self.assertFalse(m['playing']); self.assertEqual(self.runs, [])
+        self.assertIsNone(m['art']); self.assertEqual(m['title'], 'x'); self.assertFalse(m['playing'])
+
+
+class WholeScreenTests(Scratch):
+    """One stalled or broken reading must never take the whole Command Center down with it."""
+
+    def test_a_failing_music_reading_leaves_every_other_panel_standing(self):
+        with mock.patch.object(a, 'control_music', side_effect=OSError('Spotify went away')):
+            state = a.control_state()
+        self.assertIsNone(state['music'])   # Now Playing goes quiet
+        for panel in ('system', 'tasks', 'feed', 'today', 'paths', 'transcript'): self.assertIn(panel, state)   # the rest still shows
+
+    def test_any_panel_can_fail_and_the_rest_still_show(self):
+        for name, target in (('weather', 'control_weather'), ('system', 'control_system'), ('markets', 'control_markets'), ('today', 'control_today')):
+            with mock.patch.object(a, target, side_effect=RuntimeError('boom')):
+                state = a.control_state()
+            self.assertIn('transcript', state, name)   # the reading carried on to the end
+            self.assertFalse(state.get(name), name)
+
+    def test_a_panel_that_fails_outright_is_written_down(self):
+        with mock.patch.object(a, 'control_tasks', side_effect=RuntimeError('boom')):
+            a.control_state()
+        self.assertIn('could not read tasks', open(os.path.join(self.dir.name, 'tasks-problems.log')).read())
 
 
 class MusicButtonTests(Scratch):
@@ -495,3 +495,34 @@ class MusicButtonTests(Scratch):
         for args, wanted in ((['--music', 'next'], ('next', '')), (['--music', 'seek', '1000'], ('seek', '1000'))):
             with mock.patch.object(a, 'control_music_action', return_value='ok') as action, mock.patch('builtins.print') as out, mock.patch.object(a.sys, 'argv', ['atticus.py'] + args):
                 a.main(); action.assert_called_once_with(*wanted); out.assert_called_once_with('ok')
+
+
+class DeadlineTests(Scratch):
+    """A reading that sticks must not freeze the screen: it gives up and shows what it has."""
+
+    def test_a_stuck_reading_gives_up_and_hands_over_what_it_gathered(self):
+        with mock.patch.object(a, 'CONTROL_DEADLINE', 1), mock.patch.object(a, 'control_feed', side_effect=lambda: time.sleep(30)):
+            start = time.time(); state = a.control_state_timed(); took = time.time() - start
+        self.assertLess(took, 5)   # not thirty
+        self.assertTrue(state['slow'])
+        self.assertIn('system', state); self.assertIn('tasks', state)   # everything read before the stall still reaches the screen
+        self.assertNotIn('feed', state)
+        self.assertIn('gave up after 1s', open(os.path.join(self.dir.name, 'tasks-problems.log')).read())
+
+    def test_a_normal_reading_is_untouched_and_leaves_no_alarm_behind(self):
+        state = a.control_state_timed()
+        self.assertNotIn('slow', state)
+        self.assertIn('transcript', state)
+        self.assertEqual(a.signal.getsignal(a.signal.SIGALRM), a.signal.SIG_DFL)   # the stopwatch is cleared, always
+        self.assertEqual(a.signal.alarm(0), 0)
+
+    def test_it_still_works_off_the_main_thread_where_alarms_do_not_exist(self):
+        out = []
+        t = a.threading.Thread(target=lambda: out.append(a.control_state_timed())); t.start(); t.join(30)
+        self.assertIn('transcript', out[0])
+
+    def test_the_window_runs_the_timed_one(self):
+        with mock.patch.object(a, 'control_state_timed', return_value={'ok': 1}) as timed, mock.patch.object(a.sys, 'argv', ['atticus.py', '--control-state']), \
+             mock.patch('builtins.print') as out:
+            a.main()
+        timed.assert_called_once(); out.assert_called_once_with('{"ok": 1}')

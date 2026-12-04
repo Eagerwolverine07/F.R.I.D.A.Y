@@ -3661,30 +3661,12 @@ def control_weather():
 
 
 ART_HOSTS = ('https://i.scdn.co/image/', 'https://mosaic.scdn.co/', 'https://image-cdn-ak.spotifycdn.com/image/', 'https://image-cdn-fa.spotifycdn.com/image/')
-ART_KEEP = 20
 
 
 def control_art(url):
-    """The album cover as a data: URI, fetched here once per album and kept, so the Control Room page itself never goes online."""
-    if not isinstance(url, str) or not url.startswith(ART_HOSTS): return None   # only Spotify's own image servers
-    folder = os.path.join(DIR, 'art'); path = os.path.join(folder, hashlib.sha1(url.encode()).hexdigest()[:16] + '.jpg')
-    try:
-        with open(path, 'rb') as f: data = f.read()
-    except OSError:
-        try:
-            r = subprocess.run(['curl', '-fsS', '--max-time', '6', '--max-filesize', '1000000', '--proto', '=https', url], capture_output=True, timeout=10)
-        except (OSError, subprocess.SubprocessError): return None
-        data = r.stdout
-        if r.returncode or not data.startswith((b'\xff\xd8', b'\x89PNG')): return None   # a picture, or nothing
-        try:
-            os.makedirs(folder, mode=0o700, exist_ok=True)
-            with open(path + '.tmp', 'wb') as f: f.write(data)
-            os.replace(path + '.tmp', path)
-            for old in sorted(os.listdir(folder), key=lambda n: os.path.getmtime(os.path.join(folder, n)))[:-ART_KEEP]:
-                os.remove(os.path.join(folder, old))
-        except OSError: pass
-    kind = 'png' if data.startswith(b'\x89PNG') else 'jpeg'
-    return f'data:image/{kind};base64,' + base64.b64encode(data).decode()
+    """The album cover's own address at Spotify, for the page to show directly: nothing is downloaded or kept here.
+    Only Spotify's own image servers are passed on, and the page is told to refuse everything else."""
+    return url if isinstance(url, str) and url.startswith(ART_HOSTS) else None
 
 
 def control_music():
@@ -3872,14 +3854,24 @@ def control_paths(now=None):
     return out
 
 
+CONTROL_DEADLINE = 20   # the window asks every 5 s: a reading that cannot finish in this long is abandoned, never left to wedge the screen
+
+
+class ControlSlow(Exception):
+    """The whole reading ran out of time; whatever was gathered goes to the screen anyway."""
+
+
 def control_state():
     """Everything the Control Room shows, as one JSON object. Slow or online parts are cached; a part that fails is left out."""
-    state = {'system': control_system()}
-    state['weather'] = control_cached('weather', 900, control_weather)
-    state['music'] = control_cached('music', 9, control_music)   # Spotify online at most every ~10 s
+    state = {}
+    control_state.partial = state   # what to show if the stopwatch below runs out mid-reading
     def part(name, read):   # one reading that fails is left out and written down; the rest of the screen still shows
         try: state[name] = read()
+        except ControlSlow: raise
         except Exception as error: task_problem(f'Control Room could not read {name}: {type(error).__name__}: {error}')
+    part('system', control_system)
+    part('weather', lambda: control_cached('weather', 900, control_weather))
+    part('music', lambda: control_cached('music', 9, control_music))   # Spotify online at most every ~10 s
     part('tasks', control_tasks)
     part('problems', control_problems)
     part('last', lambda: {k: r[-1].get(k) for k in ('at', 'route', 'outcome', 'words')} if (r := routes(limit=1)) else None)   # her latest ask and its path
@@ -3895,6 +3887,26 @@ def control_state():
     except (OSError, ValueError, plistlib.InvalidFileException): state['briefing'] = ''
     turns = [r for r in read_rows(os.path.join(DIR, 'log.jsonl')) if isinstance(r.get('task'), str) and isinstance(r.get('reply'), str) and r['reply']][-10:]
     state['transcript'] = [{'you': r['task'][:200], 'friday': r['reply'][:400]} for r in turns]
+    return state
+
+
+def control_state_timed():
+    """control_state under a stopwatch. One stuck reading used to freeze the whole Control Room for as long as it hung,
+    because the window waits for this to answer; now it gives up and hands over whatever it managed to gather."""
+    if threading.current_thread() is not threading.main_thread(): return control_state()   # signals only work on the main thread
+    def ran_out(sig, frame): raise ControlSlow()
+    gathered = {}
+    try: before = signal.signal(signal.SIGALRM, ran_out)
+    except ValueError: return control_state()
+    signal.alarm(CONTROL_DEADLINE)
+    try:
+        gathered = control_state()
+    except ControlSlow:
+        gathered = dict(control_state.partial or {}, slow=True)
+        task_problem(f'Control Room reading gave up after {CONTROL_DEADLINE}s; showed what it had: {sorted(gathered)}')
+    finally:
+        signal.alarm(0); signal.signal(signal.SIGALRM, before)
+    return gathered
     return state
 
 
@@ -10362,7 +10374,7 @@ def main():
     if args[:1] == ['--music'] and len(args) in (2, 3):   # the Control Room's Now Playing buttons
         return print(control_music_action(args[1], args[2] if len(args) == 3 else ''))
     if args[:1] == ['--control-state']:   # F.R.I.D.A.Y Control Room: the window's live readings
-        return print(json.dumps(control_state(), ensure_ascii=False))
+        return print(json.dumps(control_state_timed(), ensure_ascii=False))
     if args[:1] == ['--newsroom']:   # F.R.I.D.A.Y: the spoken briefing ("brief me", or the daily LaunchAgent)
         return print(newsroom_task() or 'No briefing.')
     if args[:1] == ['--timer-done'] and len(args) == 2:   # a timer's own shell, right after it went off
