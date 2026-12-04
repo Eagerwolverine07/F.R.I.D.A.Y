@@ -283,7 +283,12 @@ class PageTests(unittest.TestCase):
 
 class PageWiringTests(unittest.TestCase):
     def test_fits_the_mac_and_stays_light(self):
-        self.assertIn('.reactor{position:relative;width:min(80%,26vh);aspect-ratio:1}', PAGE)   # about 230 px on a 1410 × 880 window, the most that fits
+        self.assertIn('.reactor{position:relative;width:min(80%,34vh);aspect-ratio:1}', PAGE)   # about 300 px on a 1410 × 880 window, the most that fits
+        self.assertNotIn('<footer', PAGE)   # no bottom bar: the talk box lives in the transcript, Latest briefing under the live feed
+        tbox = PAGE[PAGE.index('<section class="tbox">'):PAGE.index('</section>', PAGE.index('<section class="tbox">'))]
+        self.assertIn('<form id="ask">', tbox); self.assertIn('<input id="text"', tbox)
+        fbox = PAGE[PAGE.index('<section class="fbox">'):PAGE.index('</section>', PAGE.index('<section class="fbox">'))]
+        self.assertIn('data-say="show my briefing"', fbox)
         self.assertIn('.scroll{flex:1 1 0;min-height:0;overflow-y:auto', PAGE)   # the transcript box keeps its size: it scrolls, never grows the row
         self.assertIn("if (pinning) { pinning = false; return } follow = atBottom()", PAGE)   # only your own scrolling stops it following
         self.assertIn('header{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))', PAGE)   # the clock sits over the core
