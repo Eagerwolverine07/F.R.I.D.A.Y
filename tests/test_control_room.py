@@ -54,7 +54,7 @@ class StateTests(unittest.TestCase):
     def test_now_playing(self):
         now = {'is_playing': True, 'progress_ms': 1000, 'item': {'name': 'Bad Habit', 'duration_ms': 232000, 'artists': [{'name': 'Steve Lacy'}]}}
         with mock.patch.object(a, 'spotify_connected', return_value=True), mock.patch.object(a, 'spotify_api', return_value=now):
-            self.assertEqual(a.control_music(), {'connected': True, 'title': 'Bad Habit', 'artist': 'Steve Lacy', 'playing': True, 'at': 1000, 'length': 232000})
+            self.assertEqual(a.control_music(), {'connected': True, 'title': 'Bad Habit', 'artist': 'Steve Lacy', 'playing': True, 'at': 1000, 'length': 232000, 'art': None})   # no cover: none
 
 
 class VoiceTests(unittest.TestCase):

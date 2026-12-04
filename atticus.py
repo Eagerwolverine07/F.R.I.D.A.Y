@@ -3632,13 +3632,64 @@ def control_weather():
             'unit': 'F' if us else 'C', 'sky': WEATHER_CODES.get(now.get('weather_code'), '').upper(), 'days': days}
 
 
+ART_HOSTS = ('https://i.scdn.co/image/', 'https://mosaic.scdn.co/', 'https://image-cdn-ak.spotifycdn.com/image/', 'https://image-cdn-fa.spotifycdn.com/image/')
+ART_KEEP = 20
+
+
+def control_art(url):
+    """The album cover as a data: URI, fetched here once per album and kept, so the Control Room page itself never goes online."""
+    if not isinstance(url, str) or not url.startswith(ART_HOSTS): return None   # only Spotify's own image servers
+    folder = os.path.join(DIR, 'art'); path = os.path.join(folder, hashlib.sha1(url.encode()).hexdigest()[:16] + '.jpg')
+    try:
+        with open(path, 'rb') as f: data = f.read()
+    except OSError:
+        try:
+            r = subprocess.run(['curl', '-fsS', '--max-time', '6', '--max-filesize', '1000000', '--proto', '=https', url], capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError): return None
+        data = r.stdout
+        if r.returncode or not data.startswith((b'\xff\xd8', b'\x89PNG')): return None   # a picture, or nothing
+        try:
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            with open(path + '.tmp', 'wb') as f: f.write(data)
+            os.replace(path + '.tmp', path)
+            for old in sorted(os.listdir(folder), key=lambda n: os.path.getmtime(os.path.join(folder, n)))[:-ART_KEEP]:
+                os.remove(os.path.join(folder, old))
+        except OSError: pass
+    kind = 'png' if data.startswith(b'\x89PNG') else 'jpeg'
+    return f'data:image/{kind};base64,' + base64.b64encode(data).decode()
+
+
 def control_music():
     if not spotify_connected(): return {'connected': False}
     now = spotify_api('GET', '/me/player/currently-playing') or {}
     item = now.get('item') or {}
     if not item: return {'connected': True}
+    images = [i for i in (item.get('album') or {}).get('images') or [] if isinstance(i, dict) and i.get('url')]
+    big = sorted(images, key=lambda i: i.get('width') or 0)
+    pick = next((i for i in big if (i.get('width') or 0) >= 200), big[-1] if big else None)   # ~300 px: sharp on a Retina screen, small to keep
     return {'connected': True, 'title': item.get('name', ''), 'artist': ', '.join(a.get('name', '') for a in item.get('artists') or []),
-            'playing': bool(now.get('is_playing')), 'at': now.get('progress_ms') or 0, 'length': item.get('duration_ms') or 0}
+            'playing': bool(now.get('is_playing')), 'at': now.get('progress_ms') or 0, 'length': item.get('duration_ms') or 0,
+            'art': control_art(pick['url']) if pick else None}
+
+
+def control_music_action(action, value=''):
+    """Now Playing's buttons: previous, play/pause, next, or jump to a point. Straight to Spotify, with no spoken reply."""
+    if action not in ('previous', 'toggle', 'next', 'seek'): return 'Unknown action.'
+    if not spotify_connected(): return 'Spotify is not connected.'
+    try:
+        if action == 'toggle':
+            if (spotify_api('GET', '/me/player') or {}).get('is_playing'): spotify_api('PUT', '/me/player/pause')
+            else: spotify_resume()   # picks up where Spotify left off, on this Mac if nothing else is active
+        elif action == 'seek':
+            spotify_api('PUT', '/me/player/seek', None, {'position_ms': max(0, int(value))})
+        else:
+            spotify_api('POST', f'/me/player/{action}')
+        answer = 'ok'
+    except (SpotifyError, ValueError, OSError) as error:
+        answer = f'Spotify did not do it: {error}'
+    try: os.remove(os.path.join(DIR, 'control-music.json'))   # the window's next reading is fresh, not the 9-second-old one
+    except OSError: pass
+    return answer
 
 
 CONTROL_RECENT_SECS = 1800   # finished jobs stay on the panel this long, failures included
@@ -10280,6 +10331,8 @@ def main():
         return deepgram_connect()
     if args[:1] == ['--morning']:   # F.R.I.D.A.Y: the morning hello, or nothing (already said today, quiet mode, not morning)
         return print(morning_line())
+    if args[:1] == ['--music'] and len(args) in (2, 3):   # the Control Room's Now Playing buttons
+        return print(control_music_action(args[1], args[2] if len(args) == 3 else ''))
     if args[:1] == ['--control-state']:   # F.R.I.D.A.Y Control Room: the window's live readings
         return print(json.dumps(control_state(), ensure_ascii=False))
     if args[:1] == ['--newsroom']:   # F.R.I.D.A.Y: the spoken briefing ("brief me", or the daily LaunchAgent)

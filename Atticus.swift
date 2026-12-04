@@ -9108,6 +9108,13 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
         guard let b = m.body as? [String: Any] else { return }
         if b["ready"] != nil { lastMode = ""; refresh(); mirror() }
         if let t = b["send"] as? String, !t.trimmingCharacters(in: .whitespaces).isEmpty { app.typed(String(t.prefix(4000)), keep: true) }
+        if let action = b["music"] as? String, ["previous", "toggle", "next", "seek"].contains(action) {   // Now Playing's buttons: straight to Spotify, no spoken reply
+            let ms = (b["ms"] as? NSNumber)?.intValue ?? 0
+            let p = py(action == "seek" ? ["--music", action, String(max(0, ms))] : ["--music", action])
+            p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+            p.terminationHandler = { [weak self] _ in DispatchQueue.main.async { self?.refresh() } }
+            try? p.run()
+        }
         if b["close"] != nil { window?.performClose(nil) }
     }
     // Actually in view on the current desktop: open but behind other windows, on another Space or minimized doesn't count,

@@ -184,21 +184,43 @@ function stub(store = {}) {
   })
 }
 const elements = {}, posted = []
-const el = id => elements[id] || (elements[id] = stub({ id, firstChild: stub() }))
+const el = id => elements[id] || (elements[id] = stub({ id, firstChild: stub(), style: stub({}),
+  setAttribute(k, v) { if (k === 'src') this.__src = v; if (k === 'aria-label') this.__aria = v },
+  getAttribute(k) { return k === 'src' ? (this.__src === undefined ? null : this.__src) : null },
+  removeAttribute(k) { if (k === 'src') this.__src = '' },
+  getBoundingClientRect: () => ({ left: 0, width: 200 }),
+  parentElement: stub({ classList: stub({ toggle: () => {} }) }),
+  classList: stub({ toggle(name, on) { if (name === 'on') elements[id].__on = on } }) }))
 const clickers = []
-const document = stub({ getElementById: el, querySelectorAll: sel => sel === '[data-say]' ? [stub({ dataset: { say: 'brief me' }, addEventListener: (e, f) => clickers.push(f) })] : [] })
+const buttons = { '[data-say]': ['say', 'brief me'], '[data-music]': ['music', 'toggle'] }
+const document = stub({ getElementById: el, querySelectorAll: sel => buttons[sel] ? [stub({ dataset: { [buttons[sel][0]]: buttons[sel][1] }, addEventListener: (e, f) => clickers.push(f), classList: stub({ toggle: () => {} }) })] : [] })
 const window = stub({ matchMedia: () => ({ matches: false }), webkit: { messageHandlers: { control: { postMessage: m => posted.push(m) } } } })
-const ctx = { document, window, matchMedia: window.matchMedia, setInterval: () => 0, setTimeout: () => 0, clearTimeout: () => 0, requestAnimationFrame: () => 0, console, Date, Math, JSON, String, Number }
+const FIXED = Number(process.argv[4] || 0)   // the page reads the clock; pin it so "10 min ago" cannot drift to 11 during a long test run
+class FakeDate extends Date {
+  constructor(...a) { if (a.length === 0 && FIXED) super(FIXED); else super(...a) }
+  static now() { return FIXED || Date.now() }
+}
+const ctx = { document, window, matchMedia: window.matchMedia, setInterval: () => 0, setTimeout: () => 0, clearTimeout: () => 0, requestAnimationFrame: () => 0, console, Date: FakeDate, Math, JSON, String, Number }
+el('seek').addEventListener = (e, f) => { if (e === 'click') ctx.__seek = f }
 ctx.globalThis = ctx
 vm.createContext(ctx)
 vm.runInContext(process.argv[1], ctx)
 for (const [name, ...args] of JSON.parse(process.argv[2])) ctx.window.control[name](...args)
+const before = { playLabel: elements.playBtn ? String(elements.playBtn.__aria) : '', progWidth: elements.prog ? String(elements.prog.style.width) : '', on: elements.playBtn ? elements.playBtn.__on === true : null }
 clickers.forEach(f => f())
+if (ctx.__seek) ctx.__seek({ clientX: 50 })   // a quarter along a 200-wide strip
 const read = (id, key) => elements[id] ? String(elements[id][key]) : ''
 const out = {}
-for (const id of ['agents', 'running', 'feed', 'today', 'paths', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'mchip', 'asks', 'cpuN'])
-  out[id] = read(id, ['running', 'marketsAt', 'statusText', 'mode', 'ampm', 'asks', 'cpuN'].includes(id) ? 'textContent' : 'innerHTML')
+for (const id of ['agents', 'running', 'feed', 'today', 'paths', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'mchip', 'asks', 'cpuN', 'song', 'artist'])
+  out[id] = read(id, ['running', 'marketsAt', 'statusText', 'mode', 'ampm', 'asks', 'cpuN', 'song', 'artist'].includes(id) ? 'textContent' : 'innerHTML')
 out.clockText = elements.clock ? String(elements.clock.firstChild.textContent) : ''
+out.art = elements.art && elements.art.__src !== undefined ? String(elements.art.__src) : ''
+out.playLabel = before.playLabel; out.playLabelAfterClick = elements.playBtn ? String(elements.playBtn.__aria) : ''
+out.progBefore = before.progWidth; out.mchipText = elements.mchip ? String(elements.mchip.textContent) : ''
+out.pauseIconBefore = before.on; out.seeks = (JSON.parse(process.argv[3] || '[]')).map(x => { posted.length = 0; if (ctx.__seek) ctx.__seek({ clientX: x }); return posted.slice() })
+out.progWidth = elements.prog ? String(elements.prog.style.width) : ''
+out.knobLeft = elements.knob ? String(elements.knob.style.left) : ''
+out.atText = elements.at ? String(elements.at.textContent) : ''
 out.posted = posted
 process.stdout.write(JSON.stringify(out))
 """
@@ -226,9 +248,9 @@ STATE = {
 class PageTests(unittest.TestCase):
     """The page's whole script, run as written: a slip anywhere in it would blank the whole Control Room."""
 
-    def run_page(self, calls):
+    def run_page(self, calls, clicks_at=()):
         script = PAGE[PAGE.index('<script>') + 8:PAGE.rindex('</script>')]
-        out = subprocess.run(['node', '-e', WHOLE_PAGE, script, json.dumps(calls)], capture_output=True, text=True, timeout=60)
+        out = subprocess.run(['node', '-e', WHOLE_PAGE, script, json.dumps(calls), json.dumps(list(clicks_at)), str(round(NOW * 1000))], capture_output=True, text=True, timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout)
 
@@ -257,7 +279,7 @@ class PageTests(unittest.TestCase):
         self.assertRegex(o['clockText'], r'^\d{1,2}:\d\d:\d\d$'); self.assertIn(o['ampm'], ('AM', 'PM'))
 
     def test_buttons_say_their_words(self):   # Latest briefing: the same as saying "show my briefing"
-        self.assertEqual(self.run_page([])['posted'], [{'ready': True}, {'send': 'brief me'}])
+        self.assertEqual(self.run_page([])['posted'], [{'ready': True}, {'send': 'brief me'}, {'music': 'toggle'}])
         self.assertIn('data-say="show my briefing"', PAGE); self.assertNotIn('QUICK COMMANDS', PAGE)
 
     def test_empty_offline_and_all_well(self):
@@ -283,6 +305,51 @@ class PageTests(unittest.TestCase):
             self.assertNotIn('<img', o[key], key)
 
 
+class NowPlayingPageTests(PageTests):
+    """The Now Playing panel: the cover, the buttons, and the bar you click to jump."""
+
+    def playing(self, **over):
+        return {'music': {'connected': True, 'title': 'Bad Habit', 'artist': 'Steve Lacy', 'playing': True, 'at': 60000, 'length': 200000, **over}}
+
+    def test_cover_buttons_and_bar(self):
+        art = 'data:image/jpeg;base64,abc'
+        o = self.run_page([['update', self.playing(art=art)]])
+        self.assertEqual(o['art'], art)
+        self.assertEqual(o['progBefore'], '30%')   # a minute into a 200-second song
+        self.assertIn({'music': 'toggle'}, o['posted'])   # the clicked button went straight to Spotify
+        self.assertIn({'music': 'seek', 'ms': 50000}, o['posted'])   # a click a quarter along the bar
+        self.assertEqual(o['progWidth'], '25%'); self.assertEqual(o['knobLeft'], '25%'); self.assertEqual(o['atText'], '0:50')   # the bar jumps at once, not at the next reading
+        self.assertEqual(o['playLabelAfterClick'], 'Play')   # pressing pause shows play straight away
+
+    def test_only_a_picture_she_fetched_is_ever_shown(self):
+        for bad in ('https://evil.example/cover.jpg', 'javascript:alert(1)', '/etc/passwd', 'data:text/html,<script>'):
+            self.assertEqual(self.run_page([['update', self.playing(art=bad)]])['art'], '', bad)   # the page never loads from the net
+
+    def test_the_button_says_what_it_does(self):
+        self.assertEqual(self.run_page([['update', self.playing()]])['playLabel'], 'Pause')
+        self.assertEqual(self.run_page([['update', self.playing(playing=False)]])['playLabel'], 'Play')
+        self.assertIn('PAUSED', self.run_page([['update', self.playing(playing=False)]])['artist'])
+
+    def test_nothing_playing_and_spotify_not_connected(self):
+        o = self.run_page([['update', {'music': {'connected': False}}]])
+        self.assertEqual(o['mchipText'], 'NOTHING PLAYING'); self.assertIn('NOT CONNECTED', o['artist'])
+        self.assertEqual(o['art'], ''); self.assertEqual(o['atText'], '')
+        o = self.run_page([['update', {'music': {'connected': True}}]])
+        self.assertIn('PLAY SOME MUSIC', o['artist'])
+
+    def test_a_click_past_either_end_of_the_bar(self):
+        o = self.run_page([['update', self.playing()]], clicks_at=(-40, 0, 200, 900))
+        self.assertEqual([p[0]['ms'] for p in o['seeks']], [0, 0, 200000, 200000])   # never before the start, never past the end
+
+    def test_the_icon_matches_what_the_music_is_doing(self):
+        self.assertIs(self.run_page([['update', self.playing()]])['pauseIconBefore'], True)   # playing: the button offers pause
+        self.assertIs(self.run_page([['update', self.playing(playing=False)]])['pauseIconBefore'], False)
+        self.assertIs(self.run_page([['update', {'music': {'connected': True}}]])['pauseIconBefore'], False)
+
+    def test_a_dead_bar_is_never_seekable(self):
+        self.assertNotIn({'music': 'seek', 'ms': 0}, self.run_page([['update', {'music': {'connected': True}}]])['posted'])
+
+
 class PageWiringTests(unittest.TestCase):
     def test_fits_the_mac_and_stays_light(self):
         self.assertIn('.reactor{position:relative;width:min(80%,34vh);aspect-ratio:1}', PAGE)   # about 300 px on a 1410 × 880 window, the most that fits
@@ -296,6 +363,15 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn("$('tape').style.animationDuration = Math.max(30, Math.round($('tape').scrollWidth / 2 / 40)) + 's'", PAGE)   # the strip's pace never depends on how many tickers
         self.assertIn('header{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))', PAGE)   # the clock sits over the core
         self.assertIn('.row3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}', PAGE)
+        self.assertIn('<small>SPOTIFY</small>', PAGE); self.assertNotIn('Spotify_Logo', PAGE)   # the word, never their logo
+        for label in ('Previous song', 'Next song'): self.assertIn(f'aria-label="{label}"', PAGE)
+        self.assertIn("m.art === 'string' && m.art.startsWith('data:image/')", PAGE)
+
+    def test_the_app_passes_the_buttons_through_to_spotify(self):
+        handler = SWIFT[SWIFT.index('if b["ready"] != nil'):SWIFT.index('if b["close"] != nil')]
+        self.assertIn('["previous", "toggle", "next", "seek"].contains(action)', handler)   # nothing else is ever run
+        self.assertIn('["--music", action, String(max(0, ms))]', handler)   # a jump can never be a negative number
+        self.assertIn('self?.refresh()', handler)   # the panel catches up the moment Spotify answers
         self.assertIn('body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}', PAGE)
         self.assertIn('@media (prefers-reduced-motion:reduce){.layer,.tape,.pill i{animation:none}}', PAGE)
         self.assertNotRegex(PAGE, r'https?://(?!www\.w3\.org)')   # nothing on the page reaches the network
@@ -308,3 +384,114 @@ class PageWiringTests(unittest.TestCase):
 
 
 if __name__ == '__main__': unittest.main()
+
+
+class ArtTests(Scratch):
+    """The album cover: fetched here once, kept, and never from anywhere but Spotify's own image servers."""
+
+    def setUp(self):
+        super().setUp(); self.runs = []
+        self.reply = subprocess.CompletedProcess([], 0, b'\xff\xd8ffff', b'')
+        p = mock.patch.object(a.subprocess, 'run', side_effect=lambda cmd, **k: self.runs.append(cmd) or self.reply); p.start(); self.addCleanup(p.stop)
+
+    def test_fetches_once_then_remembers(self):
+        url = 'https://i.scdn.co/image/ab67616d0000b273abc'
+        self.assertEqual(a.control_art(url), 'data:image/jpeg;base64,' + a.base64.b64encode(b'\xff\xd8ffff').decode())
+        self.assertEqual(a.control_art(url), a.control_art(url))   # the same picture, with no second download
+        self.assertEqual(len(self.runs), 1)
+        self.assertEqual(self.runs[0][0], 'curl'); self.assertIn('--max-filesize', self.runs[0]); self.assertIn('=https', self.runs[0])
+        self.assertEqual(a.stat.S_IMODE(os.stat(os.path.join(self.dir.name, 'art')).st_mode), 0o700)
+
+    def test_only_spotifys_own_image_servers(self):
+        for bad in ('https://evil.example/cover.jpg', 'http://i.scdn.co/image/a', 'https://i.scdn.co.evil.example/image/a',
+                    'file:///etc/passwd', 'https://i.scdn.co/image/../../x'.replace('image/..', 'other'), '', None, 42):
+            self.assertIsNone(a.control_art(bad), bad)
+        self.assertEqual(self.runs, [])   # nothing was ever fetched
+
+    def test_a_reply_that_is_not_a_picture_is_dropped(self):
+        for reply in (subprocess.CompletedProcess([], 0, b'<html>no</html>', b''), subprocess.CompletedProcess([], 22, b'', b'404'),
+                      subprocess.CompletedProcess([], 0, b'', b'')):
+            self.reply = reply
+            self.assertIsNone(a.control_art('https://i.scdn.co/image/ab1'))
+        self.assertFalse(os.path.isdir(os.path.join(self.dir.name, 'art')))   # nothing bad was ever written
+
+    def test_a_png_cover_and_a_curl_that_never_comes_back(self):
+        self.reply = subprocess.CompletedProcess([], 0, b'\x89PNG\r\n\x1a\n!', b'')
+        self.assertTrue(a.control_art('https://mosaic.scdn.co/640/x').startswith('data:image/png;base64,'))
+        with mock.patch.object(a.subprocess, 'run', side_effect=subprocess.TimeoutExpired('curl', 10)):
+            self.assertIsNone(a.control_art('https://i.scdn.co/image/slow'))
+
+    def test_it_keeps_the_last_twenty_covers_and_no_more(self):
+        for n in range(26):
+            self.reply = subprocess.CompletedProcess([], 0, b'\xff\xd8' + str(n).encode(), b'')
+            a.control_art(f'https://i.scdn.co/image/song{n}'); time.sleep(0.002)
+        self.assertEqual(len(os.listdir(os.path.join(self.dir.name, 'art'))), a.ART_KEEP)
+        self.assertIsNotNone(a.control_art('https://i.scdn.co/image/song25'))   # the newest is still there
+
+    def test_the_cover_reaches_the_panel_at_a_sensible_size(self):
+        images = [{'url': 'https://i.scdn.co/image/small', 'width': 64}, {'url': 'https://i.scdn.co/image/mid', 'width': 300}, {'url': 'https://i.scdn.co/image/huge', 'width': 640}]
+        with mock.patch.object(a, 'spotify_connected', return_value=True), mock.patch.object(a, 'spotify_api', return_value={
+                'is_playing': True, 'progress_ms': 1000, 'item': {'name': 'Bad Habit', 'duration_ms': 232000, 'artists': [{'name': 'Steve Lacy'}], 'album': {'images': images}}}):
+            self.assertEqual(a.control_music()['art'], 'data:image/jpeg;base64,' + a.base64.b64encode(b'\xff\xd8ffff').decode())
+            self.assertIn('https://i.scdn.co/image/mid', self.runs[0])   # the 300 px one: sharp on a Retina screen, small to keep
+            self.runs.clear()
+            with mock.patch.object(a, 'control_art', return_value=None) as art:
+                self.assertIsNone(a.control_music()['art']); art.assert_called_once()
+
+    def test_a_song_with_no_cover_at_all(self):
+        with mock.patch.object(a, 'spotify_connected', return_value=True), mock.patch.object(a, 'spotify_api', return_value={
+                'is_playing': False, 'item': {'name': 'x', 'artists': [], 'album': {}}}):
+            m = a.control_music()
+        self.assertIsNone(m['art']); self.assertEqual(m['title'], 'x'); self.assertFalse(m['playing']); self.assertEqual(self.runs, [])
+
+
+class MusicButtonTests(Scratch):
+    """Now Playing's buttons: what each one sends to Spotify, and what happens when Spotify says no."""
+
+    def setUp(self):
+        super().setUp(); self.calls = []; self.player = {'is_playing': True}
+        self.api = mock.patch.object(a, 'spotify_api', side_effect=lambda method, path, data=None, query=None: self.calls.append((method, path, query)) or (self.player if path == '/me/player' else None))
+        self.api.start(); self.addCleanup(self.api.stop)
+        p = mock.patch.object(a, 'spotify_connected', return_value=True); p.start(); self.addCleanup(p.stop)
+
+    def test_each_button_sends_the_right_thing(self):
+        self.assertEqual(a.control_music_action('previous'), 'ok'); self.assertEqual(self.calls[-1], ('POST', '/me/player/previous', None))
+        self.assertEqual(a.control_music_action('next'), 'ok'); self.assertEqual(self.calls[-1], ('POST', '/me/player/next', None))
+        self.calls.clear()
+        with mock.patch.object(a, 'spotify_resume') as resume:
+            self.assertEqual(a.control_music_action('toggle'), 'ok')
+        self.assertEqual(self.calls, [('GET', '/me/player', None), ('PUT', '/me/player/pause', None)])   # it was playing: ask, then pause
+        resume.assert_not_called()
+        self.player = {'is_playing': False}
+        with mock.patch.object(a, 'spotify_resume') as resume:
+            self.assertEqual(a.control_music_action('toggle'), 'ok'); resume.assert_called_once()   # paused: pick up where it left off
+
+    def test_a_jump_is_always_a_real_place_in_the_song(self):
+        self.assertEqual(a.control_music_action('seek', '58000'), 'ok'); self.assertEqual(self.calls[-1], ('PUT', '/me/player/seek', {'position_ms': 58000}))
+        a.control_music_action('seek', -5); self.assertEqual(self.calls[-1][2], {'position_ms': 0})   # never before the start
+        self.assertIn('did not do it', a.control_music_action('seek', 'half way'))   # nonsense is caught, not crashed on
+
+    def test_nothing_it_was_not_asked_to_do(self):
+        for bad in ('shuffle', 'volume', '', 'play; rm -rf /', '/me/player/queue'):
+            self.assertEqual(a.control_music_action(bad), 'Unknown action.', bad)
+        self.assertEqual(self.calls, [])
+
+    def test_when_spotify_is_not_connected_or_says_no(self):
+        with mock.patch.object(a, 'spotify_connected', return_value=False):
+            self.assertEqual(a.control_music_action('next'), 'Spotify is not connected.')
+        self.assertEqual(self.calls, [])
+        for problem in (a.SpotifyError('no device'), OSError('offline')):
+            with mock.patch.object(a, 'spotify_api', side_effect=problem):
+                self.assertIn('did not do it', a.control_music_action('next'))
+
+    def test_the_panel_catches_up_at_once(self):
+        cache = os.path.join(self.dir.name, 'control-music.json')
+        with open(cache, 'w') as f: json.dump({'at': time.time(), 'value': {'title': 'old song'}}, f)
+        a.control_music_action('next')
+        self.assertFalse(os.path.exists(cache))   # the next reading is fresh, not the 9-second-old one
+        a.control_music_action('next')   # and a missing cache file is no trouble
+
+    def test_the_app_can_run_it_from_the_command_line(self):
+        for args, wanted in ((['--music', 'next'], ('next', '')), (['--music', 'seek', '1000'], ('seek', '1000'))):
+            with mock.patch.object(a, 'control_music_action', return_value='ok') as action, mock.patch('builtins.print') as out, mock.patch.object(a.sys, 'argv', ['atticus.py'] + args):
+                a.main(); action.assert_called_once_with(*wanted); out.assert_called_once_with('ok')
