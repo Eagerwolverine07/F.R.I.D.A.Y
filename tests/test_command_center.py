@@ -37,8 +37,10 @@ class MarketTests(Scratch):
 
     def test_every_ticker_in_three_groups_with_currency_precision(self):
         m = a.control_markets()
-        self.assertEqual([g['label'] for g in m['groups']], ['EXCHANGES', 'STOCKS', 'CURRENCIES'])
-        self.assertEqual(sum(len(g['items']) for g in m['groups']), 18)
+        self.assertEqual([g['label'] for g in m['groups']], ['EXCHANGES', 'STOCKS', 'INDIA', 'CURRENCIES'])
+        self.assertEqual(sum(len(g['items']) for g in m['groups']), 25)
+        self.assertEqual([q['name'] for q in m['groups'][2]['items']], ['NIFTY 50', 'SENSEX', 'BANK NIFTY', 'RELIANCE', 'TCS', 'HDFC BANK', 'INFOSYS'])
+        self.assertEqual(dict(self.calls)['^NSEI'], 2); self.assertEqual(dict(self.calls)['RELIANCE.NS'], 2)   # rupee prices keep 2 decimals
         self.assertEqual(dict(self.calls)['EURUSD=X'], 4); self.assertEqual(dict(self.calls)['BTC-USD'], 2); self.assertEqual(dict(self.calls)['AAPL'], 2)
         dow = next(q for q in m['groups'][0]['items'] if q['name'] == 'DOW'); self.assertEqual(dow['pct'], -0.5)
 
@@ -58,7 +60,7 @@ class MarketTests(Scratch):
     def test_offline_tries_again_only_every_two_minutes(self):
         self.down = {s for _, items in a.MARKET_GROUPS for _, s in items}
         self.assertIsNone(a.control_markets()); n = len(self.calls)
-        self.assertIsNone(a.control_markets()); self.assertEqual(len(self.calls), n)   # no 18 lookups every 5 s while offline
+        self.assertIsNone(a.control_markets()); self.assertEqual(len(self.calls), n)   # no 25 lookups every 5 s while offline
         os.utime(os.path.join(self.dir.name, 'control-markets.try'), (0, 0))
         a.control_markets(); self.assertGreater(len(self.calls), n)
 
@@ -291,6 +293,7 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn('data-say="show my briefing"', fbox)
         self.assertIn('.scroll{flex:1 1 0;min-height:0;overflow-y:auto', PAGE)   # the transcript box keeps its size: it scrolls, never grows the row
         self.assertIn("if (pinning) { pinning = false; return } follow = atBottom()", PAGE)   # only your own scrolling stops it following
+        self.assertIn("$('tape').style.animationDuration = Math.max(30, Math.round($('tape').scrollWidth / 2 / 40)) + 's'", PAGE)   # the strip's pace never depends on how many tickers
         self.assertIn('header{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))', PAGE)   # the clock sits over the core
         self.assertIn('.row3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}', PAGE)
         self.assertIn('body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}', PAGE)

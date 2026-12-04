@@ -3673,6 +3673,8 @@ def control_problems(now=None):
 # ---- F.R.I.D.A.Y Command Center: markets, the live feed, today, ask paths ----
 MARKET_GROUPS = [('EXCHANGES', [('S&P 500', '^GSPC'), ('NASDAQ', '^IXIC'), ('DOW', '^DJI'), ('FTSE 100', '^FTSE'), ('DAX', '^GDAXI'), ('NIKKEI 225', '^N225')]),
                  ('STOCKS', [('AAPL', 'AAPL'), ('NVDA', 'NVDA'), ('MSFT', 'MSFT'), ('AMZN', 'AMZN'), ('GOOGL', 'GOOGL'), ('TSLA', 'TSLA'), ('META', 'META')]),
+                 ('INDIA', [('NIFTY 50', '^NSEI'), ('SENSEX', '^BSESN'), ('BANK NIFTY', '^NSEBANK'), ('RELIANCE', 'RELIANCE.NS'), ('TCS', 'TCS.NS'),
+                            ('HDFC BANK', 'HDFCBANK.NS'), ('INFOSYS', 'INFY.NS')]),
                  ('CURRENCIES', [('EUR/USD', 'EURUSD=X'), ('GBP/USD', 'GBPUSD=X'), ('USD/JPY', 'JPY=X'), ('USD/INR', 'INR=X'), ('BTC/USD', 'BTC-USD')])]
 MARKETS_SECS, MARKETS_RETRY_SECS = 300, 120
 

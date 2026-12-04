@@ -220,6 +220,7 @@ window.control = {
     $('today').innerHTML = todayRows(s); $('today-date').textContent = new Date().toLocaleDateString('en-US', {day:'numeric', month:'short'}).toUpperCase()
     $('paths').innerHTML = pathRows(s)
     $('tape').innerHTML = marketTape(s)
+    $('tape').style.animationDuration = Math.max(30, Math.round($('tape').scrollWidth / 2 / 40)) + 's'   // a steady 40 px a second, however many tickers
     const issues = (s.problems || 0) + (s.tasks || []).filter(x => x.status === 'failed').length
     $('status').className = 'pill' + (issues ? ' warn' : ''); $('statusText').textContent = issues ? issues + (issues === 1 ? ' THING NEEDS A LOOK' : ' THINGS NEED A LOOK') : 'ALL SYSTEMS NOMINAL'
   },
