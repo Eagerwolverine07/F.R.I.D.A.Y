@@ -194,7 +194,8 @@ class NewsroomRealTests(Scratch):
         self.fake_mac()
         dead = 'http://127.0.0.1:9'
         out = subprocess.run(['/bin/sh', str(ROOT / 'atticus.py'), '--newsroom'], capture_output=True, text=True, timeout=120,
-                             env={**os.environ, 'HTTPS_PROXY': dead, 'HTTP_PROXY': dead, 'https_proxy': dead, 'http_proxy': dead})
+                             env={**os.environ, 'HTTPS_PROXY': dead, 'HTTP_PROXY': dead, 'https_proxy': dead, 'http_proxy': dead,
+                                  'ATTICUS_APP': os.path.join(self.dir.name, 'no-app')})   # never signals the real running F.R.I.D.A.Y
         self.assertIn('No briefing.', out.stdout)
         [t] = a.task_list()
         self.assertEqual((t['kind'], t['status'], t['why']), ('newsroom', 'failed', 'No news source could be reached.'))
