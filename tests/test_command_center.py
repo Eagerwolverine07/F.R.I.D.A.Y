@@ -1,0 +1,296 @@
+"""F.R.I.D.A.Y Command Center (the Control Room window): markets, live feed, today, ask paths, and the page that shows them."""
+import importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+os.environ.setdefault('ATTICUS_DIR', tempfile.mkdtemp())
+spec = importlib.util.spec_from_file_location('atticus_cc', ROOT / 'atticus.py')
+a = importlib.util.module_from_spec(spec); sys.argv = ['atticus.py']; spec.loader.exec_module(a)
+PAGE = (ROOT / 'ui' / 'control.html').read_text()
+SWIFT = (ROOT / 'Atticus.swift').read_text()
+
+
+class Scratch(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(); self.addCleanup(self.dir.cleanup)
+        for p in (mock.patch.object(a, 'DIR', self.dir.name), mock.patch.object(a, 'NEWS_DIR', os.path.join(self.dir.name, 'newsroom'))):
+            p.start(); self.addCleanup(p.stop)
+        self.addCleanup(a.TURN.clear)
+
+    def write(self, *rows):
+        with open(a.tasks_path(), 'a') as f: f.writelines(json.dumps(r) + '\n' for r in rows)
+
+
+def ev(event, identifier, at, **fields): return {'event': event, 'id': identifier, 'at': at, **fields}
+
+
+class MarketTests(Scratch):
+    def quote(self, name, symbol, digits=2):
+        self.calls.append((symbol, digits))
+        return None if symbol in self.down else {'name': name, 'price': 1.16421 if digits == 4 else 6812.4, 'change_pct': -0.5 if symbol.startswith('^D') else 0.4}
+
+    def setUp(self):
+        super().setUp(); self.calls, self.down = [], set()
+        p = mock.patch.object(a, 'news_quote', side_effect=self.quote); p.start(); self.addCleanup(p.stop)
+
+    def test_every_ticker_in_three_groups_with_currency_precision(self):
+        m = a.control_markets()
+        self.assertEqual([g['label'] for g in m['groups']], ['EXCHANGES', 'STOCKS', 'CURRENCIES'])
+        self.assertEqual(sum(len(g['items']) for g in m['groups']), 18)
+        self.assertEqual(dict(self.calls)['EURUSD=X'], 4); self.assertEqual(dict(self.calls)['BTC-USD'], 2); self.assertEqual(dict(self.calls)['AAPL'], 2)
+        dow = next(q for q in m['groups'][0]['items'] if q['name'] == 'DOW'); self.assertEqual(dow['pct'], -0.5)
+
+    def test_cached_for_five_minutes(self):
+        a.control_markets(); n = len(self.calls)
+        a.control_markets(); self.assertEqual(len(self.calls), n)   # served from the cache, nothing fetched
+
+    def test_a_missing_ticker_is_left_out_and_offline_keeps_the_last_prices(self):
+        self.down = {'AAPL'}
+        m = a.control_markets()
+        self.assertNotIn('AAPL', [q['name'] for g in m['groups'] for q in g['items']])
+        self.down = {s for _, items in a.MARKET_GROUPS for _, s in items}   # now nothing answers
+        os.utime(os.path.join(self.dir.name, 'control-markets.json'), (0, 0)); os.utime(os.path.join(self.dir.name, 'control-markets.try'), (0, 0))
+        again = a.control_markets()
+        self.assertEqual(again['at'], m['at'])   # the last good prices, with their own time
+
+    def test_offline_tries_again_only_every_two_minutes(self):
+        self.down = {s for _, items in a.MARKET_GROUPS for _, s in items}
+        self.assertIsNone(a.control_markets()); n = len(self.calls)
+        self.assertIsNone(a.control_markets()); self.assertEqual(len(self.calls), n)   # no 18 lookups every 5 s while offline
+        os.utime(os.path.join(self.dir.name, 'control-markets.try'), (0, 0))
+        a.control_markets(); self.assertGreater(len(self.calls), n)
+
+
+class CalendarTests(Scratch):
+    def reply(self, stdout=None, error=None):
+        def run(cmd, **kw):
+            self.cmd, self.sent = cmd, json.loads(kw['input'])
+            if error: raise error
+            return subprocess.CompletedProcess(cmd, 0, stdout, '')
+        return mock.patch.object(a.subprocess, 'run', side_effect=run)
+
+    def test_todays_timed_events(self):
+        out = json.dumps({'events': [{'title': 'Team sync', 'start': '2026-12-03T13:30:00-05:00'},
+                                     {'title': 'Holiday', 'start': '2026-12-03T00:00:00-05:00', 'allDay': True}, {'title': 'Broken'}]})
+        with self.reply(out): rows = a.control_calendar(datetime.fromisoformat('2026-12-03T15:00:00-05:00'))
+        self.assertEqual(self.cmd, [a.APP, '--calendar'])
+        self.assertEqual((self.sent['action'], self.sent['from'][:19], self.sent['to'][:19]), ('list', '2026-12-03T00:00:00', '2026-12-03T23:59:59'))   # the whole day
+        self.assertEqual([r['title'] for r in rows], ['Team sync'])   # all-day and broken rows left out
+        self.assertEqual(rows[0]['start'], datetime.fromisoformat('2026-12-03T13:30:00-05:00').timestamp())
+
+    def test_no_access_no_app_or_a_hang_is_none(self):
+        with self.reply('{"error": "Calendar access is off"}'): self.assertIsNone(a.control_calendar())
+        with self.reply('not json'): self.assertIsNone(a.control_calendar())
+        with self.reply(error=FileNotFoundError()): self.assertIsNone(a.control_calendar())
+        with self.reply(error=subprocess.TimeoutExpired('x', 10)): self.assertIsNone(a.control_calendar())
+
+
+class TodayTests(Scratch):
+    def today(self, now, cal=(), when=(9, 0)):
+        with mock.patch.object(a, 'control_calendar', return_value=list(cal)), mock.patch.object(a, 'briefing_time', return_value=when):
+            return a.control_today(now)
+
+    def test_in_time_order_with_done_next_later(self):
+        now = datetime(2026, 12, 3, 21, 0).timestamp()
+        self.write(ev('task.created', 'news-1', now - 43000, kind='newsroom'), ev('task.completed', 'news-1', now - 42900),
+                   ev('task.created', 'timer-1', now - 60, kind='timer', title='pasta timer', ends=now + 480, deadline=now + 780), ev('task.started', 'timer-1', now - 60),
+                   ev('task.created', 'timer-2', now - 3000, kind='timer', title='tea timer', ends=now - 2700), ev('task.cancelled', 'timer-2', now - 2900))
+        rows = self.today(now, cal=[{'title': 'Team sync', 'start': now - 27000}])
+        self.assertEqual([(r['title'], r['state']) for r in rows],
+                         [('Daily briefing', 'done'), ('Team sync', 'done'), ('pasta timer', 'next'), ('Daily briefing · tomorrow', 'later')])   # a cancelled timer isn't shown
+
+    def test_the_briefing_is_done_only_if_it_really_ran(self):
+        now = datetime(2026, 12, 3, 12, 0).timestamp()
+        self.assertEqual(self.today(now)[0]['state'], 'missed')
+        self.write(ev('task.created', 'news-1', now - 9000, kind='newsroom'), ev('task.failed', 'news-1', now - 8900, why='No news source could be reached.'))
+        self.assertEqual(self.today(now)[0]['state'], 'failed')
+        self.write(ev('task.created', 'news-2', now - 600, kind='newsroom'), ev('task.completed', 'news-2', now - 500))
+        self.assertEqual(self.today(now)[0]['state'], 'done')
+        self.assertEqual(self.today(datetime(2026, 12, 3, 8, 0).timestamp())[0]['state'], 'next')   # before 9: still to come
+
+    def test_a_timer_that_never_went_off_shows_it(self):
+        now = datetime(2026, 12, 3, 21, 0).timestamp()
+        self.write(ev('task.created', 'timer-1', now - 1000, kind='timer', title='egg timer', ends=now - 700, deadline=now - 400), ev('task.started', 'timer-1', now - 1000))
+        self.assertIn(('egg timer', 'failed'), [(r['title'], r['state']) for r in self.today(now, when=None)])
+
+    def test_at_most_five_keeping_what_is_ahead(self):
+        now = datetime(2026, 12, 3, 15, 0).timestamp()
+        cal = [{'title': f'Past {i}', 'start': now - 3600 * (i + 1)} for i in range(4)] + [{'title': f'Next {i}', 'start': now + 600 * (i + 1)} for i in range(4)]
+        rows = self.today(now, cal=cal, when=None)
+        self.assertEqual(len(rows), 5)
+        self.assertEqual([r['state'] for r in rows], ['done', 'done', 'next', 'later', 'later'])   # the last two that happened, then what's coming
+        os.remove(os.path.join(self.dir.name, 'control-calendar.json'))   # the calendar is cached for 2 minutes
+        self.assertEqual(self.today(now, cal=[], when=None), [])
+
+
+class FeedAndPathTests(Scratch):
+    def test_feed_needs_you_first_then_newest_endings_of_the_last_day(self):
+        now = time.time()
+        self.write(ev('task.created', 'agent-1', now - 100, kind='agent', title='Draft email'), ev('task.waiting', 'agent-1', now - 90, status='needs-you'),
+                   ev('task.created', 'agent-2', now - 500, kind='agent', title='Research'), ev('task.failed', 'agent-2', now - 20, why='Blocked.'),   # newer than the ask for your yes
+                   ev('task.created', 'timer-1', now - 800, kind='timer', title='tea timer'), ev('task.completed', 'timer-1', now - 700, progress='Went off'),
+                   ev('task.created', 'news-1', now - 90000, kind='newsroom', title='News briefing'), ev('task.completed', 'news-1', now - 89000),
+                   ev('task.created', 'agent-3', now - 50, kind='agent', title='Working'), ev('task.started', 'agent-3', now - 40))
+        feed = a.control_feed(now)
+        self.assertEqual([(f['title'], f['status'], f['sub']) for f in feed],
+                         [('Draft email', 'needs-you', 'Waiting for your yes'), ('Research', 'failed', 'Blocked.'), ('tea timer', 'done', 'Went off')])
+
+    def test_paths_count_today_only_with_average_time(self):
+        today, yesterday = time.strftime('%Y-%m-%d'), time.strftime('%Y-%m-%d', time.localtime(time.time() - 86400))
+        rows = [{'ask': 'ask-1', 'at': f'{today} 09:00:00', 'route': 'fast', 'secs': 0.2, 'outcome': 'completed'},
+                {'ask': 'ask-2', 'at': f'{today} 09:01:00', 'route': 'fast', 'secs': 0.4, 'outcome': 'completed'},
+                {'ask': 'ask-3', 'at': f'{today} 09:02:00', 'route': 'chat', 'secs': 6.0, 'outcome': 'completed'},
+                {'ask': 'ask-4', 'at': f'{yesterday} 09:00:00', 'route': 'agent', 'secs': 40, 'outcome': 'handed_off'},
+                {'ask': 'ask-5', 'at': f'{today} 09:03:00', 'outcome': 'started'}]
+        with open(os.path.join(self.dir.name, 'routes.jsonl'), 'w') as f: f.writelines(json.dumps(r) + '\n' for r in rows)
+        self.assertEqual(a.control_paths(), {'fast': {'count': 2, 'avg': 0.3}, 'chat': {'count': 1, 'avg': 6.0}, 'agent': {'count': 0, 'avg': None}})
+
+
+class StateTests(Scratch):
+    def state(self, **patches):
+        base = {'control_system': {'cpu': 1}, 'weather_data': None, 'spotify_connected': False, 'control_calendar': [], 'control_markets_fetch': None, 'briefing_time': None}
+        base.update(patches)
+        ps = [mock.patch.object(a, k, return_value=v) if not isinstance(v, Exception) else mock.patch.object(a, k, side_effect=v) for k, v in base.items()]
+        for p in ps: p.start()
+        try: return json.loads(json.dumps(a.control_state()))
+        finally:
+            for p in ps: p.stop()
+
+    def test_every_panel_is_in_the_state(self):
+        s = self.state()
+        for key in ('system', 'weather', 'music', 'tasks', 'problems', 'last', 'feed', 'today', 'paths', 'markets', 'reading', 'transcript'):
+            self.assertIn(key, s)
+
+    def test_each_new_part_can_fail_alone(self):
+        for part in ('control_feed', 'control_today', 'control_paths', 'control_markets'):
+            s = self.state(**{part: RuntimeError('boom')})
+            name = part.removeprefix('control_')
+            self.assertNotIn(name, s); self.assertIn('tasks', s); self.assertIn('transcript', s)
+            self.assertIn(f'Control Room could not read {name}: RuntimeError: boom', a.task_problems()[-1])
+
+
+WHOLE_PAGE = r"""
+const vm = require('vm')
+function stub(store = {}) {
+  const f = function () { return stub() }
+  return new Proxy(f, {
+    get(t, k) { if (k === Symbol.toPrimitive) return () => 0; if (k === 'then') return undefined; if (k === Symbol.iterator) return function* () {}; return k in store ? store[k] : (store[k] = stub()) },
+    set(t, k, v) { store[k] = v; return true },
+    apply() { return stub() },
+  })
+}
+const elements = {}, posted = []
+const el = id => elements[id] || (elements[id] = stub({ id, firstChild: stub() }))
+const clickers = []
+const document = stub({ getElementById: el, querySelectorAll: sel => sel === '[data-say]' ? [stub({ dataset: { say: 'brief me' }, addEventListener: (e, f) => clickers.push(f) })] : [] })
+const window = stub({ matchMedia: () => ({ matches: false }), webkit: { messageHandlers: { control: { postMessage: m => posted.push(m) } } } })
+const ctx = { document, window, matchMedia: window.matchMedia, setInterval: () => 0, setTimeout: () => 0, clearTimeout: () => 0, requestAnimationFrame: () => 0, console, Date, Math, JSON, String, Number }
+ctx.globalThis = ctx
+vm.createContext(ctx)
+vm.runInContext(process.argv[1], ctx)
+for (const [name, ...args] of JSON.parse(process.argv[2])) ctx.window.control[name](...args)
+clickers.forEach(f => f())
+const read = (id, key) => elements[id] ? String(elements[id][key]) : ''
+const out = {}
+for (const id of ['agents', 'running', 'feed', 'today', 'paths', 'tape', 'marketsAt', 'exchange', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'mchip', 'asks', 'cpuN'])
+  out[id] = read(id, ['running', 'marketsAt', 'statusText', 'mode', 'ampm', 'asks', 'cpuN'].includes(id) ? 'textContent' : 'innerHTML')
+out.clockText = elements.clock ? String(elements.clock.firstChild.textContent) : ''
+out.posted = posted
+process.stdout.write(JSON.stringify(out))
+"""
+NOW = time.time()
+STATE = {
+    'system': {'cpu': 34, 'memory': 72, 'battery': 88},
+    'weather': {'temp': 41, 'unit': 'F', 'sky': 'CLEAR', 'place': 'Boston'},
+    'music': {'title': 'Bad Habit', 'artist': 'Steve Lacy', 'playing': True, 'at': 102000, 'length': 232000},
+    'transcript': [{'you': 'hello', 'friday': 'Hi, boss.'}],
+    'tasks': [{'kind': 'agent', 'title': 'reply to Kyle', 'status': 'needs-you', 'step': 'Ready for your yes', 'why': '', 'retries': 0},
+              {'kind': 'timer', 'title': 'pasta timer', 'status': 'running', 'step': '', 'why': '', 'retries': 0, 'left': 522},
+              {'kind': 'agent', 'title': 'Laptop research', 'status': 'failed', 'step': '', 'why': 'The review site blocked the search.', 'retries': 1}],
+    'feed': [{'kind': 'agent', 'status': 'needs-you', 'title': 'reply to Kyle', 'sub': 'Waiting for your yes', 'at': NOW - 30},
+             {'kind': 'timer', 'status': 'done', 'title': 'tea timer', 'sub': 'Went off', 'at': NOW - 600}],
+    'today': [{'at': NOW - 3600, 'title': 'Team sync', 'kind': 'calendar', 'state': 'done'}, {'at': NOW + 480, 'title': 'pasta timer', 'kind': 'timer', 'state': 'next'},
+              {'at': NOW - 7200, 'title': 'Daily briefing', 'kind': 'briefing', 'state': 'missed'}],
+    'paths': {'fast': {'count': 18, 'avg': 0.1}, 'chat': {'count': 9, 'avg': 6.2}, 'agent': {'count': 3, 'avg': 41.0}},
+    'markets': {'groups': [{'label': 'STOCKS', 'items': [{'name': 'AAPL', 'price': 284.12, 'pct': 0.66}, {'name': 'TSLA', 'price': 402.33, 'pct': -1.87}]},
+                           {'label': 'CURRENCIES', 'items': [{'name': 'EUR/USD', 'price': 1.1642, 'pct': None}]}], 'at': NOW - 60},
+    'problems': 0, 'reading': False,
+}
+
+
+@unittest.skipUnless(shutil.which('node'), 'needs node to run the page script')
+class PageTests(unittest.TestCase):
+    """The page's whole script, run as written: a slip anywhere in it would blank the whole Control Room."""
+
+    def run_page(self, calls):
+        script = PAGE[PAGE.index('<script>') + 8:PAGE.rindex('</script>')]
+        out = subprocess.run(['node', '-e', WHOLE_PAGE, script, json.dumps(calls)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return json.loads(out.stdout)
+
+    def test_a_full_screen_of_real_shaped_data(self):
+        o = self.run_page([['update', STATE]])
+        for piece in ('Reply to Kyle', 'NEEDS YOU', 'Pasta timer', '8:42', 'Laptop research', 'FAILED', 'RETRY 1', 'The review site blocked the search.'):
+            self.assertIn(piece, o['agents'])
+        self.assertEqual(o['running'], '1 NEED YOU')
+        self.assertIn('Reply to Kyle', o['feed']); self.assertIn('Tea timer', o['feed']); self.assertIn('10 MIN', o['feed'])
+        for piece in ('Team sync', 'DONE', 'Pasta timer', 'IN 8 MIN', 'Daily briefing', 'NOT RUN'): self.assertIn(piece, o['today'])
+        for piece in ('18 asks · avg 0.1 S', '9 asks · avg 6.2 S', '3 asks · avg 41 S'): self.assertIn(piece, o['paths'])
+        self.assertEqual(o['asks'], '30 ASKS')
+        self.assertIn('<span class="up">▲ 0.66%</span>', o['tape']); self.assertIn('<span class="down">▼ 1.87%</span>', o['tape'])
+        self.assertIn('1.1642', o['tape']); self.assertEqual(o['tape'].count('AAPL'), 2)   # twice: the strip loops without a gap
+        self.assertTrue(o['marketsAt'].startswith('UPDATED '))
+        self.assertEqual(o['statusText'], '1 THING NEEDS A LOOK')   # a failed job turns the pill
+        self.assertIn('Hi, boss.', o['exchange']); self.assertIn('Boston'.upper(), o['wchip']); self.assertIn('Bad Habit', o['mchip']); self.assertEqual(o['cpuN'], '34%')
+
+    def test_live_words_then_the_finished_turn(self):
+        o = self.run_page([['update', STATE], ['live', 'heard', 'what time is it'], ['live', 'answer', "It's nine."], ['mode', 'talk']])
+        self.assertIn('what time is it', o['exchange']); self.assertIn("It's nine.", o['exchange']); self.assertEqual(o['mode'], 'SPEAKING')
+
+    def test_twelve_hour_clock(self):
+        o = self.run_page([])
+        self.assertRegex(o['clockText'], r'^\d{1,2}:\d\d:\d\d$'); self.assertIn(o['ampm'], ('AM', 'PM'))
+
+    def test_quick_commands_say_their_words(self):
+        self.assertEqual(self.run_page([])['posted'], [{'ready': True}, {'send': 'brief me'}])
+
+    def test_empty_offline_and_all_well(self):
+        o = self.run_page([['update', {}]])
+        self.assertIn('Nothing running.', o['agents']); self.assertIn('Nothing yet today.', o['feed']); self.assertIn('Nothing scheduled.', o['today'])
+        self.assertIn('NO PRICES YET', o['tape']); self.assertEqual(o['marketsAt'], 'OFFLINE'); self.assertEqual(o['statusText'], 'ALL SYSTEMS NOMINAL')
+        self.assertEqual(o['asks'], ''); self.assertEqual(o['running'], '')
+        o = self.run_page([['update', {'problems': 2}]])
+        self.assertIn('2 recording problems today', o['feed']); self.assertEqual(o['statusText'], '2 THINGS NEED A LOOK')
+
+    def test_words_are_shown_never_run(self):
+        bad = '<img src=x onerror=alert(1)>'
+        state = {'tasks': [{'kind': 'agent', 'title': bad, 'status': 'failed', 'why': bad, 'retries': 0}],
+                 'feed': [{'kind': 'agent', 'status': 'failed', 'title': bad, 'sub': bad, 'at': NOW}],
+                 'today': [{'at': NOW, 'title': bad, 'kind': 'calendar', 'state': 'next'}],
+                 'markets': {'groups': [{'label': bad, 'items': [{'name': bad, 'price': 1, 'pct': 1}]}], 'at': NOW},
+                 'transcript': [{'you': bad, 'friday': bad}], 'weather': {'temp': 1, 'unit': 'F', 'sky': bad, 'place': bad},
+                 'music': {'title': bad, 'artist': bad, 'at': 0, 'length': 1}}
+        o = self.run_page([['update', state]])
+        for key in ('agents', 'feed', 'today', 'tape', 'exchange', 'wchip', 'mchip'):
+            self.assertNotIn('<img', o[key], key)
+
+
+class PageWiringTests(unittest.TestCase):
+    def test_fits_the_mac_and_stays_light(self):
+        self.assertIn('.reactor{position:relative;width:min(70%,23vh);aspect-ratio:1}', PAGE)   # the design's 200 px core on a 1410 × 880 window
+        self.assertIn('header{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))', PAGE)   # the clock sits over the core
+        self.assertIn('.row3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}', PAGE)
+        self.assertIn('body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}', PAGE)
+        self.assertIn('@media (prefers-reduced-motion:reduce){.layer,.tape,.pill i{animation:none}}', PAGE)
+        self.assertNotRegex(PAGE, r'https?://(?!www\.w3\.org)')   # nothing on the page reaches the network
+
+    def test_every_hook_the_app_calls_is_there(self):
+        for hook in ('update(s) {', 'live(kind, text) {', 'pause(on) {', 'mode(name) {', 'post({ready:true})', 'post({close:true})', "post({send:t})", 'post({send:b.dataset.say})'):
+            self.assertIn(hook, PAGE)
+        for hook in ('control.pause(false)', 'control.pause(true)', 'control.update(', "control.mode('", 'control.live(...'):
+            self.assertIn(hook, SWIFT)
+
+
+if __name__ == '__main__': unittest.main()

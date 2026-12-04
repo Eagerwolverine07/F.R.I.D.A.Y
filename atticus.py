@@ -3670,6 +3670,127 @@ def control_problems(now=None):
     return count
 
 
+# ---- F.R.I.D.A.Y Command Center: markets, the live feed, today, ask paths ----
+MARKET_GROUPS = [('EXCHANGES', [('S&P 500', '^GSPC'), ('NASDAQ', '^IXIC'), ('DOW', '^DJI'), ('FTSE 100', '^FTSE'), ('DAX', '^GDAXI'), ('NIKKEI 225', '^N225')]),
+                 ('STOCKS', [('AAPL', 'AAPL'), ('NVDA', 'NVDA'), ('MSFT', 'MSFT'), ('AMZN', 'AMZN'), ('GOOGL', 'GOOGL'), ('TSLA', 'TSLA'), ('META', 'META')]),
+                 ('CURRENCIES', [('EUR/USD', 'EURUSD=X'), ('GBP/USD', 'GBPUSD=X'), ('USD/JPY', 'JPY=X'), ('USD/INR', 'INR=X'), ('BTC/USD', 'BTC-USD')])]
+MARKETS_SECS, MARKETS_RETRY_SECS = 300, 120
+
+
+def control_markets_fetch():
+    """Every ticker's last price and day change (Yahoo Finance, as the Newsroom uses); None when none could be reached."""
+    from concurrent.futures import ThreadPoolExecutor
+    pairs = [(label, name, symbol) for label, items in MARKET_GROUPS for name, symbol in items]
+    with ThreadPoolExecutor(8) as pool:
+        quotes = list(pool.map(lambda p: news_quote(p[1], p[2], 4 if p[0] == 'CURRENCIES' and not p[2].startswith('BTC') else 2), pairs))
+    if not any(quotes): return None
+    groups = []
+    for label, items in MARKET_GROUPS:
+        rows = [{'name': q['name'], 'price': q['price'], 'pct': q['change_pct']} for (l, _, _), q in zip(pairs, quotes) if l == label and q]
+        if rows: groups.append({'label': label, 'items': rows})
+    return {'groups': groups, 'at': time.time()}
+
+
+def control_markets():
+    """Fresh every 5 minutes; offline, the last good prices stay (with their time) and the net is tried again only every 2 minutes."""
+    tried = os.path.join(DIR, 'control-markets.try')
+    try: recent = time.time() - os.path.getmtime(tried) < MARKETS_RETRY_SECS
+    except OSError: recent = False
+    path = os.path.join(DIR, 'control-markets.json')
+    try: fresh = time.time() - os.path.getmtime(path) < MARKETS_SECS
+    except OSError: fresh = False
+    if recent and not fresh:
+        try:
+            with open(path) as f: return json.load(f)
+        except (OSError, ValueError): return None
+    if not fresh:
+        try: Path(tried).touch()
+        except OSError: pass
+    return control_cached('markets', MARKETS_SECS, control_markets_fetch)
+
+
+def control_calendar(now=None):
+    """Today's timed calendar events via the app's EventKit helper: [{title, start}], or None without access."""
+    now = now or datetime.now().astimezone()
+    start, end = now.replace(hour=0, minute=0, second=0, microsecond=0), now.replace(hour=23, minute=59, second=59, microsecond=0)
+    try:
+        out = subprocess.run([APP, '--calendar'], input=json.dumps({'action': 'list', 'from': start.isoformat(), 'to': end.isoformat()}),
+                             capture_output=True, text=True, timeout=10).stdout
+        answer = json.loads(out)
+    except (OSError, subprocess.SubprocessError, ValueError): return None
+    if not isinstance(answer, dict) or not isinstance(answer.get('events'), list): return None
+    rows = []
+    for r in answer['events']:
+        if not isinstance(r, dict) or r.get('allDay'): continue
+        try: rows.append({'title': str(r.get('title') or 'Event')[:60], 'start': datetime.fromisoformat(str(r['start']).replace('Z', '+00:00')).timestamp()})
+        except (KeyError, ValueError, TypeError): continue
+    return rows
+
+
+def briefing_time():
+    """The daily briefing's (hour, minute), or None when it isn't scheduled."""
+    try:
+        with open(os.path.expanduser(f'~/Library/LaunchAgents/{NEWS_AGENT}.plist'), 'rb') as f: when = plistlib.load(f).get('StartCalendarInterval', {})
+        return int(when.get('Hour', 9)), int(when.get('Minute', 0))
+    except (OSError, ValueError, TypeError, plistlib.InvalidFileException): return None
+
+
+def control_today(now=None, limit=5):
+    """Today at a glance: calendar events, timers and the daily briefing, in time order: done, next, later."""
+    now = time.time() if now is None else now
+    day = datetime.fromtimestamp(now)
+    midnight = day.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    items = [{'at': e['start'], 'title': e['title'], 'kind': 'calendar'} for e in (control_cached('calendar', 120, control_calendar) or [])
+             if isinstance(e, dict) and isinstance(e.get('start'), (int, float))]
+    tasks = task_fold(task_rows(), now)
+    for t in tasks.values():
+        if t['kind'] == 'timer' and isinstance(t.get('ends'), (int, float)) and t['ends'] >= midnight and t['status'] != 'cancelled':
+            items.append({'at': t['ends'], 'title': str(t['title'] or 'Timer')[:60], 'kind': 'timer', 'failed': t['status'] == 'failed'})
+    when = briefing_time()
+    if when:
+        today = day.replace(hour=when[0], minute=when[1], second=0, microsecond=0).timestamp()
+        ran = [t['status'] for t in tasks.values() if t['kind'] == 'newsroom' and t['created'] >= midnight]
+        missed = today <= now and 'done' not in ran   # past its time: say "done" only if a briefing really finished today
+        items.append({'at': today, 'title': 'Daily briefing', 'kind': 'briefing', 'failed': missed and 'failed' in ran, 'missed': missed and 'failed' not in ran})
+        items.append({'at': today + 86400, 'title': 'Daily briefing · tomorrow', 'kind': 'briefing'})
+    items.sort(key=lambda r: r['at'])
+    past = [dict(r, state='failed' if r.get('failed') else 'missed' if r.get('missed') else 'done') for r in items if r['at'] <= now and r['at'] >= midnight]
+    ahead = [dict(r, state='later') for r in items if r['at'] > now]
+    if ahead: ahead[0]['state'] = 'next'
+    keep = max(2, limit - len(ahead))   # the last two that happened (more when little is ahead), then what's coming
+    shown = (past[-keep:] + ahead)[:limit]
+    for r in shown: r.pop('failed', None); r.pop('missed', None)
+    return shown
+
+
+def control_feed(now=None, limit=4):
+    """The live feed: what needs you, then what finished or failed in the last day, newest first."""
+    now = time.time() if now is None else now
+    rows = []
+    for t in task_list(now, limit=300):
+        if t['status'] == 'needs-you': sub = t['progress'] or 'Waiting for your yes'
+        elif t['status'] in TASK_ENDED and now - (t['ended'] or t['updated']) < 86400:
+            sub = t['why'] if t['status'] in ('failed', 'cancelled') and t['why'] else t['progress'] or t['status'].capitalize()
+        else: continue
+        rows.append({'kind': t['kind'], 'status': t['status'], 'title': str(t['title'] or t['kind'])[:50], 'sub': str(sub)[:80],
+                     'at': t['ended'] or t['updated']})
+    rows.sort(key=lambda r: (r['status'] != 'needs-you', -r['at']))
+    return rows[:limit]
+
+
+def control_paths(now=None):
+    """Today's asks by path (fast, chat, agent): how many, and how long they took on average."""
+    now = time.time() if now is None else now
+    today = time.strftime('%Y-%m-%d', time.localtime(now))
+    out = {route: {'count': 0, 'secs': 0.0} for route in ('fast', 'chat', 'agent')}
+    for r in routes(limit=2000, now=now):
+        if str(r.get('at', '')).startswith(today) and r.get('route') in out:
+            out[r['route']]['count'] += 1
+            if isinstance(r.get('secs'), (int, float)): out[r['route']]['secs'] += r['secs']
+    for v in out.values(): v['avg'] = round(v['secs'] / v['count'], 1) if v['count'] else None; v.pop('secs')
+    return out
+
+
 def control_state():
     """Everything the Control Room shows, as one JSON object. Slow or online parts are cached; a part that fails is left out."""
     state = {'system': control_system()}
@@ -3681,6 +3802,10 @@ def control_state():
     part('tasks', control_tasks)
     part('problems', control_problems)
     part('last', lambda: {k: r[-1].get(k) for k in ('at', 'route', 'outcome', 'words')} if (r := routes(limit=1)) else None)   # her latest ask and its path
+    part('feed', control_feed)
+    part('today', control_today)
+    part('paths', control_paths)
+    part('markets', control_markets)
     state['reading'] = os.path.exists(os.path.join(NEWS_DIR, 'speaking.pid'))   # the briefing being read aloud (playback, not a job)
     plist = os.path.expanduser(f'~/Library/LaunchAgents/{NEWS_AGENT}.plist')
     try:
@@ -4221,7 +4346,7 @@ def feed_items(source, url, hours=NEWS_MAX_AGE, now=None):
     return sorted(rows, key=lambda r: -r['published'])
 
 
-def news_quote(name, symbol):
+def news_quote(name, symbol, digits=2):
     """Last price and change from the previous close (Yahoo Finance's public chart data), or None."""
     try:
         data = json.loads(get('https://query1.finance.yahoo.com/v8/finance/chart/' + urllib.parse.quote(symbol) + '?range=5d&interval=1d', timeout=8))
@@ -4231,7 +4356,7 @@ def news_quote(name, symbol):
         return None
     closes = [c for c in (((data['chart']['result'][0].get('indicators') or {}).get('quote') or [{}])[0].get('close') or []) if c]
     if len(closes) >= 2: before = float(closes[-2]) if abs(closes[-1] - price) / price < 0.02 else float(closes[-1])
-    return {'name': name, 'price': round(price, 2), 'change_pct': round((price - before) / before * 100, 2) if before else None,
+    return {'name': name, 'price': round(price, digits), 'change_pct': round((price - before) / before * 100, 2) if before else None,
             'as_of': meta.get('regularMarketTime')}
 
 

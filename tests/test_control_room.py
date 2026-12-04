@@ -79,13 +79,13 @@ class WiringTests(unittest.TestCase):
 
     def test_page_escapes_text_and_has_hooks(self):
         self.assertIn('window.control = {', PAGE); self.assertIn('update(s)', PAGE); self.assertIn('mode(name)', PAGE)
-        self.assertIn('.scroll{flex:1;min-height:0;overflow-y:auto', PAGE); self.assertEqual(PAGE.count('stick(wasBottom)'), 2)   # transcript follows the newest line
+        self.assertIn("$('exchange').innerHTML", PAGE)   # the conversation shows under the core: words in flight, else the latest turn
         self.assertIn('id="wave"', PAGE); self.assertIn("wave.target = name === 'talk' ? 20 : 0", PAGE)   # the light bars rise only while she speaks
         self.assertEqual(PAGE.count('<line x1'), PAGE.count('<line x1'))
         self.assertIn('id="spec"', PAGE); self.assertNotIn("setAttribute('d'", PAGE)   # the outer ring itself never bends
         self.assertIn("prefers-reduced-motion: reduce)').matches", PAGE)
-        for field in ('r.you', 'r.friday', 'taskName(t)', 'taskState(t)', 't.why', 's.last.words'):
-            self.assertIn('esc(' + field + ')', PAGE)
+        for field in ('you', 'fri', 'cap(t.title)', 'cap(f.title)', 'cap(r.title)', 'f.sub', 'g.label', 'q.name', 'm.title'):
+            self.assertIn('esc(' + field + ')', PAGE)   # every word from her data is escaped (the page tests run it too)
 
     def test_wake_word_stays_in_the_control_room(self):
         show = SWIFT[SWIFT.index('    func show() {'):]
@@ -97,14 +97,15 @@ class WiringTests(unittest.TestCase):
         relay = SWIFT[SWIFT.index('func relay('):SWIFT.index('func windowWillClose(_ n: Notification) { rest() }')]
         for kind in ('"reset"', '"heard"', '"answer"'): self.assertIn(kind, relay)
         self.assertIn('JSONSerialization.data(withJSONObject: [kind, text])', relay)   # words reach the page as data, never as code
-        self.assertIn('live(kind, text)', PAGE); self.assertIn('esc(live.heard)', PAGE); self.assertIn('esc(live.answer)', PAGE)
+        self.assertIn('live(kind, text)', PAGE); self.assertIn('const you = live.heard || (last && last.you), fri = live.heard ? live.answer : last && last.friday', PAGE)
+        self.assertIn('esc(you)', PAGE); self.assertIn('esc(fri)', PAGE)
 
     def test_stays_light_on_the_mac(self):
         # spinning parts are separate layers turned by the GPU; the ripple only runs while she speaks; hidden means paused
         self.assertIn('.layer{position:absolute;inset:0;width:100%;height:100%;will-change:transform}', PAGE)
         self.assertNotIn('<g class="r1">', PAGE)
         self.assertIn('if (wave.still || document.body.classList.contains(\'paused\')) { wave.running = false; return }', PAGE)
-        self.assertIn('body.paused .layer,body.paused .cur{animation-play-state:paused}', PAGE); self.assertIn('pause(on)', PAGE)
+        self.assertIn('body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}', PAGE); self.assertIn('pause(on)', PAGE)
         room = SWIFT[SWIFT.index('final class ControlRoom'):SWIFT.index('let app = App()')]
         for piece in ('windowDidChangeOcclusionState', 'windowDidMiniaturize', 'p.qualityOfService = .background', 'withTimeInterval: 5,'):
             self.assertIn(piece, room)
