@@ -1647,15 +1647,34 @@ def spotify_find(name, anything=True, exact=False, kinds=('track', 'artist', 'al
     return None
 
 
-def spotify_device(launch=True):
-    """The device to play on: the active one, else this Mac (opening Spotify in the background if needed)."""
-    for attempt in range(16 if launch else 1):
+def spotify_device(launch=True, budget=5):
+    """The device to play on: the active one, else this Mac (opening Spotify in the background if needed).
+    Time-boxed: a cold Spotify can take 20s to register as a device, and nobody wants to wait that long for an
+    answer, so we give up quickly and let the caller drive the Spotify app itself instead."""
+    end = time.monotonic() + (budget if launch else 0)
+    while True:
         devices = (spotify_api('GET', '/me/player/devices') or {}).get('devices') or []
         device = next((d for d in devices if d.get('is_active')), None) or next((d for d in devices if d.get('type') == 'Computer'), None)
         if device: return device
-        if attempt == 0 and launch: subprocess.run(['open', '-g', '-a', 'Spotify'], capture_output=True)
+        if time.monotonic() >= end: raise SpotifyError(404, 'no Spotify device is open')
+        if launch: subprocess.Popen(['open', '-g', '-a', 'Spotify'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); launch = False
         time.sleep(.5)
-    raise SpotifyError(404, 'no Spotify device is open')
+
+
+def spotify_app_play():
+    """No device registered with Spotify's servers (the app is closed, or still waking up): tell the Spotify app
+    itself to play, which launches it and needs no device. Returns what it started, '' if it had nothing to play."""
+    try:
+        r = subprocess.run(['osascript', '-e', 'tell application "Spotify"\nplay\nrepeat 24 times\nif player state is playing then '
+                            'return (name of current track) & " by " & (artist of current track)\ndelay 0.25\nend repeat\nreturn ""\nend tell'],
+                           capture_output=True, text=True, timeout=25)
+    except (OSError, subprocess.SubprocessError): return ''
+    if r.returncode:
+        if '-1743' in r.stderr:
+            raise SpotifyError(403, 'macOS has not given F.R.I.D.A.Y permission to control Spotify. '
+                                    'Turn on Spotify under Atticus in System Settings > Privacy & Security > Automation')
+        return ''
+    return r.stdout.strip()
 
 
 def spotify_play(uri):
@@ -1668,12 +1687,17 @@ def spotify_play(uri):
 # F.R.I.D.A.Y: "play some music" names nothing to search for (searching "recently played" found a song by that title)
 GENERIC_MUSIC = re.compile(r"(?:(?:some|any|my|a little|good|the|your) )*(?:music|songs?|tunes|jams|something|anything|"
                            r"(?:recently|last) played(?: music| songs| tracks)?|recent (?:music|songs|tracks)|"
-                           r"what i was (?:listening to|playing)|where i left off|my (?:usual|stuff))(?: on spotify| please| for me)*", re.I)
+                           r"what i was (?:listening to|playing)|where i left off|my (?:usual|stuff))(?: on(?: spotify)?| please| for me)*", re.I)
 
 
 def spotify_resume():
     """Generic "play music": keep playing, else pick up where Spotify left off, else shuffle Liked Songs."""
-    device = spotify_device()
+    try:
+        device = spotify_device()
+    except SpotifyError:
+        playing = spotify_app_play()   # the app itself, which needs no device and launches Spotify on its own
+        if playing: return f'Playing {playing}.'
+        device = spotify_device(budget=12)   # it is awake now, so give it a moment to register
     where = '' if device.get('type') == 'Computer' else f" on {device.get('name', 'your device')}"
     def now():
         item = (spotify_api('GET', '/me/player') or {}).get('item') or {}
@@ -1720,7 +1744,11 @@ def spotify_quick(t):
     m = re.fullmatch(r'(?:can you |could you |please )?(?:play|put on|start|throw on|turn on)(?: me)? (.+?)(?: please)?', t)
     if m and GENERIC_MUSIC.fullmatch(m[1]) and spotify_connected():   # "play some music": no AI needed, nothing to search
         try: return spotify_resume()
-        except (SpotifyError, OSError, ValueError, KeyError, TypeError): pass
+        except SpotifyError as error:   # say what went wrong: silence here used to send the ask to the AI, which cannot play anything either
+            if error.status == 403 and 'Automation' in str(error): return f'{error}, then ask me again.'
+            if error.status == 404: return 'Spotify would not start. Open Spotify, play anything once, then ask me again.'
+            return f'Spotify would not play: {error}'
+        except (OSError, ValueError, KeyError, TypeError): pass
     if (re.search(r'\bspotify\b', t) and re.search(r'\b(?:connect|link|set ?up|hook ?up|sign ?in|log ?in|login|authori[sz]e|pair|integrate)\b', t)
             and not re.search(r'\b(?:play|queue|pause|skip|disconnect|unlink|out)\b', t)) or (SPOTIFY_ID.search(t) and 'spotify' in t):
         fast.cmds = []

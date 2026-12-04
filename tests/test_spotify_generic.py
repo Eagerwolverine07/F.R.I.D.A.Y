@@ -66,3 +66,67 @@ class GenericMusicTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class NoDeviceTests(unittest.TestCase):
+    """What used to happen: 18 seconds of looking for a Spotify device, then silence. Now she drives the app itself and says so."""
+
+    def setUp(self):
+        self.runs = []
+        p = mock.patch.object(a, 'spotify_connected', return_value=True); p.start(); self.addCleanup(p.stop)
+
+    def osascript(self, out='', code=0, err=''):
+        def run(cmd, **kw):
+            self.runs.append(cmd)
+            if cmd[0] == 'osascript': return __import__('subprocess').CompletedProcess(cmd, code, out, err)
+            return __import__('subprocess').CompletedProcess(cmd, 0, '', '')
+        return mock.patch.object(a.subprocess, 'run', side_effect=run)
+
+    def test_it_gives_up_looking_for_a_device_in_about_five_seconds(self):
+        clock = iter([0, 1, 2, 3, 4, 5, 6, 7, 8])
+        with mock.patch.object(a, 'spotify_api', return_value={'devices': []}), mock.patch.object(a.time, 'sleep'), \
+             mock.patch.object(a.subprocess, 'Popen'), mock.patch.object(a.time, 'monotonic', side_effect=lambda: next(clock)):
+            with self.assertRaises(a.SpotifyError) as caught: a.spotify_device()
+        self.assertEqual(caught.exception.status, 404)
+
+    def test_it_starts_spotify_once_not_on_every_turn_of_the_loop(self):
+        clock = iter([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+        with mock.patch.object(a, 'spotify_api', return_value={'devices': []}), mock.patch.object(a.time, 'sleep'), \
+             mock.patch.object(a.subprocess, 'Popen') as popen, mock.patch.object(a.time, 'monotonic', side_effect=lambda: next(clock)):
+            with self.assertRaises(a.SpotifyError): a.spotify_device()
+        self.assertEqual(popen.call_count, 1)
+        self.assertEqual(popen.call_args[0][0], ['open', '-g', '-a', 'Spotify'])   # in the background: it must not steal the screen
+
+    def test_the_spotify_app_plays_when_no_device_answers(self):
+        with mock.patch.object(a, 'spotify_device', side_effect=a.SpotifyError(404, 'no Spotify device is open')), \
+             self.osascript(out='Bad Habit by Steve Lacy\n'):
+            self.assertEqual(a.spotify_resume(), 'Playing Bad Habit by Steve Lacy.')
+        self.assertEqual(self.runs[0][0], 'osascript'); self.assertIn('tell application "Spotify"', self.runs[0][2])
+
+    def test_if_the_app_had_nothing_queued_it_waits_for_the_device_it_just_woke(self):
+        with mock.patch.object(a, 'spotify_device', side_effect=[a.SpotifyError(404, 'x'), MAC]) as device, \
+             self.osascript(out=''), mock.patch.object(a, 'spotify_api', Api(item=SONG)), mock.patch.object(a.time, 'sleep'):
+            self.assertEqual(a.spotify_resume(), 'Picking up where you left off: Bad Habit by Steve Lacy.')
+        self.assertEqual(device.call_args_list[-1], mock.call(budget=12))   # Spotify is awake now, so wait longer this time
+
+    def test_she_says_so_instead_of_going_quiet(self):
+        with mock.patch.object(a, 'spotify_resume', side_effect=a.SpotifyError(404, 'no Spotify device is open')):
+            said = a.spotify_quick('play some music')
+        self.assertEqual(said, 'Spotify would not start. Open Spotify, play anything once, then ask me again.')
+
+    def test_a_mac_that_blocks_automation_is_explained(self):
+        with mock.patch.object(a, 'spotify_device', side_effect=a.SpotifyError(404, 'x')), \
+             self.osascript(code=1, err='execution error: Not authorized to send Apple events (-1743)'):
+            said = a.spotify_quick('play some music')
+        self.assertIn('System Settings > Privacy & Security > Automation', said); self.assertTrue(said.endswith('then ask me again.'))
+
+    def test_a_dictation_that_stops_short_still_plays(self):
+        for words in ('some music on', 'music on', 'my usual on', 'some music on spotify'):
+            self.assertTrue(a.GENERIC_MUSIC.fullmatch(words), words)
+        for words in ('the news on', 'bad habit on', 'the radio on'):
+            self.assertFalse(a.GENERIC_MUSIC.fullmatch(words), words)
+
+    def test_a_broken_osascript_never_takes_the_ask_down(self):
+        for problem in (OSError('no osascript'), __import__('subprocess').TimeoutExpired('osascript', 25)):
+            with mock.patch.object(a.subprocess, 'run', side_effect=problem):
+                self.assertEqual(a.spotify_app_play(), '')
