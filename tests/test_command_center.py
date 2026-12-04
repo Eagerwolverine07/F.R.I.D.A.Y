@@ -194,7 +194,7 @@ for (const [name, ...args] of JSON.parse(process.argv[2])) ctx.window.control[na
 clickers.forEach(f => f())
 const read = (id, key) => elements[id] ? String(elements[id][key]) : ''
 const out = {}
-for (const id of ['agents', 'running', 'feed', 'today', 'paths', 'tape', 'marketsAt', 'exchange', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'mchip', 'asks', 'cpuN'])
+for (const id of ['agents', 'running', 'feed', 'today', 'paths', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'mchip', 'asks', 'cpuN'])
   out[id] = read(id, ['running', 'marketsAt', 'statusText', 'mode', 'ampm', 'asks', 'cpuN'].includes(id) ? 'textContent' : 'innerHTML')
 out.clockText = elements.clock ? String(elements.clock.firstChild.textContent) : ''
 out.posted = posted
@@ -243,18 +243,20 @@ class PageTests(unittest.TestCase):
         self.assertIn('1.1642', o['tape']); self.assertEqual(o['tape'].count('AAPL'), 2)   # twice: the strip loops without a gap
         self.assertTrue(o['marketsAt'].startswith('UPDATED '))
         self.assertEqual(o['statusText'], '1 THING NEEDS A LOOK')   # a failed job turns the pill
-        self.assertIn('Hi, boss.', o['exchange']); self.assertIn('Boston'.upper(), o['wchip']); self.assertIn('Bad Habit', o['mchip']); self.assertEqual(o['cpuN'], '34%')
+        self.assertIn('Hi, boss.', o['talk']); self.assertIn('Boston'.upper(), o['wchip']); self.assertIn('Bad Habit', o['mchip']); self.assertEqual(o['cpuN'], '34%')
 
     def test_live_words_then_the_finished_turn(self):
         o = self.run_page([['update', STATE], ['live', 'heard', 'what time is it'], ['live', 'answer', "It's nine."], ['mode', 'talk']])
-        self.assertIn('what time is it', o['exchange']); self.assertIn("It's nine.", o['exchange']); self.assertEqual(o['mode'], 'SPEAKING')
+        self.assertIn('what time is it', o['live']); self.assertIn("It's nine.", o['live']); self.assertEqual(o['mode'], 'SPEAKING')
+        self.assertIn('Hi, boss.', o['talk'])   # the earlier turns stay in the transcript above the words in flight
 
     def test_twelve_hour_clock(self):
         o = self.run_page([])
         self.assertRegex(o['clockText'], r'^\d{1,2}:\d\d:\d\d$'); self.assertIn(o['ampm'], ('AM', 'PM'))
 
-    def test_quick_commands_say_their_words(self):
+    def test_buttons_say_their_words(self):   # Latest briefing: the same as saying "show my briefing"
         self.assertEqual(self.run_page([])['posted'], [{'ready': True}, {'send': 'brief me'}])
+        self.assertIn('data-say="show my briefing"', PAGE); self.assertNotIn('QUICK COMMANDS', PAGE)
 
     def test_empty_offline_and_all_well(self):
         o = self.run_page([['update', {}]])
@@ -273,13 +275,17 @@ class PageTests(unittest.TestCase):
                  'transcript': [{'you': bad, 'friday': bad}], 'weather': {'temp': 1, 'unit': 'F', 'sky': bad, 'place': bad},
                  'music': {'title': bad, 'artist': bad, 'at': 0, 'length': 1}}
         o = self.run_page([['update', state]])
-        for key in ('agents', 'feed', 'today', 'tape', 'exchange', 'wchip', 'mchip'):
+        o2 = self.run_page([['update', state], ['live', 'heard', bad], ['live', 'answer', bad]])
+        self.assertNotIn('<img', o2['live'])
+        for key in ('agents', 'feed', 'today', 'tape', 'talk', 'wchip', 'mchip'):
             self.assertNotIn('<img', o[key], key)
 
 
 class PageWiringTests(unittest.TestCase):
     def test_fits_the_mac_and_stays_light(self):
-        self.assertIn('.reactor{position:relative;width:min(70%,23vh);aspect-ratio:1}', PAGE)   # the design's 200 px core on a 1410 × 880 window
+        self.assertIn('.reactor{position:relative;width:min(80%,26vh);aspect-ratio:1}', PAGE)   # about 230 px on a 1410 × 880 window, the most that fits
+        self.assertIn('.scroll{flex:1 1 0;min-height:0;overflow-y:auto', PAGE)   # the transcript box keeps its size: it scrolls, never grows the row
+        self.assertIn("if (pinning) { pinning = false; return } follow = atBottom()", PAGE)   # only your own scrolling stops it following
         self.assertIn('header{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))', PAGE)   # the clock sits over the core
         self.assertIn('.row3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}', PAGE)
         self.assertIn('body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}', PAGE)
