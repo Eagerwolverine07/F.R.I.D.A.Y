@@ -3619,6 +3619,7 @@ def control_cached(name, ttl, make):
             with open(path) as f: return json.load(f)
     except (OSError, ValueError): pass
     try: value = make()
+    except ControlSlow: raise   # the whole reading's stopwatch ran out: swallowing it here let the reading run on past its deadline
     except Exception as error:
         task_problem(f'Control Room could not read {name}: {type(error).__name__}: {error}')   # never silently: a blank panel must leave a trail
         value = None
@@ -3740,6 +3741,7 @@ MARKET_GROUPS = [('EXCHANGES', [('S&P 500', '^GSPC'), ('NASDAQ', '^IXIC'), ('DOW
                             ('HDFC BANK', 'HDFCBANK.NS'), ('INFOSYS', 'INFY.NS')]),
                  ('CURRENCIES', [('EUR/USD', 'EURUSD=X'), ('GBP/USD', 'GBPUSD=X'), ('USD/JPY', 'JPY=X'), ('USD/INR', 'INR=X'), ('BTC/USD', 'BTC-USD')])]
 MARKETS_SECS, MARKETS_RETRY_SECS = 300, 120
+MARKETS_FETCH_DEADLINE = 45   # the background fetch's own stopwatch: a lookup that hangs (a stuck DNS answer has no timeout) cannot leave a stray process behind
 
 
 def control_markets_fetch():
@@ -3757,21 +3759,61 @@ def control_markets_fetch():
 
 
 def control_markets():
-    """Fresh every 5 minutes; offline, the last good prices stay (with their time) and the net is tried again only every 2 minutes."""
-    tried = os.path.join(DIR, 'control-markets.try')
-    try: recent = time.time() - os.path.getmtime(tried) < MARKETS_RETRY_SECS
-    except OSError: recent = False
+    """The markets panel, read from its cache file only. The 25 lookups take 6 to 8 s on this Mac, longer than the window's
+    5-second refresh, and the window waits for every reading, so they piled up; now they run in a process of their own."""
     path = os.path.join(DIR, 'control-markets.json')
-    try: fresh = time.time() - os.path.getmtime(path) < MARKETS_SECS
-    except OSError: fresh = False
-    if recent and not fresh:
-        try:
-            with open(path) as f: return json.load(f)
-        except (OSError, ValueError): return None
-    if not fresh:
-        try: Path(tried).touch()
+    try:
+        with open(path) as f: value = json.load(f)
+        fresh = time.time() - os.path.getmtime(path) < MARKETS_SECS
+    except (OSError, ValueError): value, fresh = None, False
+    if not fresh: markets_refresh_soon()
+    return value   # the last good prices, with their own time; the page says how old they are
+
+
+def markets_refresh_soon():
+    """Start one background fetch and return at once, never waiting for it. At most one start every 2 minutes, which also keeps
+    an offline Mac from trying all 25 lookups on every refresh."""
+    tried = os.path.join(DIR, 'control-markets.try')
+    try:
+        if time.time() - os.path.getmtime(tried) < MARKETS_RETRY_SECS: return False
+    except OSError: pass
+    try:
+        Path(tried).touch()
+        subprocess.Popen(['/bin/sh', ME, '--markets-refresh'], start_new_session=True, env={**os.environ, 'ATTICUS_DIR': DIR},
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except OSError as error:
+        task_problem(f'Control Room could not start the markets fetch: {type(error).__name__}: {error}')   # never silently
+        return False
+
+
+def markets_refresh():
+    """The background fetch itself: writes control-markets.json, or leaves the last good prices alone. Only one runs at a time."""
+    lock = os.path.join(DIR, 'control-markets.lock')
+    try: os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    except FileExistsError:
+        try: older = time.time() - os.path.getmtime(lock) > MARKETS_FETCH_DEADLINE * 2   # left by a fetch that was killed mid-way
+        except OSError: older = False
+        if not older: return 'Already fetching.'
+        try: os.utime(lock)   # take it over; starts are already spaced 2 minutes apart, so two takers at once is not a real case
+        except OSError: return 'Already fetching.'
+    def ran_out(sig, frame): raise TimeoutError(f'took longer than {MARKETS_FETCH_DEADLINE}s')
+    timed = threading.current_thread() is threading.main_thread()
+    if timed: before = signal.signal(signal.SIGALRM, ran_out); signal.alarm(MARKETS_FETCH_DEADLINE)
+    started, result = time.time(), 'Failed.'
+    try:
+        value = control_markets_fetch()
+        if value is None: result = 'Offline: kept the last prices.'   # normal when the Mac is offline; the page shows how old they are
+        else: private_json(os.path.join(DIR, 'control-markets.json'), value); result = 'ok'
+    except Exception as error:
+        task_problem(f'Control Room could not read markets: {type(error).__name__}: {error}')   # never silently
+    finally:
+        if timed: signal.alarm(0); signal.signal(signal.SIGALRM, before)
+        try: private_json(os.path.join(DIR, 'control-markets.last'), {'at': time.time(), 'secs': round(time.time() - started, 1), 'result': result})
+        except OSError: pass   # the last run's outcome and length, so a log can say whether the background fetch is running at all
+        try: os.remove(lock)
         except OSError: pass
-    return control_cached('markets', MARKETS_SECS, control_markets_fetch)
+    return result
 
 
 def control_calendar(now=None):
@@ -10377,6 +10419,9 @@ def main():
         return print(control_music_action(args[1], args[2] if len(args) == 3 else ''))
     if args[:1] == ['--control-state']:   # F.R.I.D.A.Y Control Room: the window's live readings
         return print(json.dumps(control_state_timed(), ensure_ascii=False))
+    if args == ['--markets-refresh']:   # the Control Room's markets prices, fetched away from its 5-second refresh
+        print(markets_refresh()); sys.stdout.flush()
+        return os._exit(0)   # lookups still stuck after the deadline must not keep this process alive
     if args[:1] == ['--newsroom']:   # F.R.I.D.A.Y: the spoken briefing ("brief me", or the daily LaunchAgent)
         return print(newsroom_task() or 'No briefing.')
     if args[:1] == ['--timer-done'] and len(args) == 2:   # a timer's own shell, right after it went off
