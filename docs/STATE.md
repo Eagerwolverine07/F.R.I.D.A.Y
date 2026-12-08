@@ -25,16 +25,16 @@ Twelve commits ahead of main. One merge would bring the lot.
 
 Nothing gets merged without him saying so.
 
-## Markets fix (built, waiting for his test run)
+## Markets fix (built, waiting for the test run)
 
 Branch `friday-markets-background`, one commit on top of `friday-cover-direct`. Not installed
-until he double-clicks `Test F.R.I.D.A.Y Markets Fix.command` in Downloads, which installs it,
+until Amber double-clicks `Test F.R.I.D.A.Y Markets Fix.command` in Downloads, which installs it,
 tests it and writes `Downloads/friday-markets-fix-test.txt`.
 
 The defect: the markets reading fetched 25 prices inside the 5-second refresh (about 6-8 s).
-His `tasks-problems.log` shows the 20 s deadline firing inside it on 5 Dec 17:07 and 6 Dec
+Amber's `tasks-problems.log` shows the 20 s deadline firing inside it on 5 Dec 17:07 and 6 Dec
 00:01, and that deadline was being swallowed by `control_cached`, so the reading ran on with
-no stopwatch at all (his 4 Dec test run: a 1 s deadline test took 39 s).
+no stopwatch at all (the 4 Dec test run: a 1 s deadline test took 39 s).
 
 The fix: the panel only reads `control-markets.json`; a stale file starts one detached
 `--markets-refresh` (at most every 2 minutes, one at a time, 45 s deadline), whose outcome is
