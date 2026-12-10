@@ -625,7 +625,12 @@ def client():
 # Safe mode (Settings, on by default): the gate checks every command; background agents also use Claude Code's sandbox.
 # Main asks do not advertise that sandbox to the model: their gated helpers must open apps and sites normally.
 # A chain runs outside only if every part is listed, so harmless read-only tools are too ("…; curl wttr.in", "| head").
-SAFE_OUT = [f'{c} *' for c in ('osascript', 'open', 'mdfind', 'curl', 'head', 'tail', 'grep', 'sort', 'wc', 'echo', 'sleep', 'date', ME)] + ['pbpaste', 'date'] + [f'orca terminal {c} *' for c in ('list', 'read', 'send')]
+# How the gate re-runs a background task's helper read. It must also be on SAFE_OUT: in don't-ask mode Claude Code refuses
+# any command that leaves the sandbox without being listed there, even after the gate said yes. Every helper read a
+# background task made from Nov 14 to 25 was refused that way, and it is why the morning Newsroom routine failed.
+def helper_run(): return ['/bin/sh', ME]
+SAFE_OUT = ([f'{c} *' for c in ('osascript', 'open', 'mdfind', 'curl', 'head', 'tail', 'grep', 'sort', 'wc', 'echo', 'sleep', 'date', ME)] +
+            [shlex.join(helper_run()) + ' *', 'pbpaste', 'date'] + [f'orca terminal {c} *' for c in ('list', 'read', 'send')])
 # What the user must OK first. Matched per command, so `open "…?q=buy shoes"` or a search for "delete" never asks.
 RISKY = [('Delete something?', r'\b(rm|rmdir|srm|unlink|shred|trash|mv)\s|\bdelete\b|empty\s+(the\s+)?trash'),
          ('Send this?', r'\bsend\b|\bsendmail\b|curl\b.*\s((?-i:-[a-zA-Z]*X)\s*[\'"]?(POST|PUT|PATCH|DELETE)|--request[\s=]*[\'"]?(POST|PUT|PATCH|DELETE)|--data|--form|--json|--upload-file|(?-i:-[a-zA-Z]*[dFT]))'),
@@ -844,7 +849,7 @@ def gate():
         answer = 'y' if task_allowed(kind) or level == 'auto' else ask_user({'q': 'Allow this connector action?',
                          'cmd': event['tool_name'] + '\n' + json.dumps(inp, ensure_ascii=False)[:800], 'task': True}, 600)
         if answer == 'task': allow_for_task(kind)
-        decision(answer in ('y', 'task'), 'The user said no. Do not try another way.')
+        decision(answer in ('y', 'task'), not_allowed(answer))
         return
     if os.environ.get('ATTICUS_AGENT') and pref('safe', True) and event.get('tool_name') in ('Bash', 'Write', 'Edit') and not trusted_read:
         kind = action_kind(event['tool_name'], inp)
@@ -852,7 +857,7 @@ def gate():
             {'q': 'Allow this task action?', 'cmd': (str(inp.get('file_path', '')) + '\n' + json.dumps(inp, ensure_ascii=False)).strip()[:800], 'task': bool(kind)}, 600)
         if answer == 'task': allow_for_task(kind)
         if answer not in ('y', 'task'):
-            decision(False, 'The user said no. Do not try another way.'); return
+            decision(False, not_allowed(answer)); return
         agent_approved = True
         # Keep the shared command validations below: approval never bypasses Atticus's hard denials.
     if external and external_tool not in ('read', 'grep', 'glob', 'exec', 'webfetch'):
@@ -910,6 +915,15 @@ def approval_level_for(event, inp, trusted_read):
     if not question and not os.environ.get('ATTICUS_AGENT'): return 'confirm', '', ''   # nothing risky in a main ask: it never asked
     level, category, why = approval_gate(question or 'Run a program?', detail)   # an agent's plain command asks today: judge it as a program
     return level, why, category
+
+
+def not_allowed(answer):
+    """What the task is told when an Allow card did not get a yes. Silence is not a no: a routine runs while she is away,
+    and telling it "the user said no" made it report a refusal she never gave."""
+    if answer is None and os.environ.get('ATTICUS_AGENT'):
+        return ('Nobody answered the Allow card in time; the user is probably away. It was not done. Do not try another way. '
+                'Finish now with outcome needs-you, saying exactly what needs their yes.')
+    return 'The user said no. Do not try another way.'
 
 
 REPEAT_GUARDED = ('send', 'buy', 'delete')   # the actions that cannot be taken back, so doing one twice does real harm
@@ -971,7 +985,10 @@ def ask_user(j, secs):
             try: Path(os.path.join(d, 'declined')).touch()   # share the actual decision, never infer denial from model text
             except FileNotFoundError: pass   # the cancelled ask's owner already removed its folder
         return answer
-    deadline = time.monotonic() + secs
+    deadline, wall = time.monotonic() + secs, time.time() + secs
+    # Both clocks: on a Mac the monotonic one stops while it sleeps, but Claude's own limit on this hook keeps counting.
+    # With only the first, a card left overnight outlived that limit and the task was refused with a misleading reason.
+    def late(): return time.monotonic() >= deadline or time.time() >= wall
     try: fd = os.open(os.path.join(d, 'permission.lock'), os.O_RDWR | os.O_CREAT, 0o600)
     except FileNotFoundError: return None   # the request owner already removed the cancelled ask
     with os.fdopen(fd, 'r+') as lock:
@@ -979,13 +996,13 @@ def ask_user(j, secs):
         while True:
             try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); break
             except BlockingIOError:
-                if time.monotonic() >= deadline or os.getppid() != parent: return finish(None)
+                if late() or os.getppid() != parent: return finish(None)
                 time.sleep(.05)
-        if time.monotonic() >= deadline or os.getppid() != parent: return finish(None)
+        if late() or os.getppid() != parent: return finish(None)
         answers = os.path.join(DIR, 'answers'); os.makedirs(answers, mode=0o700, exist_ok=True)
         a = os.path.join(answers, uuid.uuid4().hex)
         private_json(question_path(d), {**j, '_a': a})
-        while time.monotonic() < deadline:
+        while not late():
             if os.path.exists(a) or os.getppid() != parent: break
             time.sleep(.02)   # the allowed action starts right after the click
         if not os.path.exists(a): return finish(None)
@@ -7672,9 +7689,23 @@ def agent_read_command(command, cwd=None):
         if not args or not os.path.samefile(os.path.join(cwd, args[0]), ME): return False
     except OSError: return False
     if len(args) > 1 and (args[1] in ('--window', '--look', '--read', '--search', '--history', '--meeting-history', '--need') or
-                         len(args) > 2 and args[1:3] in (['--hands', 'see'], ['--web', 'read'])):
-        return shlex.join(['/bin/sh', ME, *args[1:]])   # the sh header runs it from cached bytecode
+                         len(args) > 2 and args[1:3] in (['--hands', 'see'], ['--web', 'read']) or helper_lookup(args[1:])):
+        return shlex.join([*helper_run(), *args[1:]])   # the sh header runs it from cached bytecode
     return ''
+
+
+# Helper commands that only look things up and print them. A background task running on its own (a routine at 9 AM)
+# needs these to find its way, and nobody is there to click Allow, so they never ask. Exact shapes only: anything that
+# could change, send or open something stays behind the Allow card and her approval levels.
+HELPER_LOOKUPS = (['--routine', 'list'], ['--tasks'], ['--routes'], ['--approvals'], ['--help'], ['--calendar', '--help'], ['--draw', '--help'])
+
+
+def helper_lookup(args):
+    if args in [list(x) for x in HELPER_LOOKUPS]: return True
+    if args[:1] != ['--calendar'] or len(args) < 2: return False
+    try: data = json.loads(' '.join(args[1:]))   # the calendar helper reads its JSON the same way
+    except ValueError: return False
+    return isinstance(data, dict) and data.get('action') == 'list'
 
 
 def read_only_tool(tool, inp, ask, cwd=None):
