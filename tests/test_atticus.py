@@ -2369,6 +2369,22 @@ class WebAndHistoryTests(unittest.TestCase):
             ask.assert_not_called()
 
 
+    def test_web_click_follows_approval_levels(self):
+        calls = []
+        def run(cmd, **kw):
+            calls.append(cmd[-1])
+            if 'count windows' in cmd[-1]: return subprocess.CompletedProcess(cmd, 0, '41\t73', '')
+            if 'get {name, bounds}' in cmd[-1]: return subprocess.CompletedProcess(cmd, 0, 'Fixture, 0, 0, 300, 200', '')
+            out = json.dumps({'what': 'Place order', 'short': 'Place order', 'url': 'https://shop.test/cart'}) if '"name"' in cmd[-1] else 'Clicked 4: Place order'
+            return subprocess.CompletedProcess(cmd, 0, out, '')
+        approvals = os.path.join(atticus.DIR, 'approvals.json')
+        self.addCleanup(lambda: os.path.exists(approvals) and os.remove(approvals))
+        with open(approvals, 'w') as f: json.dump({'levels': {'buy': 'restricted'}}, f)
+        with patch.dict(os.environ, {'ATTICUS_FRONT': 'Google Chrome', 'ATTICUS_ASK': atticus.DIR}), \
+                patch.object(atticus,'browser_adapter',return_value='chromium'), patch.object(atticus.subprocess, 'run', side_effect=run), patch.object(atticus, 'ask_user', return_value='y') as ask:
+            self.assertIn('Restricted', atticus.web('click', '4'))
+            ask.assert_not_called(); self.assertFalse(any('"click"' in c for c in calls))   # refused before anyone is asked, nothing clicked
+
 class AppleEventTests(unittest.TestCase):
     def test_no_front_app_skips_window_query_and_stuck_scripts_time_out(self):
         with patch.dict(os.environ, {'ATTICUS_FRONT': ''}), patch.object(atticus, 'osa', return_value='') as osa:

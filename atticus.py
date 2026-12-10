@@ -551,7 +551,7 @@ Tools:
 Earlier supplies follow-ups. "this"/"here" = front window; "it" after a task = Last task window. Answer/draw from open content (video, page, doc) unless told not to.
 Memory: follow rules. Recall/forget X: --me find, then drop a fact or {FORGET} the exact rule. Save personal facts: {ABOUT} <category> "<kind>" "<exact words from now/Earlier>"; how-tos: {REMEMBER} "<rule>".
 Shortcuts: "when I say X, do Y" in any words: run and verify Y, then end with [shortcut X], X in the user's exact words. Atticus saves the verified actions and tells the user; never save it yourself (shortcut or rule) or say it is saved.
-Open Atticus Settings: open -a Atticus. {SET} "<name>" on|off|<option>; else open to change it. Never click.
+Open Atticus Settings: open -a Atticus. {SET} "<name>" on|off|<option>|"approve <kind>" <level>; else open it. Never click.
 Corrections: fix the task, then save one short user preference, not app/site-specific workarounds.
 If Context has a Previous learned shortcut and the current request reports it failed, redo its task and include [unlearn]; else ignore it.
 NEVER_RISKY
@@ -807,6 +807,11 @@ def gate():
     if os.environ.get('ATTICUS_AGENT') and event.get('tool_name') == 'Bash' and re.search(r'(?:^|[\s;&|(/])open\s[^;&|]*https?://', inp.get('command', '')):
         decision(False, f'Open web pages with {ME} --web read "<url>": it uses this task\'s own browser window, never the user\'s tabs.'); return
     agent_approved = False
+    if re.search(r'approvals\.json', json.dumps(inp)) and not trusted_read:   # her approval levels change only through her own dialog
+        decision(False, 'Approval levels are changed only with atticus.py --approvals set, which asks the user.'); return
+    level, why = approval_level_for(event, inp, trusted_read)
+    if level == 'restricted':   # checked before Safe mode: a restriction holds even with Safe mode off
+        decision(False, why); return
     if event.get('tool_name', '').startswith('mcp__') and (pref('safe', True) or os.environ.get('ATTICUS_AGENT_PREP') == '1'):
         annotations = connector_annotations(event, os.environ.get('ATTICUS_ASK', ''))
         if annotations.get('readOnly', annotations.get('readOnlyHint')) is True and not annotations.get('destructive', annotations.get('destructiveHint', False)):
@@ -820,14 +825,14 @@ def gate():
             decision(False, 'Safe mode: connector metadata is missing; approval is required.')
             return
         kind = event['tool_name']
-        answer = 'y' if task_allowed(kind) else ask_user({'q': 'Allow this connector action?',
+        answer = 'y' if task_allowed(kind) or level == 'auto' else ask_user({'q': 'Allow this connector action?',
                          'cmd': event['tool_name'] + '\n' + json.dumps(inp, ensure_ascii=False)[:800], 'task': True}, 600)
         if answer == 'task': allow_for_task(kind)
         decision(answer in ('y', 'task'), 'The user said no. Do not try another way.')
         return
     if os.environ.get('ATTICUS_AGENT') and pref('safe', True) and event.get('tool_name') in ('Bash', 'Write', 'Edit') and not trusted_read:
         kind = action_kind(event['tool_name'], inp)
-        answer = 'y' if task_allowed(kind) else ask_user(
+        answer = 'y' if task_allowed(kind) or level == 'auto' else ask_user(
             {'q': 'Allow this task action?', 'cmd': (str(inp.get('file_path', '')) + '\n' + json.dumps(inp, ensure_ascii=False)).strip()[:800], 'task': bool(kind)}, 600)
         if answer == 'task': allow_for_task(kind)
         if answer not in ('y', 'task'):
@@ -859,7 +864,7 @@ def gate():
         '--calendar' in tokens and any(t == APP or os.path.basename(t) in ('Atticus', 'Atticus-real') for t in tokens[:tokens.index('--calendar')])):
         decision(False, 'Use atticus.py --hands or --calendar; native actions and safety overrides are not model tools.')
         return
-    q = '' if agent_approved or trusted_read else risky(cmd) or ('Run outside the safe folder?' if inp.get('dangerouslyDisableSandbox') or external and cmd else '')
+    q = '' if agent_approved or trusted_read or level == 'auto' else risky(cmd) or ('Run outside the safe folder?' if inp.get('dangerouslyDisableSandbox') or external and cmd else '')
     if not q or not os.environ.get('ATTICUS_ASK') or not pref('safe', True):
         if os.environ.get('ATTICUS_ASK'): preview_commands(cmd)
         record_external()
@@ -870,6 +875,26 @@ def gate():
         preview_commands(cmd)
         record_external()
     decision(ok, '' if ok else 'The user said no. Do not try another way; say it was not done.')
+
+
+def approval_level_for(event, inp, trusted_read):
+    """The gate's question for this tool call -> (level, reason). Only what would otherwise ask (or, with Safe mode off,
+    would have asked) is judged; reads and quiet helpers are never touched."""
+    tool, cmd = event.get('tool_name', ''), inp.get('command', '') if isinstance(inp.get('command'), str) else ''
+    if tool.startswith('mcp__'):
+        a = connector_annotations(event, os.environ.get('ATTICUS_ASK', ''))
+        if a.get('readOnly', a.get('readOnlyHint')) is True and not a.get('destructive', a.get('destructiveHint', False)): return 'confirm', ''
+        level, _, why = approval_gate('Allow this connector action?', tool=tool)
+        return level, why
+    if trusted_read: return 'confirm', ''
+    if tool in ('Write', 'Edit') and os.environ.get('ATTICUS_AGENT'): question, detail = 'Change a file?', str(inp.get('file_path', ''))
+    elif tool == 'Bash':
+        question = risky(cmd) or ('Run outside the safe folder?' if inp.get('dangerouslyDisableSandbox') else '')
+        detail = cmd if question in ('Click this?', 'Press this key?') else ''   # a click is judged by its label; anything else by its kind, not by words in a file's text
+    else: return 'confirm', ''
+    if not question and not os.environ.get('ATTICUS_AGENT'): return 'confirm', ''   # nothing risky in a main ask: it never asked
+    level, _, why = approval_gate(question or 'Run a program?', detail)   # an agent's plain command asks today: judge it as a program
+    return level, why
 
 
 def question_path(directory):
@@ -956,6 +981,8 @@ def set_switch(words, on):
     """{SET}: the setting whose name shares the most words with what the user said (first 3 letters, so "asking" finds "Ask").
     on: on|off for a switch, or one of a choice setting's options."""
     stem = lambda t: {w[:3] for w in re.findall(r'[a-z]+', t.lower()) if w not in ('the', 'me', 'my', 'on', 'off', 'setting', 'in', 'a')}
+    if re.match(r'(?i)\s*approv', words):   # approval levels: "approve buy" restricted, "approve send for Researcher" confirm, "approvals" list
+        return print(approvals_voice(words, on))
     def unavailable(message='That setting is not available by voice. Atticus Settings is open; change it there.'):
         subprocess.run(['open', '-a', 'Atticus'], capture_output=True)
         print(message)
@@ -2385,8 +2412,8 @@ def replay(k, swap=None):
     if not commands:
         return None
     replay.commands = commands
-    if pref('safe', True) and any(risky(c) for c in commands):
-        return None   # the AI's tool gate can show the Allow card; direct replay cannot
+    if any(risky(c) for c in commands) and (pref('safe', True) or any(approval_level(approval_category(risky(c), c if risky(c) in ('Click this?', 'Press this key?') else '')) == 'restricted' for c in commands if risky(c))):
+        return None   # the AI's tool gate can show the Allow card, or refuse a restricted step; direct replay can do neither
     if not wants_focus(asked) and pref('workIn', 'back') != 'front' and any(focus_command(c) for c in commands): return None
     for index, c in enumerate(commands):   # any failure: hand it to the AI instead
         replay.failed_at = index
@@ -5343,7 +5370,9 @@ def web(cmd, n='', text='', app=None, fresh=False, want='', page=None):
                 c = json.loads(js('name'))
             except ValueError:
                 return 'No such control. Read the page again.'
-            if c.get('submit') or re.search(RISKY_CLICK, c['what'], re.I) and pref('safe', True):
+            level = approval_gate('Click this?', c['what'])[0] if c.get('submit') or re.search(RISKY_CLICK, c['what'], re.I) else 'confirm'
+            if level == 'restricted': return approval_gate('Click this?', c['what'])[2]
+            if (c.get('submit') or re.search(RISKY_CLICK, c['what'], re.I) and pref('safe', True)) and level != 'auto':
                 if not os.environ.get('ATTICUS_ASK'):   # a saved shortcut has no Allow card: never click these blind
                     return 'This click needs the user\'s confirmation. Ask through Atticus, not a shortcut.'
                 if not task_allowed('web click'):
@@ -5619,7 +5648,10 @@ def hands(*args):
                 if not (re.search(r'\b(type|enter|fill|paste)\b', request, re.I) and re.search(r'\b(password|passcode|pin|secret|secure|verification|one.time|otp|card|cvv|ssn|token|account|routing)\b', request, re.I)) or re.search(r"\b(don.t|do not|never)\s+(type|enter|fill|paste)\b", request, re.I):
                     denied.append('Secure field: the user must explicitly request typing into it.')
                     return False
-            if check.get('risky') and pref('safe', True) and not task_allowed('hands ' + args[0]):
+            level, _, why = approval_gate(f'{args[0].capitalize()} this?', ' '.join(labels)) if check.get('risky') else ('confirm', '', '')
+            if level == 'restricted':
+                denied.append(why); return False
+            if check.get('risky') and pref('safe', True) and not task_allowed('hands ' + args[0]) and level != 'auto':
                 what = ' → '.join(labels) or args[0]
                 if not os.environ.get('ATTICUS_ASK'):
                     denied.append(f'Safe mode: {args[0]} "{what}" needs the user’s Allow card.')
@@ -6937,6 +6969,148 @@ def allow_for_task(kind):
 
 def managed_agent():
     return bool(re.fullmatch(r'[a-f0-9]{32}', os.environ.get('ATTICUS_AGENT', '')) and os.environ.get('ATTICUS_ASK'))
+
+
+# F.R.I.D.A.Y approval levels (Phase 2, safe autonomy). Every risky action falls in one category, and each category has a level:
+#   auto: it just runs; confirm: the Allow card asks first (how it always worked); restricted: refused, nobody is asked.
+# Enforced here, in the helper, so nothing the AI writes can change the answer. Saved in DIR/approvals.json (0600).
+APPROVAL_LEVELS = ('auto', 'confirm', 'restricted')
+APPROVAL_CATEGORIES = {'send': 'sending messages or posting', 'buy': 'buying or paying', 'delete': 'deleting things',
+                       'programs': 'running programs and scripts', 'files': 'changing files', 'clicks': 'clicking and pressing keys',
+                       'connectors': 'acting in connected apps'}
+NEVER_AUTO = ('send', 'buy', 'delete', 'programs', 'connectors')   # the phase gate: nothing goes out, costs money or is lost without a yes
+# Strongest first: a click on "Send" is a send, not just a click, so it gets the stricter category's level.
+APPROVAL_WORDS = [('buy', r'\b(buy|purchase|pay|payment|checkout|check\s+out|order|bid|donate|transfer|withdraw|subscribe|book|reserve)\b'),
+                  ('send', r'\b(send|sendmail|post|publish|submit|reply|forward|share|invite|tweet|email|message)\b'),
+                  ('delete', r'\b(delete|remove|trash|erase|wipe|discard|rm|rmdir|unlink|shred|unsubscribe|format)\b'),
+                  ('programs', r'\b(run|program|script|system command|outside the safe folder)\b')]
+
+
+def approval_category(question, detail='', tool=''):
+    """The category an action falls in. Connectors are judged by the tool's own name only: an email's body that mentions
+    "order" must not turn writing a draft into a purchase. Everything else by the question and what it acts on."""
+    if tool.startswith('mcp__'):
+        words = re.sub(r'[_\W]+', ' ', tool.split('__', 2)[-1])
+        return next((c for c, rx in APPROVAL_WORDS[:3] if re.search(rx, words, re.I)), 'connectors')
+    text = f'{question} {detail}'
+    found = next((c for c, rx in APPROVAL_WORDS if re.search(rx, text, re.I)), None)
+    if found: return found
+    if re.search(r'\bfile\b|\b(write|edit)\b', question, re.I): return 'files'
+    if re.search(r'\b(click|press|type)\b', question, re.I): return 'clicks'
+    return 'programs'   # an unknown kind of risk gets a strict category, never a lenient one
+
+
+def approvals_path():
+    return os.path.join(DIR, 'approvals.json')
+
+
+def approvals_read():
+    """{'levels': {category: level}, 'agents': {name: {category: level}}}, every bad value dropped and written down."""
+    try:
+        with open(approvals_path()) as f: data = json.load(f)
+    except FileNotFoundError:
+        return {'levels': {}, 'agents': {}}
+    except (OSError, ValueError) as error:   # a broken file must not quietly loosen anything: defaults (all confirm) stand
+        task_problem(f'Could not read approvals.json, using Confirm for everything: {type(error).__name__}: {error}')
+        return {'levels': {}, 'agents': {}}
+    clean = lambda d: {k: v for k, v in d.items() if k in APPROVAL_CATEGORIES and v in APPROVAL_LEVELS} if isinstance(d, dict) else {}
+    data = data if isinstance(data, dict) else {}
+    agents = data.get('agents') if isinstance(data.get('agents'), dict) else {}
+    return {'levels': clean(data.get('levels')), 'agents': {n: clean(v) for n, v in agents.items() if isinstance(n, str) and clean(v)}}
+
+
+def stricter(a, b):
+    return a if APPROVAL_LEVELS.index(a) >= APPROVAL_LEVELS.index(b) else b
+
+
+def current_agent_name():
+    """The named agent this background task runs as, from its own state file, or ''."""
+    identifier = os.environ.get('ATTICUS_AGENT', '')
+    if not re.fullmatch(r'[a-f0-9]{32}', identifier): return ''
+    try:
+        with open(os.path.join(DIR, 'agents', identifier, 'state.json')) as f: named = json.load(f).get('named')
+    except (OSError, ValueError, AttributeError): return ''
+    return named if isinstance(named, str) else ''
+
+
+def approval_level(category, agent=None):
+    """The level that applies. An agent's own level can only be stricter than the global one, never looser."""
+    data = approvals_read()
+    level = data['levels'].get(category, 'confirm')
+    if level == 'auto' and category in NEVER_AUTO:
+        task_problem(f'approvals.json asked for Auto on {category}; that is never allowed, so it still asks.')
+        level = 'confirm'
+    agent = current_agent_name() if agent is None else agent
+    own = data['agents'].get(agent, {}).get(category) if agent else None
+    return stricter(own, level) if own else level
+
+
+def restricted_reason(category, agent=''):
+    whose = f'the {agent} agent' if agent else 'F.R.I.D.A.Y'
+    return (f'Restricted: {whose} is not allowed {APPROVAL_CATEGORIES[category]}. Nobody was asked and nothing was done. '
+            'Do not try another way; say it is restricted and that only the user can change that.')
+
+
+def approval_gate(question, detail='', tool=''):
+    """-> ('auto'|'confirm'|'restricted', category, reason). Every place that would show an Allow card asks this first.
+    A restriction is written down, so a refusal never happens silently."""
+    category = approval_category(question, detail, tool)
+    agent = current_agent_name()
+    level = approval_level(category, agent)
+    if level == 'restricted':
+        task_problem(f'Restricted {category} refused{" for agent " + agent if agent else ""}: {" ".join(str(question).split())[:120]}')
+        return level, category, restricted_reason(category, agent)
+    return level, category, ''
+
+
+def approvals_set(category, level, agent=''):
+    """--approvals set <category> <level> [agent]. Stricter takes effect at once: the AI may always make her safer.
+    Looser needs the user's own click in a private macOS dialog, which no web page or tool output can press."""
+    if category not in APPROVAL_CATEGORIES: return f'No such category. Use one of: {", ".join(APPROVAL_CATEGORIES)}.'
+    if level not in APPROVAL_LEVELS: return 'The level must be auto, confirm or restricted.'
+    if level == 'auto' and category in NEVER_AUTO: return f'{APPROVAL_CATEGORIES[category].capitalize()} always needs a yes; it cannot be Auto.'
+    data = approvals_read()
+    now = data['agents'].get(agent, {}).get(category, data['levels'].get(category, 'confirm')) if agent else data['levels'].get(category, 'confirm')
+    if APPROVAL_LEVELS.index(level) < APPROVAL_LEVELS.index(now):
+        whose = f'the {agent} agent' if agent else 'F.R.I.D.A.Y'
+        prompt = (f'Let {whose} {"do" if level == "auto" else "ask you about"} {APPROVAL_CATEGORIES[category]}'
+                  f'{" without asking" if level == "auto" else ""}? Right now it is {now.capitalize()}.')
+        if approvals_dialog(prompt) != 'Allow': return f'Nothing changed: {APPROVAL_CATEGORIES[category]} stays {now.capitalize()}.'
+    if agent: data['agents'].setdefault(agent, {})[category] = level
+    else: data['levels'][category] = level
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    private_json(approvals_path(), data)
+    return f'{APPROVAL_CATEGORIES[category].capitalize()} is now {level.capitalize()}{" for the " + agent + " agent" if agent else ""}.'
+
+
+def approvals_dialog(prompt):
+    """Her own dialog: the default button keeps things as they are, so a stray Return changes nothing."""
+    try:
+        return osa('on run argv\ndisplay dialog (item 1 of argv) with title "F.R.I.D.A.Y approvals" buttons {"Keep it", "Allow"} '
+                   'default button "Keep it" cancel button "Keep it" with icon caution\nreturn button returned of result\nend run', prompt, timeout=120).strip()
+    except Exception:
+        return ''
+
+
+def approvals_voice(words, level):
+    """{SET} "approve <kind> [for <agent>]" <level>|list: the kind may be said loosely ("buying", "emails", "deleting")."""
+    if level in ('list', 'show', 'what') or not re.sub(r'(?i)^\s*approv\w*', '', words).strip(): return approvals_summary()
+    m = re.match(r'(?i)\s*approv\w*\s+(.*?)(?:\s+for\s+(?:the\s+)?(.+?)(?:\s+agent)?)?\s*$', words)
+    said, agent = (m[1], m[2] or '') if m else ('', '')
+    names = {c: [c, *APPROVAL_CATEGORIES[c].split()] for c in APPROVAL_CATEGORIES}
+    kind = next((c for c, rx in APPROVAL_WORDS[:3] if re.search(rx.replace(')\\b', ')\\w*\\b'), said, re.I)), None) or \
+        next((c for c, ws in names.items() if any(w[:4].lower() in said.lower() for w in ws if len(w) > 3)), None)
+    if not kind: return f'Which kind? One of: {", ".join(APPROVAL_CATEGORIES)}.'
+    agent = next((n['name'] for n in named_agents() if n['name'].lower() == agent.strip().lower()), agent.strip()) if agent else ''
+    return approvals_set(kind, {'automatic': 'auto', 'ask': 'confirm', 'never': 'restricted', 'block': 'restricted'}.get(level, level), agent)
+
+
+def approvals_summary():
+    data = approvals_read()
+    lines = [f'{APPROVAL_CATEGORIES[c].capitalize()}: {approval_level(c, "").capitalize()}' for c in APPROVAL_CATEGORIES]
+    for name, own in sorted(data['agents'].items()):
+        lines.append(f'{name} agent: ' + ', '.join(f'{APPROVAL_CATEGORIES[c]} {v.capitalize()}' for c, v in own.items()))
+    return '\n'.join(lines)
 
 
 def agent_url_parts(url):
@@ -10310,6 +10484,10 @@ def main():
         return print(json.dumps(local_servers()))
     if args[:1] == ['--set'] and len(args) == 3:
         return set_switch(args[1], args[2].lower())
+    if args == ['--approvals']:   # "what needs my yes?": every category's level, and each agent's own stricter ones
+        return print(approvals_summary())
+    if args[:2] == ['--approvals', 'set'] and len(args) in (4, 5):   # --approvals set <category> <auto|confirm|restricted> [agent name]
+        return print(approvals_set(args[2].lower(), args[3].lower(), args[4] if len(args) == 5 else ''))
     if args[:1] == ['--need'] and len(args) > 1:   # an agent asks for setup that would help: --need <kind> "<why>" [app] [--do]
         rest = [a for a in args[2:] if a != '--do']
         return print(need(args[1], *rest[:2], do='--do' in args))
