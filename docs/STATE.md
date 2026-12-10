@@ -4,9 +4,10 @@ Updated by whichever session changes it. Last updated: 2026-12-10 (Phase 2 start
 
 ## Installed on his Mac
 
-Branch `friday-cover-direct`. Installed and working: Command Center, Indian market
-tickers, Now Playing with album art and controls. Main is now ahead of what is installed:
-the markets fix, the memory check tool and Deepgram hearing are on main but not on the Mac.
+Branch `claude/project-thread-xf0sio` (Phase 2 approval levels + approvals inbox, on top of main), installed by
+`Test F.R.I.D.A.Y Approval Levels.command` on 2026-12-10; every check passed, including the Swift build.
+Because it sits on main, the Mac now also has the markets fix and Deepgram hearing. Amber does not want Deepgram
+hearing: `friday-apple-hearing` removes it but is not merged anywhere yet.
 
 ## Merged to main
 
@@ -40,7 +41,7 @@ On 2026-12-10 Amber confirmed "next phase" means her roadmap v2 (the picture in 
 Phase 2 is Safe autonomy, not the Control Room panel ideas below. Its gate: no silent failures,
 nothing sends without a yes.
 
-- **Built, not merged, not yet tested on the Mac:** approval levels, branch `claude/project-thread-xf0sio`.
+- **Built, installed and passing on the Mac (2026-12-10), not merged:** approval levels, branch `claude/project-thread-xf0sio`.
   Every risky action falls in one of seven kinds (send, buy, delete, programs, files, clicks, connectors),
   each Auto, Confirm or Restricted, saved in `approvals.json`. Default is Confirm everywhere, so nothing
   changes until she sets a level. Restricted is refused with no card, even with Safe mode off, and written to
@@ -48,13 +49,12 @@ nothing sends without a yes.
   can only be stricter. Stricter can be set by voice at once; looser needs her click in a private dialog.
   Enforced in the tool gate, `--web click`, `--hands` and shortcut replay. Not covered: Atticus.swift's own
   raw clicks (Swift cannot be compiled here). Test file: `Test F.R.I.D.A.Y Approval Levels.command`.
-- **Built, not merged, not yet tested on the Mac:** the approvals inbox, same branch. `control_approvals()` lists every
+- **Built, installed and passing on the Mac (2026-12-10), not merged:** the approvals inbox, same branch. `control_approvals()` lists every
   background task waiting for her yes (read from `agents/<id>/state.json`, local files only, inside the 5-second
   refresh), plus what is Restricted and today's refusals (from `tasks-problems.log`). A new APPROVALS panel sits in the
   middle row; plain Allow cards get NO / ALLOW buttons that post `{approve, question, answer}`, which Atticus.swift's
   ControlRoom hands to the agent manager exactly like the task's own card (setup and pick questions only OPEN the task).
-  The Tasks panel became compact rows (3 shown, "+N more") to make room. The Swift part is untested until the install.
-  The same test file covers both.
+  The Tasks panel became compact rows (3 shown, "+N more") to make room. The same test file covers both.
 - **Still to build:** Activity & logs view,
   retries/timeouts/error types, resume after restart, never the same action twice, clean cancel, and
   approving by voice with a read-back of what will be sent.
