@@ -4,7 +4,7 @@ Updated by whichever session changes it. Last updated: 2026-12-10 (Phase 2: rest
 
 ## Installed on his Mac
 
-Branch `claude/project-thread-xf0sio` at 8a90d95 (main plus the restart and repeat rules, installed 2026-12-10). Before that, main ( failure kinds and retries merged 2026-12-10; installed by
+Branch `claude/project-thread-xf0sio` at bf5d2d8 (main plus the restart and repeat rules and voice approvals, installed 2026-12-10). Before that, main ( failure kinds and retries merged 2026-12-10; installed by
 `Test F.R.I.D.A.Y Retries.command`, all checks passed; before that approval levels + inbox), installed by
 `Test F.R.I.D.A.Y Approval Levels.command` on 2026-12-10; every check passed, including the Swift build.
 Because it sits on main, the Mac also has the markets fix. Amber does not want Deepgram hearing, so on 2026-12-10
@@ -81,7 +81,7 @@ nothing sends without a yes.
   again asks "This task already did this exact send at hh:mm. Do it again?" even with Safe mode off or allowed-for-task.
   An unreadable record asks too. Not covered: `--hands`/`--web` clicks (one button label can be a different email each time)
   and main asks. Test file: `Test F.R.I.D.A.Y Resume.command`.
-- **On branch, not yet run on the Mac (2026-12-10, not merged):** approving by voice, same branch. Before this a new
+- **On branch and installed (2026-12-10, not merged):** approving by voice, same branch (installed bf5d2d8; `Test F.R.I.D.A.Y Voice Approvals.command` passed every check on the Mac). Before this a new
   question only played a Ping. Now `quick_approval` (first in `quick_answer`, no AI): "what's waiting" / "approve it"
   reads back the newest plain Allow card ("The X task wants to use Gmail send message, to ..., subject ..., saying ...")
   and stamps `voice-readback.json`; a bare yes/no in a later ask within 2 minutes (`VOICE_FRESH`) answers that one card
