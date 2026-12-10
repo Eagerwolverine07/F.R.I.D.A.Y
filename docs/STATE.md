@@ -4,7 +4,7 @@ Updated by whichever session changes it. Last updated: 2026-12-10 (Phase 2: rest
 
 ## Installed on his Mac
 
-Branch `claude/project-thread-xf0sio` at bf5d2d8 (main plus the restart and repeat rules and voice approvals, installed 2026-12-10). Before that, main ( failure kinds and retries merged 2026-12-10; installed by
+Branch `claude/project-thread-xf0sio` at f4ede38 (main plus the restart and repeat rules, voice approvals and the Activity & logs view, installed 2026-12-10). Before that, main ( failure kinds and retries merged 2026-12-10; installed by
 `Test F.R.I.D.A.Y Retries.command`, all checks passed; before that approval levels + inbox), installed by
 `Test F.R.I.D.A.Y Approval Levels.command` on 2026-12-10; every check passed, including the Swift build.
 Because it sits on main, the Mac also has the markets fix. Amber does not want Deepgram hearing, so on 2026-12-10
@@ -90,7 +90,7 @@ nothing sends without a yes.
   the ask process itself (`ATTICUS_RELAY_OWNER` == pid), never in agents; the gate denies any tool touching those files.
   Changed card, already answered, late, or not picked up in 3 s: nothing happens and she hears why. Setup and pick cards
   stay on screen. Test file: `Test F.R.I.D.A.Y Voice Approvals.command`.
-- **On branch, not yet run on the Mac (2026-12-10, not merged):** the Activity & logs view, same branch. `control_activity()`
+- **On branch and installed (2026-12-10, not merged):** the Activity & logs view, same branch (installed f4ede38; `Test F.R.I.D.A.Y Activity.command` passed every check on the Mac, reading her real last day in 0.00 s). `control_activity()`
   (a `control_state` part, local files only, logs read from their ends) merges the last 24 h of `routes.jsonl` asks, task-list
   starts/ends/waits, the new `activity.jsonl` (every Allow card's answer from `ask_user`, and every send/buy/delete from
   `remember_action`; trimmed to 1000 lines past 200 KB) and `tasks-problems.log`. The page shows it as an overlay over the
@@ -98,7 +98,7 @@ nothing sends without a yes.
   status pill (problems first) or "show my activity" (touches `control-activity`; the page opens when its time changes).
   Esc closes the list first, then the window. Test file: `Test F.R.I.D.A.Y Activity.command`.
 - **Phase 2 is fully built.** Everything above is on `claude/project-thread-xf0sio`; the restart/repeat rules and voice
-  approvals are installed and passed on the Mac; none of the four parts after retries is merged yet.
+  approvals and the Activity view are installed and passed on the Mac; none of the parts after retries is merged yet.
 
 ## Roadmap
 
