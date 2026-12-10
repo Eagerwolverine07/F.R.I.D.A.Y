@@ -38,7 +38,7 @@ and the rest are ancestors of main.
 - Deepgram hearing (`friday-hearing-faster`): Amber said on 10 Dec she does not want Deepgram for
   hearing. Branch `friday-apple-hearing` takes it back out (Apple speech is the only listener;
   Deepgram can still be her voice) and adds `tests/test_apple_hearing.py` so it cannot creep back.
-  Not merged yet: until it is, main still has Deepgram hearing. Do not install main without it.
+  Merged to main on 2026-12-10 (with Phase 2) and installed; the Mac test confirmed Deepgram listening is gone.
 
 ## Phase 2: Safe autonomy (in progress)
 
