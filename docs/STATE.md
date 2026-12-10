@@ -81,7 +81,16 @@ nothing sends without a yes.
   again asks "This task already did this exact send at hh:mm. Do it again?" even with Safe mode off or allowed-for-task.
   An unreadable record asks too. Not covered: `--hands`/`--web` clicks (one button label can be a different email each time)
   and main asks. Test file: `Test F.R.I.D.A.Y Resume.command`.
-- **Still to build:** Activity & logs view, and approving by voice with a read-back of what will be sent.
+- **On branch, not yet run on the Mac (2026-12-10, not merged):** approving by voice, same branch. Before this a new
+  question only played a Ping. Now `quick_approval` (first in `quick_answer`, no AI): "what's waiting" / "approve it"
+  reads back the newest plain Allow card ("The X task wants to use Gmail send message, to ..., subject ..., saying ...")
+  and stamps `voice-readback.json`; a bare yes/no in a later ask within 2 minutes (`VOICE_FRESH`) answers that one card
+  through `agent-answers/<uuid>.json`, which `Agents.voice_answers()` (in `tick()`) checks against the card and hands to
+  the normal answer action, logging a `voice-answer` event. Her words are read from `request_file` (not the AI's), only in
+  the ask process itself (`ATTICUS_RELAY_OWNER` == pid), never in agents; the gate denies any tool touching those files.
+  Changed card, already answered, late, or not picked up in 3 s: nothing happens and she hears why. Setup and pick cards
+  stay on screen. Test file: `Test F.R.I.D.A.Y Voice Approvals.command`.
+- **Still to build:** Activity & logs view.
 
 ## Roadmap
 
