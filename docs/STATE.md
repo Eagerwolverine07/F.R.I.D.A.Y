@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-10 (Phase 2 started).
+Updated by whichever session changes it. Last updated: 2026-12-10 (Phase 2: restart and repeat rules on branch).
 
 ## Installed on his Mac
 
@@ -70,8 +70,18 @@ nothing sends without a yes.
   by `tick()`, so it survives a restart); a stop drops a waiting retry; a routine failing 3 runs in a row writes to
   `tasks-problems.log`. Test file: `Test F.R.I.D.A.Y Retries.command`. Not fixed: why routine agents cannot call the helper
   in don't-ask mode (the routine has since been removed).
-- **Still to build:** Activity & logs view,
-  resume after restart, never the same action twice, and approving by voice with a read-back of what will be sent.
+- **On branch, not yet run on the Mac (2026-12-10):** picking up after a restart and never the same action twice,
+  branch `claude/project-thread-xf0sio` (d7ee007, not merged). Evidence: `Agents.__init__` already resumed every
+  unfinished task after a restart with no age or count limit, and repeats were prevented only by the AI's instructions;
+  no agent log on the Mac shows a restart-resume yet. Now: a task last active 6 h or more ago (`RESUME_MAX_HOURS`, from
+  its log.jsonl time) or already resumed twice (`RESUME_MAX`) is not resumed; it fails with `errorKind: restart`, a plain
+  reason and a `tasks-problems.log` line. A task that was running gets `uncertain-write`, so the gate makes it look before
+  any write. In agent tasks, every send, buy or delete the gate lets through is recorded in
+  `agent-gates/<id>/done-actions.jsonl` (fingerprint of tool + input, sandbox/timing fields ignored); the identical action
+  again asks "This task already did this exact send at hh:mm. Do it again?" even with Safe mode off or allowed-for-task.
+  An unreadable record asks too. Not covered: `--hands`/`--web` clicks (one button label can be a different email each time)
+  and main asks. Test file: `Test F.R.I.D.A.Y Resume.command`.
+- **Still to build:** Activity & logs view, and approving by voice with a read-back of what will be sent.
 
 ## Roadmap
 
