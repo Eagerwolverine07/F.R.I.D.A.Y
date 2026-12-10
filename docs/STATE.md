@@ -4,7 +4,8 @@ Updated by whichever session changes it. Last updated: 2026-12-10 (Phase 2 start
 
 ## Installed on his Mac
 
-Branch `claude/project-thread-xf0sio` (Phase 2 approval levels + approvals inbox, on top of main), installed by
+Branch `claude/project-thread-xf0sio` (now main + failure kinds and retries, installed 2026-12-10 by
+`Test F.R.I.D.A.Y Retries.command`, all checks passed; before that approval levels + inbox), installed by
 `Test F.R.I.D.A.Y Approval Levels.command` on 2026-12-10; every check passed, including the Swift build.
 Because it sits on main, the Mac also has the markets fix. Amber does not want Deepgram hearing, so on 2026-12-10
 she chose to merge `friday-apple-hearing` into this branch (Apple speech is the only hearing); main still has
@@ -60,7 +61,7 @@ nothing sends without a yes.
   middle row; plain Allow cards get NO / ALLOW buttons that post `{approve, question, answer}`, which Atticus.swift's
   ControlRoom hands to the agent manager exactly like the task's own card (setup and pick questions only OPEN the task).
   The Tasks panel became compact rows (3 shown, "+N more") to make room. The same test file covers both.
-- **Built, not merged, not yet tested on the Mac:** failure kinds, retries and clean cancel, branch
+- **Built, installed and passing on the Mac (4ad116e, 2026-12-10), not merged:** failure kinds, retries and clean cancel, branch
   `claude/project-thread-xf0sio` (restarted from main after the merge). Evidence: the Newsroom routine failed 8 mornings
   in a row (Nov 15-25) on a refused permission (routine agents run in don't-ask mode and could not call the helper) and an
   expired Claude sign-in, each shown only as "did not return a valid task outcome". Now every failure gets a kind
