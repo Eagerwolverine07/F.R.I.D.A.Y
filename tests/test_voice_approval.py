@@ -51,7 +51,7 @@ class Voice(unittest.TestCase):
     def test_she_hears_who_it_goes_to_and_what_it_says(self):
         self.waiting()
         reply = self.say("What's waiting for me?")
-        self.assertEqual(reply, 'The Email Sam task wants to Gmail send message, to sam@example.com, subject "Friday", '
+        self.assertEqual(reply, 'The Email Sam task wants to use Gmail send message, to sam@example.com, subject "Friday", '
                                 'saying "Running ten minutes late". Say yes to allow it, or no.')
 
     def test_her_yes_after_the_read_back_answers_that_card(self):

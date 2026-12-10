@@ -4550,7 +4550,7 @@ def readback(q):
     """What the card would do, in words she can hear: who it goes to and what it says, never the tool's code."""
     first, _, rest = str(q.get('cmd', '')).partition('\n')
     if first.startswith('mcp__'):
-        name = re.sub(r'^mcp__([^_]+(?:_[^_]+)*?)__(\w+)$', lambda m: m[1].replace('_', ' ') + ' ' + m[2].replace('_', ' '), first)
+        name = 'use ' + re.sub(r'^mcp__([^_]+(?:_[^_]+)*?)__(\w+)$', lambda m: m[1].replace('_', ' ') + ' ' + m[2].replace('_', ' '), first)
         try: data = json.loads(rest)
         except ValueError: data = None
         if not isinstance(data, dict): return f'{name}: {" ".join(rest.split())[:200]}'.strip(': ')
