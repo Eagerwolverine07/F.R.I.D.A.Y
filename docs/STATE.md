@@ -31,8 +31,10 @@ and the rest are ancestors of main.
   The fix: the panel only reads `control-markets.json`; a stale file starts one detached
   `--markets-refresh` (at most every 2 minutes, one at a time, 45 s deadline), whose outcome is
   in `control-markets.last`. `control_cached` now re-raises the deadline.
-- Deepgram hearing (`friday-hearing-faster`): built 30 Nov, never installed as far as this file
-  knows. Installing main will turn it on wherever a Deepgram key is connected.
+- Deepgram hearing (`friday-hearing-faster`): Amber said on 10 Dec she does not want Deepgram for
+  hearing. Branch `friday-apple-hearing` takes it back out (Apple speech is the only listener;
+  Deepgram can still be her voice) and adds `tests/test_apple_hearing.py` so it cannot creep back.
+  Not merged yet: until it is, main still has Deepgram hearing. Do not install main without it.
 
 ## Roadmap
 
