@@ -90,7 +90,15 @@ nothing sends without a yes.
   the ask process itself (`ATTICUS_RELAY_OWNER` == pid), never in agents; the gate denies any tool touching those files.
   Changed card, already answered, late, or not picked up in 3 s: nothing happens and she hears why. Setup and pick cards
   stay on screen. Test file: `Test F.R.I.D.A.Y Voice Approvals.command`.
-- **Still to build:** Activity & logs view.
+- **On branch, not yet run on the Mac (2026-12-10, not merged):** the Activity & logs view, same branch. `control_activity()`
+  (a `control_state` part, local files only, logs read from their ends) merges the last 24 h of `routes.jsonl` asks, task-list
+  starts/ends/waits, the new `activity.jsonl` (every Allow card's answer from `ask_user`, and every send/buy/delete from
+  `remember_action`; trimmed to 1000 lines past 200 KB) and `tasks-problems.log`. The page shows it as an overlay over the
+  panels with ALL/ASKS/TASKS/APPROVALS/PROBLEMS filters; opened by the ACTIVITY & LOGS button under the live feed, the
+  status pill (problems first) or "show my activity" (touches `control-activity`; the page opens when its time changes).
+  Esc closes the list first, then the window. Test file: `Test F.R.I.D.A.Y Activity.command`.
+- **Phase 2 is fully built.** Everything above is on `claude/project-thread-xf0sio`; the restart/repeat rules and voice
+  approvals are installed and passed on the Mac; none of the four parts after retries is merged yet.
 
 ## Roadmap
 
