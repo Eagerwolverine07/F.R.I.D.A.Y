@@ -146,7 +146,9 @@ print("microphone policy ok")
         )
         start = source[source.index("    func start()", source.index("final class App")):source.index("    func heard(", source.index("final class App"))]
         self.assertIn("AVCaptureDevice(uniqueID: $0.uid)", start)   # opens only the chosen mic
-        self.assertNotIn("AVAudioEngine()", source)   # its input node opens the default (Bluetooth) mic first
+        # its input node opens the default (Bluetooth) mic first: the one engine allowed is the streamed voice's player, output only
+        self.assertEqual(source.count("AVAudioEngine()"), 1); self.assertIn("private let engine = AVAudioEngine(), node = AVAudioPlayerNode()", source)
+        self.assertNotIn("inputNode", source)
         self.assertIn("cfg.microphoneCaptureDeviceID = microphoneID", source)
         self.assertIn("microphoneID: demo ? nil : listenMic()?.uid", source)
 
