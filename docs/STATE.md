@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-10.
+Updated by whichever session changes it. Last updated: 2026-12-10 (Phase 2 started).
 
 ## Installed on his Mac
 
@@ -34,11 +34,29 @@ and the rest are ancestors of main.
 - Deepgram hearing (`friday-hearing-faster`): built 30 Nov, never installed as far as this file
   knows. Installing main will turn it on wherever a Deepgram key is connected.
 
+## Phase 2: Safe autonomy (in progress)
+
+On 2026-12-10 Amber confirmed "next phase" means her roadmap v2 (the picture in the project files):
+Phase 2 is Safe autonomy, not the Control Room panel ideas below. Its gate: no silent failures,
+nothing sends without a yes.
+
+- **Built, not merged, not yet tested on the Mac:** approval levels, branch `claude/project-thread-xf0sio`.
+  Every risky action falls in one of seven kinds (send, buy, delete, programs, files, clicks, connectors),
+  each Auto, Confirm or Restricted, saved in `approvals.json`. Default is Confirm everywhere, so nothing
+  changes until she sets a level. Restricted is refused with no card, even with Safe mode off, and written to
+  `tasks-problems.log`. Send, buy, delete, programs and connectors can never be Auto. A named agent's own level
+  can only be stricter. Stricter can be set by voice at once; looser needs her click in a private dialog.
+  Enforced in the tool gate, `--web click`, `--hands` and shortcut replay. Not covered: Atticus.swift's own
+  raw clicks (Swift cannot be compiled here). Test file: `Test F.R.I.D.A.Y Approval Levels.command`.
+- **Still to build:** one approvals inbox with a Control Room Approvals view, Activity & logs view,
+  retries/timeouts/error types, resume after restart, never the same action twice, clean cancel, and
+  approving by voice with a read-back of what will be sent.
+
 ## Roadmap
 
 Phase 1 is built: memory diet (he decided no code change was needed), the task list plus
 ask-path log, and the Control Room wired to it, which grew into the whole Command Center.
 
-Suggested and not yet decided: compacting the Tasks panel, merging System and Ask Paths
+Control Room extras, suggested and not yet decided (not Phase 2): compacting the Tasks panel, merging System and Ask Paths
 into one Vitals panel, Headlines / Next up / Mode panels, and tinting the Now Playing glow
 to match the album art.
