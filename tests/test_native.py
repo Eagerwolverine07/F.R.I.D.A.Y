@@ -636,7 +636,6 @@ final class Harness {
     var dictateShortcutDown = false, dictating = false, dictatePressed = Date.distantPast, dictateTap: DispatchWorkItem?
     var events: [String] = [], text = "hello", began = Date(), wasUp = false, web = 0
     var conversing = false   // F.R.I.D.A.Y voice mode: Esc/hotkey during her reply cuts in, then listens
-    func earDrop() {}   // F.R.I.D.A.Y hearing: a card reply's stop closes Deepgram's stream
     var whisperReleasing = false   // stop()'s guard: Whisper still flushing its last audio (already so on main)
     func start() { events.append("start"); engine.isRunning = true; toggleTalk = Prefs.toggle }
     func startDictation() { events.append("dictate"); engine.isRunning = true; dictating = true; toggleTalk = false }

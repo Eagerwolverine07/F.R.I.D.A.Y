@@ -58,11 +58,22 @@ body.hear .lvl,body.talk .lvl{animation-duration:.5s}body.talk .core{animation-d
 .item b{font-weight:400;font-size:13px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.item span{font-size:11px;color:var(--soft)}
 .tag{font-size:10px;letter-spacing:2px;border:1px solid currentColor;border-radius:3px;padding:1px 5px;white-space:nowrap}
 .more{display:block;margin-top:10px;font-size:12px;letter-spacing:2px;text-align:right;color:var(--gold)}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
-.card{border:1px solid var(--track);border-radius:6px;background:var(--well);padding:11px 13px;display:flex;flex-direction:column;gap:6px;min-width:0}
-.card .top{display:flex;align-items:center;gap:9px;min-width:0}.card .top .ico{color:var(--glow)}.card .top b{font-weight:400;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.card .mid{display:flex;justify-content:space-between;gap:8px;font-size:11px;letter-spacing:1px}.card .mid span:first-child{letter-spacing:2px}.card .mid span:last-child{color:var(--soft)}
-.card .low{font-size:11px;color:var(--dim);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+/* Tasks: one compact row per job (two short lines), so the panel fits beside Approvals */
+.cards{display:flex;flex-direction:column;gap:6px}
+.card{border:1px solid var(--track);border-radius:6px;background:var(--well);padding:5px 10px;display:grid;grid-template-columns:16px minmax(0,1fr) auto;column-gap:9px;row-gap:1px;align-items:center;min-width:0}
+.card .ico{color:var(--glow)}.card b{font-weight:400;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .st{font-size:10px;letter-spacing:2px;white-space:nowrap}.card .rt{font-size:11px;color:var(--soft);white-space:nowrap}
+.card .low{grid-column:2;font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.more-n{font-size:10px;letter-spacing:2px;color:var(--dim);text-align:right}
+/* Approvals: what waits for your yes, answered right here exactly as on the task's own card */
+.abox{display:flex;flex-direction:column}
+.appr{border:1px solid var(--rose);border-radius:6px;background:var(--well);padding:6px 10px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.appr .at{display:flex;align-items:center;gap:8px;min-width:0}.appr .at .ico{color:var(--rose)}.appr .at b{flex:1;min-width:0;font-weight:400;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.appr .row{display:flex;align-items:center;gap:8px;min-width:0}.appr .aq{flex:1;min-width:0;font-size:11px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.appr .ab{flex:none;display:flex;gap:6px}
+.abtn{min-height:22px;padding:0 10px;border:1px solid var(--edge);border-radius:4px;background:transparent;color:var(--text);font:10px "SF Mono",Menlo,monospace;letter-spacing:2px;cursor:pointer}
+.abtn.yes{border-color:var(--up);color:var(--up)}.abtn:hover,.abtn:focus-visible{background:#2a1910;outline:none}
+.limits{margin-top:auto;padding-top:6px;font-size:10px;letter-spacing:1px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.limits b{font-weight:400;color:var(--rose)}
 .when{display:grid;grid-template-columns:62px 12px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:12px}
 .when>span:first-child{color:var(--dim);letter-spacing:1px}.when i{width:8px;height:8px;border-radius:50%}
 .when div{display:flex;flex-direction:column;gap:5px;min-width:0}.when b{font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -127,7 +138,8 @@ body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:pa
 <button type="button" class="btn" data-say="show my briefing"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg></span>LATEST BRIEFING</button></section>
 </div>
 <div class="row3 r2">
-<section style="grid-column:span 2"><h2>TASKS <small id="running"></small></h2><div class="cards" id="agents"><p class="empty">Nothing running.</p></div></section>
+<section><h2>TASKS <small id="running"></small></h2><div class="cards" id="agents"><p class="empty">Nothing running.</p></div></section>
+<section class="abox"><h2>APPROVALS <small id="waitingN"></small></h2><div class="stack" id="approvals" style="gap:6px"><p class="empty">Nothing waiting for your yes.</p></div><div class="limits" id="limits"></div></section>
 <section><h2>TODAY <small id="today-date"></small></h2><div class="stack" id="today" style="gap:12px"><p class="empty">Nothing scheduled.</p></div></section>
 </div>
 <div class="row3 r3">
@@ -204,12 +216,30 @@ function taskState(t) {
   if (t.status === 'done' && t.kind === 'timer') return 'WENT OFF'
   return t.status === 'needs-you' ? 'NEEDS YOU' : t.status.toUpperCase()
 }
-function taskRows(s) {   // the Tasks cards: the one task list only (agents, briefings, timers), a failure with its reason
-  const rows = (s.tasks || []).slice(0, 4).map(t => `<div class="card${ENDED.includes(t.status) ? ' ended' : ''}"><div class="top"><span class="ico">${ICON[KIND_ICON[t.kind]] || ICON.bot}</span><b>${esc(cap(t.title))}</b></div>` +
-    `<div class="mid"><span style="color:var(${TASK_COLOR[t.status] || '--dim'})">${esc(t.status === 'needs-you' ? 'NEEDS YOU' : t.status.toUpperCase())}</span><span>${esc(t.kind === 'timer' && t.left != null ? mmss(t.left * 1000) : t.retries ? 'RETRY ' + t.retries : '')}</span></div>` +
-    `<div class="low">${esc(t.kind.toUpperCase())} · ${esc(t.status === 'failed' && t.why ? t.why : t.step || (t.kind === 'timer' ? 'Counting down' : taskState(t)))}</div></div>`)
-  if (s.reading) rows.unshift(`<div class="card"><div class="top"><span class="ico">${ICON.news}</span><b>News briefing</b></div><div class="mid"><span style="color:var(--gold)">READING ALOUD</span><span></span></div></div>`)
+function taskRows(s) {   // the Tasks rows: the one task list only (agents, briefings, timers), a failure with its reason
+  const all = s.tasks || [], shown = all.slice(0, s.reading ? 2 : 3)
+  const rows = shown.map(t => `<div class="card${ENDED.includes(t.status) ? ' ended' : ''}"><span class="ico">${ICON[KIND_ICON[t.kind]] || ICON.bot}</span><b>${esc(cap(t.title))}</b>` +
+    `<span class="st" style="color:var(${TASK_COLOR[t.status] || '--dim'})">${esc(t.status === 'needs-you' ? 'NEEDS YOU' : t.status.toUpperCase())}</span>` +
+    `<span class="low">${esc(t.kind.toUpperCase())} · ${esc(t.status === 'failed' && t.why ? t.why : t.step || (t.kind === 'timer' ? 'Counting down' : taskState(t)))}</span>` +
+    `<span class="rt">${esc(t.kind === 'timer' && t.left != null ? mmss(t.left * 1000) : t.retries ? 'RETRY ' + t.retries : '')}</span></div>`)
+  if (s.reading) rows.unshift(`<div class="card"><span class="ico">${ICON.news}</span><b>News briefing</b><span class="st" style="color:var(--gold)">READING ALOUD</span></div>`)
+  if (all.length > shown.length) rows.push(`<div class="more-n">+${all.length - shown.length} MORE IN THE AGENT VIEW</div>`)
   return rows.length ? rows.join('') : '<p class="empty">Nothing running.</p>'
+}
+function approvalRows(s) {   // the approvals inbox: a plain Allow card gets Allow / Don't Allow here; a pick or a setup opens its task
+  const a = s.approvals || {}, waiting = a.waiting || [], shown = waiting.slice(0, 2), extra = waiting.length - shown.length + (a.more || 0)
+  $('waitingN').textContent = waiting.length ? (waiting.length + (a.more || 0)) + ' WAITING' : ''; $('waitingN').className = waiting.length ? 'hot' : ''
+  const limits = []
+  if ((a.restricted || []).length) limits.push('NEVER: <b>' + esc(a.restricted.join(', ').toUpperCase()) + '</b>')
+  if (a.refusedCount) limits.push(esc(a.refusedCount) + ' REFUSED TODAY' + (a.refused && a.refused[0] ? ' · LAST ' + esc(a.refused[0].at) : ''))
+  if ((a.auto || []).length) limits.push('NO ASKING: ' + esc(a.auto.join(', ').toUpperCase()))
+  $('limits').innerHTML = limits.length ? limits.join(' · ') : 'EVERY RISKY ACTION ASKS FIRST'
+  const rows = shown.map(w => `<div class="appr"><div class="at"><span class="ico">${ICON.alert}</span><b>${esc(cap(w.title))}</b>${w.category ? `<span class="tag" style="color:var(--rose)">${esc(w.category.split(' ')[0].toUpperCase())}</span>` : ''}</div>` +
+    `<div class="row"><div class="aq" title="${esc(w.q + (w.detail ? ' · ' + w.detail : ''))}">${esc(w.q)}${w.detail ? ' · ' + esc(w.detail.split('\n').join(' ')) : ''}</div><div class="ab">` +
+    (w.kind === 'allow' && w.question ? `<button type="button" class="abtn" data-approve="${esc(w.id)}" data-q="${esc(w.question)}" data-a="n">NO</button><button type="button" class="abtn yes" data-approve="${esc(w.id)}" data-q="${esc(w.question)}" data-a="y">ALLOW</button>`
+      : `<button type="button" class="abtn" data-open="${esc(w.id)}">OPEN</button>`) + '</div></div></div>')
+  if (extra > 0) rows.push(`<div class="more-n">+${extra} MORE WAITING</div>`)
+  return rows.length ? rows.join('') : '<p class="empty">Nothing waiting for your yes.</p>'
 }
 const FEED = {'needs-you':['alert','NEEDS YOU','--rose'], failed:['x','FAILED','--rose'], done:['check','DONE','--gold'], cancelled:['x','CANCELLED','--dim']}
 function feedRows(s) {
@@ -258,6 +288,7 @@ window.control = {
     const active = (s.tasks || []).filter(x => !ENDED.includes(x.status)), needs = active.filter(x => x.status === 'needs-you').length
     $('running').textContent = needs ? needs + ' NEED YOU' : active.length ? active.length + ' ACTIVE' : ''; $('running').className = needs ? 'hot' : ''
     $('feed').innerHTML = feedRows(s)
+    $('approvals').innerHTML = approvalRows(s)
     $('today').innerHTML = todayRows(s); $('today-date').textContent = new Date().toLocaleDateString('en-US', {day:'numeric', month:'short'}).toUpperCase()
     $('paths').innerHTML = pathRows(s)
     $('tape').innerHTML = marketTape(s)
@@ -325,6 +356,11 @@ $('seek').addEventListener('click', e => {   // jump to the point you clicked
   if (!np.length) return
   const r = $('seek').getBoundingClientRect(), ms = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * np.length)
   post({music:'seek', ms}); np.at = ms; np.since = Date.now(); showPos()
+})
+$('approvals').addEventListener('click', e => {   // one press, one answer: the buttons go away until the next reading
+  const b = e.target.closest && e.target.closest('button'); if (!b) return
+  if (b.dataset.approve) { post({approve:b.dataset.approve, question:b.dataset.q, answer:b.dataset.a}); b.parentElement.innerHTML = '<span class="small">' + (b.dataset.a === 'y' ? 'ALLOWED' : 'NOT ALLOWED') + '</span>' }
+  else if (b.dataset.open) post({openTask:b.dataset.open})
 })
 $('ask').addEventListener('submit', e => { e.preventDefault(); const t = $('text').value.trim(); if (t) { post({send:t}); $('text').value = '' } })
 document.addEventListener('keydown', e => { if (e.key === 'Escape') post({close:true}) })

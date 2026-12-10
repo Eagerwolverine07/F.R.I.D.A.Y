@@ -39,6 +39,17 @@ class HandsTests(unittest.TestCase):
             return check, acted if authorize(check) else Mock(returncode=1, stdout='Action cancelled.')
         return run
 
+    def test_approval_levels_restricted_refuses_and_auto_skips_the_card(self):
+        Path(self.root.name, 'approvals.json').write_text(json.dumps({'levels': {'send': 'restricted', 'clicks': 'auto'}}))
+        resolved, acted, _ = self.result(['click', 'Send'], ['Send'])
+        with patch.object(atticus, 'hands_action', side_effect=self.session((resolved, acted))), patch.object(atticus, 'ask_user', return_value='y') as ask:
+            text, ok = atticus.hands('click', 'Send')
+        self.assertFalse(ok); self.assertIn('Restricted', text); ask.assert_not_called()   # nobody asked, nothing clicked
+        resolved, acted, _ = self.result(['click', 'Next'], ['Next'])
+        with patch.object(atticus, 'hands_action', side_effect=self.session((resolved, acted))), patch.object(atticus, 'ask_user', return_value='n') as ask:
+            self.assertTrue(atticus.hands('click', 'Next')[1])
+        ask.assert_not_called()   # clicks set to Auto: a plain risky click runs without the card
+
     def test_main_ask_missing_permissions_use_allow_card(self):
         Path(self.root.name, 'hands.json').unlink()
         with patch.object(atticus, 'hands_map', return_value=None), \

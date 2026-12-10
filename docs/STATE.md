@@ -1,12 +1,14 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-10.
+Updated by whichever session changes it. Last updated: 2026-12-10 (Phase 2 started).
 
 ## Installed on his Mac
 
-Branch `friday-cover-direct`. Installed and working: Command Center, Indian market
-tickers, Now Playing with album art and controls. Main is now ahead of what is installed:
-the markets fix, the memory check tool and Deepgram hearing are on main but not on the Mac.
+Branch `claude/project-thread-xf0sio` (Phase 2 approval levels + approvals inbox, on top of main), installed by
+`Test F.R.I.D.A.Y Approval Levels.command` on 2026-12-10; every check passed, including the Swift build.
+Because it sits on main, the Mac also has the markets fix. Amber does not want Deepgram hearing, so on 2026-12-10
+she chose to merge `friday-apple-hearing` into this branch (Apple speech is the only hearing); main still has
+Deepgram hearing. Reinstalled at 1694ff4 on 2026-12-10; all 23 checks passed, Deepgram listening confirmed gone.
 
 ## Merged to main
 
@@ -31,14 +33,40 @@ and the rest are ancestors of main.
   The fix: the panel only reads `control-markets.json`; a stale file starts one detached
   `--markets-refresh` (at most every 2 minutes, one at a time, 45 s deadline), whose outcome is
   in `control-markets.last`. `control_cached` now re-raises the deadline.
-- Deepgram hearing (`friday-hearing-faster`): built 30 Nov, never installed as far as this file
-  knows. Installing main will turn it on wherever a Deepgram key is connected.
+- Deepgram hearing (`friday-hearing-faster`): Amber said on 10 Dec she does not want Deepgram for
+  hearing. Branch `friday-apple-hearing` takes it back out (Apple speech is the only listener;
+  Deepgram can still be her voice) and adds `tests/test_apple_hearing.py` so it cannot creep back.
+  Not merged yet: until it is, main still has Deepgram hearing. Do not install main without it.
+
+## Phase 2: Safe autonomy (in progress)
+
+On 2026-12-10 Amber confirmed "next phase" means her roadmap v2 (the picture in the project files):
+Phase 2 is Safe autonomy, not the Control Room panel ideas below. Its gate: no silent failures,
+nothing sends without a yes.
+
+- **Built, installed and passing on the Mac (2026-12-10), not merged:** approval levels, branch `claude/project-thread-xf0sio`.
+  Every risky action falls in one of seven kinds (send, buy, delete, programs, files, clicks, connectors),
+  each Auto, Confirm or Restricted, saved in `approvals.json`. Default is Confirm everywhere, so nothing
+  changes until she sets a level. Restricted is refused with no card, even with Safe mode off, and written to
+  `tasks-problems.log`. Send, buy, delete, programs and connectors can never be Auto. A named agent's own level
+  can only be stricter. Stricter can be set by voice at once; looser needs her click in a private dialog.
+  Enforced in the tool gate, `--web click`, `--hands` and shortcut replay. Not covered: Atticus.swift's own
+  raw clicks (Swift cannot be compiled here). Test file: `Test F.R.I.D.A.Y Approval Levels.command`.
+- **Built, installed and passing on the Mac (2026-12-10), not merged:** the approvals inbox, same branch. `control_approvals()` lists every
+  background task waiting for her yes (read from `agents/<id>/state.json`, local files only, inside the 5-second
+  refresh), plus what is Restricted and today's refusals (from `tasks-problems.log`). A new APPROVALS panel sits in the
+  middle row; plain Allow cards get NO / ALLOW buttons that post `{approve, question, answer}`, which Atticus.swift's
+  ControlRoom hands to the agent manager exactly like the task's own card (setup and pick questions only OPEN the task).
+  The Tasks panel became compact rows (3 shown, "+N more") to make room. The same test file covers both.
+- **Still to build:** Activity & logs view,
+  retries/timeouts/error types, resume after restart, never the same action twice, clean cancel, and
+  approving by voice with a read-back of what will be sent.
 
 ## Roadmap
 
 Phase 1 is built: memory diet (he decided no code change was needed), the task list plus
 ask-path log, and the Control Room wired to it, which grew into the whole Command Center.
 
-Suggested and not yet decided: compacting the Tasks panel, merging System and Ask Paths
+Control Room extras, suggested and not yet decided (not Phase 2): compacting the Tasks panel, merging System and Ask Paths
 into one Vitals panel, Headlines / Next up / Mode panels, and tinting the Now Playing glow
 to match the album art.
