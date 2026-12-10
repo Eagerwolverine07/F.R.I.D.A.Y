@@ -4,7 +4,7 @@ Updated by whichever session changes it. Last updated: 2026-12-10 (Phase 2: rest
 
 ## Installed on his Mac
 
-Main (identical to branch `claude/project-thread-xf0sio`: failure kinds and retries merged 2026-12-10; installed by
+Branch `claude/project-thread-xf0sio` at 8a90d95 (main plus the restart and repeat rules, installed 2026-12-10). Before that, main ( failure kinds and retries merged 2026-12-10; installed by
 `Test F.R.I.D.A.Y Retries.command`, all checks passed; before that approval levels + inbox), installed by
 `Test F.R.I.D.A.Y Approval Levels.command` on 2026-12-10; every check passed, including the Swift build.
 Because it sits on main, the Mac also has the markets fix. Amber does not want Deepgram hearing, so on 2026-12-10
@@ -70,8 +70,8 @@ nothing sends without a yes.
   by `tick()`, so it survives a restart); a stop drops a waiting retry; a routine failing 3 runs in a row writes to
   `tasks-problems.log`. Test file: `Test F.R.I.D.A.Y Retries.command`. Not fixed: why routine agents cannot call the helper
   in don't-ask mode (the routine has since been removed).
-- **On branch, not yet run on the Mac (2026-12-10):** picking up after a restart and never the same action twice,
-  branch `claude/project-thread-xf0sio` (d7ee007, not merged). Evidence: `Agents.__init__` already resumed every
+- **On branch and installed (2026-12-10, not merged):** picking up after a restart and never the same action twice,
+  branch `claude/project-thread-xf0sio` (installed 8a90d95; `Test F.R.I.D.A.Y Resume.command` passed every check on the Mac). Evidence: `Agents.__init__` already resumed every
   unfinished task after a restart with no age or count limit, and repeats were prevented only by the AI's instructions;
   no agent log on the Mac shows a restart-resume yet. Now: a task last active 6 h or more ago (`RESUME_MAX_HOURS`, from
   its log.jsonl time) or already resumed twice (`RESUME_MAX`) is not resumed; it fails with `errorKind: restart`, a plain
