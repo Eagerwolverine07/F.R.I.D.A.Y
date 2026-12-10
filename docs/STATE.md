@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-10 (Phase 2 complete and merged to main).
+Updated by whichever session changes it. Last updated: 2026-12-10 (background-task tool fix on branch `claude/project-thread-fbj0fd`, not yet installed).
 
 ## Installed on his Mac
 
@@ -99,6 +99,24 @@ nothing sends without a yes.
   Esc closes the list first, then the window. Test file: `Test F.R.I.D.A.Y Activity.command`.
 - **Phase 2 is fully built.** Everything above is on `claude/project-thread-xf0sio`; the restart/repeat rules and voice
   approvals and the Activity view are installed and passed on the Mac; all of it was merged to main on 2026-12-10 (4fc3f8c). Next is roadmap v2 Phase 3, She speaks up.
+
+## Background tasks can use her helper (branch `claude/project-thread-fbj0fd`, not merged, not yet installed)
+
+Done before Phase 3 at Amber's request. Evidence (her `agents/*/log.jsonl`, Nov 14-25): every helper read a background task
+made (`--read`, `--search`, `--history`; 16 of 16) was refused by Claude Code in 0 s "because it is running in don't ask mode",
+although the gate said yes. Reproduced here with the real `claude` 2.1.326 against a local stand-in API: the gate rewrites
+the read to `/bin/sh <helper> ...` and asks to leave the sandbox, but only `<helper> *` was on the sandbox's
+`excludedCommands`, and don't-ask mode refuses any unlisted command leaving the sandbox even after a hook's yes.
+Separately, plain look-ups (`--routine list`, `--help`) put up an Allow card at 9 AM; the Mac slept, the card's monotonic
+600 s outlived Claude's 660 s hook limit, and the task was refused with that same misleading reason. That is the whole
+Newsroom routine failure (8 of 10 runs; the other 2 were an expired sign-in).
+Fix: `helper_run()` is used for both the rewrite and `SAFE_OUT`; pure look-ups (`HELPER_LOOKUPS`: routine list, tasks,
+routes, approvals, help text, calendar `list`) count as reads for agents; `ask_user` ends on the wall clock too; a background
+task's unanswered card says "nobody answered... finish as needs-you" instead of "the user said no". Anything that changes,
+sends, opens or clicks still asks; approval levels unchanged. Still not covered: a non-helper command she approves to run
+outside the sandbox ("Run outside the safe folder?") is still refused by don't-ask mode after her yes (no evidence she hit it).
+Tests: `tests/test_agent_tools.py`, live `tests/test_agent_tools_live.py` (real `claude` + `tests/mock_claude_api.py`).
+Test file: `Test F.R.I.D.A.Y Agent Tools.command` (project files, agent-tools/).
 
 ## Roadmap
 
