@@ -78,6 +78,12 @@ class Manager(unittest.TestCase):
         self.m.finish(r, 'done', 'The search kept timing out. [agent-result {"outcome":"failed","summary":"The search kept timing out."}]')
         self.assertEqual((r['status'], r['errorKind']), ('failed', 'network')); self.assertNotIn('autoRetries', r)   # it already tried its ways
 
+    def test_an_answer_without_an_outcome_keeps_its_real_reason(self):
+        r = self.row()   # word for word what the Newsroom routine answered on Nov 24, with no outcome tag
+        self.m.finish(r, 'done', "I couldn't run the Newsroom agent or fetch today's brief: the shell permission was denied in this session's don't-ask mode.")
+        self.assertEqual((r['status'], r['errorKind']), ('failed', 'permission'))
+        self.assertIn('shell permission was denied', r['step']); self.assertNotIn('valid task outcome', r['step'])
+
     def test_a_stop_cancels_a_waiting_try(self):
         r = self.row()
         self.m.finish(r, 'failed', 'API Error: Request timed out.')

@@ -7792,10 +7792,11 @@ class Agents:
         page = {}
         failure = (problem or agent_visible_text(result) or str(data.get('summary') or 'Task not completed')) if task_result else result
         if status == 'failed':
-            kind = failure_kind(failure)
+            said = agent_visible_text(result) if task_result else ''   # its own words beat "no valid outcome": that is how the Newsroom's refused permission got hidden
+            kind = failure_kind(said + ' ' + failure)
             # a backend error from a passing problem is tried again later; the agent's own "failed" already tried its ways
             if not task_result and kind == 'network' and self.retry_later(row, failure): return
-            row['errorKind'] = kind; failure = failure_words(kind, failure)
+            row['errorKind'] = kind; failure = failure_words(kind, said if problem and said else failure)
             self.failed_streak(row, kind)
         else: row.pop('errorKind', None)
         row.pop('retryAt', None)
