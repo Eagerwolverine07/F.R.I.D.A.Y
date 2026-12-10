@@ -48,7 +48,14 @@ nothing sends without a yes.
   can only be stricter. Stricter can be set by voice at once; looser needs her click in a private dialog.
   Enforced in the tool gate, `--web click`, `--hands` and shortcut replay. Not covered: Atticus.swift's own
   raw clicks (Swift cannot be compiled here). Test file: `Test F.R.I.D.A.Y Approval Levels.command`.
-- **Still to build:** one approvals inbox with a Control Room Approvals view, Activity & logs view,
+- **Built, not merged, not yet tested on the Mac:** the approvals inbox, same branch. `control_approvals()` lists every
+  background task waiting for her yes (read from `agents/<id>/state.json`, local files only, inside the 5-second
+  refresh), plus what is Restricted and today's refusals (from `tasks-problems.log`). A new APPROVALS panel sits in the
+  middle row; plain Allow cards get NO / ALLOW buttons that post `{approve, question, answer}`, which Atticus.swift's
+  ControlRoom hands to the agent manager exactly like the task's own card (setup and pick questions only OPEN the task).
+  The Tasks panel became compact rows (3 shown, "+N more") to make room. The Swift part is untested until the install.
+  The same test file covers both.
+- **Still to build:** Activity & logs view,
   retries/timeouts/error types, resume after restart, never the same action twice, clean cancel, and
   approving by voice with a read-back of what will be sent.
 
