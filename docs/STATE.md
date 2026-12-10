@@ -1,44 +1,38 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-08.
+Updated by whichever session changes it. Last updated: 2026-12-10.
 
 ## Installed on his Mac
 
 Branch `friday-cover-direct`. Installed and working: Command Center, Indian market
-tickers, Now Playing with album art and controls.
+tickers, Now Playing with album art and controls. Main is now ahead of what is installed:
+the markets fix, the memory check tool and Deepgram hearing are on main but not on the Mac.
 
 ## Merged to main
 
-Only `friday-task-list` (commit 4724d4e): the one task list and the ask-path log.
+On 2026-12-10 Amber asked for everything unmerged to go to main. Main now holds:
+`friday-task-list`, the whole Command Center chain (`friday-control-room-tasks`,
+`friday-reactor-smaller`, `friday-command-center`, `-transcript`, `-talk`, `-india`,
+`friday-now-playing`, `friday-music-fix`, `friday-cover-direct`), `friday-markets-background`,
+`friday-memory-check`, `friday-hearing` + `friday-hearing-faster` (Deepgram listening, never
+recorded here before), and `friday-project-docs` (this file and the handbook).
+All merged cleanly with no conflicts; the Python suite passed (1274 tests, only the two known
+sandbox failures). The Swift side can only be compiled on his Mac.
 
-## Branches not merged
+Every other branch on GitHub is already in main: the Nov 14-17 branches (`friday-access-check`
+through `friday-timer-followups`) are an older copy of history whose content main already has,
+and the rest are ancestors of main.
 
-`friday-cover-direct` is the tip of one chain and contains all of these:
-`friday-control-room-tasks`, `friday-reactor-smaller`, `friday-command-center`,
-`friday-command-center-transcript`, `friday-command-center-talk`,
-`friday-command-center-india`, `friday-now-playing`, `friday-music-fix`.
-Twelve commits ahead of main. One merge would bring the lot.
+## Not yet tested on the Mac
 
-`friday-memory-check` is separate: the memory-check tool, one more merge.
-
-`friday-markets-background` (above) sits on top of the chain; merging it brings the chain too.
-
-Nothing gets merged without him saying so.
-
-## Markets fix (built, waiting for the test run)
-
-Branch `friday-markets-background`, one commit on top of `friday-cover-direct`. Not installed
-until Amber double-clicks `Test F.R.I.D.A.Y Markets Fix.command` in Downloads, which installs it,
-tests it and writes `Downloads/friday-markets-fix-test.txt`.
-
-The defect: the markets reading fetched 25 prices inside the 5-second refresh (about 6-8 s).
-Amber's `tasks-problems.log` shows the 20 s deadline firing inside it on 5 Dec 17:07 and 6 Dec
-00:01, and that deadline was being swallowed by `control_cached`, so the reading ran on with
-no stopwatch at all (the 4 Dec test run: a 1 s deadline test took 39 s).
-
-The fix: the panel only reads `control-markets.json`; a stale file starts one detached
-`--markets-refresh` (at most every 2 minutes, one at a time, 45 s deadline), whose outcome is
-in `control-markets.last`. `control_cached` now re-raises the deadline.
+- Markets fix (`friday-markets-background`): Amber has not yet run
+  `Test F.R.I.D.A.Y Markets Fix.command`. The defect: the markets reading fetched 25 prices
+  inside the 5-second refresh (about 6-8 s), and `control_cached` swallowed the 20 s deadline.
+  The fix: the panel only reads `control-markets.json`; a stale file starts one detached
+  `--markets-refresh` (at most every 2 minutes, one at a time, 45 s deadline), whose outcome is
+  in `control-markets.last`. `control_cached` now re-raises the deadline.
+- Deepgram hearing (`friday-hearing-faster`): built 30 Nov, never installed as far as this file
+  knows. Installing main will turn it on wherever a Deepgram key is connected.
 
 ## Roadmap
 
