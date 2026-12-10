@@ -8,7 +8,7 @@ Branch `claude/project-thread-xf0sio` (Phase 2 approval levels + approvals inbox
 `Test F.R.I.D.A.Y Approval Levels.command` on 2026-12-10; every check passed, including the Swift build.
 Because it sits on main, the Mac also has the markets fix. Amber does not want Deepgram hearing, so on 2026-12-10
 she chose to merge `friday-apple-hearing` into this branch (Apple speech is the only hearing); main still has
-Deepgram hearing. The reinstall with that change is waiting for her run of the same test file.
+Deepgram hearing. Reinstalled at 1694ff4 on 2026-12-10; all 23 checks passed, Deepgram listening confirmed gone.
 
 ## Merged to main
 
