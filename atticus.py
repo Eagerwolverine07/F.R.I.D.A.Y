@@ -807,6 +807,8 @@ def gate():
     if os.environ.get('ATTICUS_AGENT') and event.get('tool_name') == 'Bash' and re.search(r'(?:^|[\s;&|(/])open\s[^;&|]*https?://', inp.get('command', '')):
         decision(False, f'Open web pages with {ME} --web read "<url>": it uses this task\'s own browser window, never the user\'s tabs.'); return
     agent_approved = False
+    if re.search(r'agent-answers|voice-readback', json.dumps(inp)):   # her spoken yes is hers alone: no tool may write or fake one
+        decision(False, 'Voice approvals come only from the user\'s own spoken words.'); return
     if re.search(r'approvals\.json', json.dumps(inp)) and not trusted_read:   # her approval levels change only through her own dialog
         decision(False, 'Approval levels are changed only with atticus.py --approvals set, which asks the user.'); return
     level, why, category = approval_level_for(event, inp, trusted_read)
@@ -4534,11 +4536,114 @@ def quick_control(t):
     return None
 
 
+VOICE_READ = re.compile(r"(?:what(?:'s| is)|is (?:there )?anything|anything|does anything|who(?:'s| is)) (?:still )?(?:waiting(?: (?:for|on) (?:me|my (?:yes|ok|okay|approval)))?|need(?:s|ing)? (?:me|my (?:yes|ok|okay|approval))|to approve)"
+                        r"|(?:read|tell) me (?:the |my |what(?:'s| is) )?(?:approvals?|waiting)(?: approvals?)?|(?:read|say) (?:it|that) (?:back|again)|approve (?:it|that|this)")
+VOICE_YES = re.compile(r"(?:yes|yeah|yep|yup|sure|ok|okay|go ahead|allow it|do it|send it|buy it|delete it)(?:,? (?:yes|please|go ahead|allow it|do it|send it|buy it|delete it))*")
+VOICE_NO = re.compile(r"(?:no|nope|don't|do not|deny it|deny|cancel(?: it)?|stop|don't (?:send|buy|delete|do) it|no don't(?: send it| do it)?)(?:,? (?:thanks|thank you|don't|don't send it|cancel it))*")
+VOICE_FRESH = 120   # a yes counts only this soon after she heard the read-back: later, she may be answering something else
+
+
+def voice_readback_path(): return os.path.join(DIR, 'voice-readback.json')
+
+
+def readback(q):
+    """What the card would do, in words she can hear: who it goes to and what it says, never the tool's code."""
+    first, _, rest = str(q.get('cmd', '')).partition('\n')
+    if first.startswith('mcp__'):
+        name = re.sub(r'^mcp__([^_]+(?:_[^_]+)*?)__(\w+)$', lambda m: m[1].replace('_', ' ') + ' ' + m[2].replace('_', ' '), first)
+        try: data = json.loads(rest)
+        except ValueError: data = None
+        if not isinstance(data, dict): return f'{name}: {" ".join(rest.split())[:200]}'.strip(': ')
+        pick = lambda *keys: next((data[k] for k in keys if data.get(k) not in (None, '', [])), None)
+        words = lambda v: ', '.join(map(str, v)) if isinstance(v, list) else ' '.join(str(v).split())
+        to, subject = pick('to', 'recipient', 'recipients', 'email', 'channel', 'user', 'attendees'), pick('subject', 'title', 'name')
+        body, amount = pick('body', 'text', 'message', 'content', 'description'), pick('amount', 'price', 'total', 'quantity')
+        parts = [name] + ([f'to {words(to)[:120]}'] if to else []) + ([f'subject "{words(subject)[:100]}"'] if subject else []) + \
+                ([f'for {words(amount)[:40]}'] if amount else []) + ([f'saying "{words(body)[:200]}"'] if body else [])
+        if len(parts) == 1: parts += [f'{k} {words(v)[:60]}' for k, v in list(data.items())[:3]]
+        return ', '.join(parts)
+    if first.startswith('/') and rest: return f'change the file {os.path.basename(first)}'
+    return f'run this: {" ".join(str(q.get("cmd", "")).split())[:200]}'
+
+
+def voice_waiting():
+    """Background tasks waiting on a plain Allow, newest first. Setup and pick questions need their card: a yes cannot answer them."""
+    found = []
+    for t in task_list(limit=300):
+        if t['status'] != 'needs-you' or not re.fullmatch(r'agent-[a-f0-9]{32}', t['id']): continue
+        try:
+            with open(os.path.join(DIR, 'agents', t['id'][6:], 'state.json')) as f: row = json.load(f)
+        except (OSError, ValueError): continue
+        q = row.get('question') if isinstance(row.get('question'), dict) else {}
+        if row.get('status') != 'needs-you' or not q: continue
+        found.append({'id': t['id'][6:], 'title': str(t['title'] or 'background')[:60], 'q': q, 'at': t['updated'],
+                      'allow': bool(q.get('q')) and not q.get('need') and not q.get('pick') and isinstance(q.get('_a'), str)})
+    return sorted(found, key=lambda w: -w['at'])
+
+
+def voice_signature(q):
+    return hashlib.sha256(json.dumps([q.get('_a'), q.get('q'), q.get('cmd')], ensure_ascii=False).encode()).hexdigest()
+
+
+def quick_approval(t):
+    """Approving by voice. Her own words for this ask are read from where no tool can write, and only in the ask itself,
+    never from a tool the AI runs: the AI can neither hear a read-back for her nor say her yes. A yes counts only for the
+    one action read back to her in an earlier ask, within two minutes, and only if that card has not changed since."""
+    ask = os.environ.get('ATTICUS_ASK')
+    if not ask or os.environ.get('ATTICUS_AGENT') or os.environ.get('ATTICUS_RELAY_OWNER') != str(os.getpid()): return None
+    try: return voice_approval(ask)
+    except Exception as error:   # she said yes or asked what's waiting: a crash must be heard, never turn into a quiet "Okay."
+        task_problem(f'Voice approval failed: {type(error).__name__}: {error}')
+        return 'Something went wrong with that approval, so nothing was done. It is still on its card in the Control Room.'
+
+
+def voice_approval(ask):
+    try:
+        with open(request_file(ask)) as f: said = re.sub(r"[.!?]+$", '', re.sub(r"^(?:hey )?f\.?r\.?i\.?d\.?a\.?y\.?,? ", '', plain(f.read()))).strip()
+    except OSError: return None
+    me = os.path.basename(os.path.normpath(ask))
+    if VOICE_READ.fullmatch(said):
+        waiting = voice_waiting(); allow = [w for w in waiting if w['allow']]
+        if not allow:
+            if waiting: return f'The {waiting[0]["title"]} task needs you, but that one has to be answered on its card. It is in the Control Room.'
+            return 'Nothing is waiting for your yes.'
+        w = allow[0]
+        private_json(voice_readback_path(), {'id': w['id'], 'question': w['q']['_a'], 'signature': voice_signature(w['q']), 'at': time.time(), 'ask': me})
+        more = len(waiting) - 1
+        return (f'The {w["title"]} task wants to {readback(w["q"])}. Say yes to allow it, or no.' +
+                (f' {more} more {"is" if more == 1 else "are"} waiting after this one.' if more else ''))
+    answer = 'y' if VOICE_YES.fullmatch(said) else 'n' if VOICE_NO.fullmatch(said) else None
+    if not answer: return None
+    try:
+        with open(voice_readback_path()) as f: heard = json.load(f)
+    except (OSError, ValueError): return None   # nothing was read back to her: this yes or no is about something else
+    age = time.time() - float(heard.get('at') or 0)
+    if heard.get('ask') == me or age > 600: return None
+    try: os.remove(voice_readback_path())   # one answer per read-back: a second yes never reuses it
+    except FileNotFoundError: return None   # another ask just used it
+    if age > VOICE_FRESH:
+        return 'I read that one out a while ago, so I did nothing. Say "what\'s waiting" to hear it again.'
+    now = next((w for w in voice_waiting() if w['id'] == heard.get('id')), None)
+    if not now or now['q'].get('_a') != heard.get('question'): return 'That one was already answered, so I did nothing.'
+    if voice_signature(now['q']) != heard.get('signature'): return 'It changed since I read it out, so I did nothing. Say "what\'s waiting" to hear it again.'
+    inbox = os.path.join(DIR, 'agent-answers'); os.makedirs(inbox, mode=0o700, exist_ok=True)
+    path = os.path.join(inbox, uuid.uuid4().hex + '.json')
+    private_json(path, {'id': heard['id'], 'question': heard['question'], 'answer': answer, 'readback': readback(now['q']), 'at': time.time()})
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline and os.path.exists(path): time.sleep(.05)
+    try:
+        os.remove(path)   # not taken in time: withdraw it, so it can never be acted on later without her knowing
+        task_problem(f'A voice {"yes" if answer == "y" else "no"} for task {heard["id"]} was not picked up; nothing was done.')
+        return 'Atticus did not pick that up, so nothing was done. It is still waiting on its card in the Control Room.'
+    except FileNotFoundError: pass
+    return 'Done, it is allowed.' if answer == 'y' else 'Okay, I told it no.'
+
+
 def quick_answer(t):
     """F.R.I.D.A.Y's Siri-style answers, in order; any surprise falls back to the AI."""
     t = re.sub(r"^(?:hey )?f\.?r\.?i\.?d\.?a\.?y\.?,? ", '', t).strip()
     t = spoken_numbers(t)
-    for answer in (quick_morning, quick_style, quick_home, quick_voice, quick_control, quick_news, quick_hearing_fix, spotify_quick, quick_time, quick_timer, quick_math, quick_currency, quick_units, quick_mac, quick_sun, quick_air, quick_define, quick_wiki):
+    for answer in (quick_approval, quick_morning, quick_style, quick_home, quick_voice, quick_control, quick_news, quick_hearing_fix, spotify_quick, quick_time, quick_timer, quick_math, quick_currency, quick_units, quick_mac, quick_sun, quick_air, quick_define, quick_wiki):
         try:
             reply = answer(t)
         except Exception:
@@ -7593,6 +7698,29 @@ class Agents:
         self.save(row)
         return True
 
+    def voice_answers(self):
+        """A yes or no she said aloud after hearing the read-back (quick_approval). Taken by renaming it, so the ask that wrote
+        it knows it was taken; anything that no longer matches the card on screen is refused and written down."""
+        inbox = os.path.join(DIR, 'agent-answers')
+        try: names = [n for n in os.listdir(inbox) if re.fullmatch(r'[a-f0-9]{32}\.json', n)]
+        except FileNotFoundError: return
+        for name in names:
+            path = os.path.join(inbox, name)
+            try:
+                os.rename(path, path + '.taken')
+                with open(path + '.taken') as f: data = json.load(f)
+            except (OSError, ValueError): continue
+            finally:
+                try: os.remove(path + '.taken')
+                except OSError: pass
+            row = self.rows.get(str(data.get('id')))
+            q = (row or {}).get('question') or {}
+            if (not row or row.get('status') != 'needs-you' or q.get('need') or q.get('pick') or q.get('_a') != data.get('question')
+                    or data.get('answer') not in ('y', 'n') or time.time() - float(data.get('at') or 0) > 30):
+                task_problem(f'A voice answer for task {data.get("id")} no longer matched its card, so it was ignored.'); continue
+            self.event(row, {'event': 'voice-answer', 'answer': data['answer'], 'readback': str(data.get('readback', ''))[:400]})
+            self.command({'action': 'answer', 'id': row['id'], 'question': q['_a'], 'answer': data['answer']})
+
     def directory_lost(self, row):
         with self.lock:
             if row.get('_directoryLost'): return
@@ -8171,6 +8299,7 @@ class Agents:
         with self.lock:
             self.recover_handoffs()
             self.drain()
+            self.voice_answers()
             now = time.monotonic()
             if now >= self.named_at:
                 self.named_at = now + 1
