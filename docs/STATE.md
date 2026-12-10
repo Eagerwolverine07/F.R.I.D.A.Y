@@ -4,7 +4,8 @@ Updated by whichever session changes it. Last updated: 2026-12-10 (Phase 2 start
 
 ## Installed on his Mac
 
-Branch `claude/project-thread-xf0sio` (Phase 2 approval levels + approvals inbox, on top of main), installed by
+Branch `claude/project-thread-xf0sio` (now main + failure kinds and retries, installed 2026-12-10 by
+`Test F.R.I.D.A.Y Retries.command`, all checks passed; before that approval levels + inbox), installed by
 `Test F.R.I.D.A.Y Approval Levels.command` on 2026-12-10; every check passed, including the Swift build.
 Because it sits on main, the Mac also has the markets fix. Amber does not want Deepgram hearing, so on 2026-12-10
 she chose to merge `friday-apple-hearing` into this branch (Apple speech is the only hearing); main still has
@@ -60,9 +61,17 @@ nothing sends without a yes.
   middle row; plain Allow cards get NO / ALLOW buttons that post `{approve, question, answer}`, which Atticus.swift's
   ControlRoom hands to the agent manager exactly like the task's own card (setup and pick questions only OPEN the task).
   The Tasks panel became compact rows (3 shown, "+N more") to make room. The same test file covers both.
+- **Built, installed and passing on the Mac (4ad116e, 2026-12-10), not merged:** failure kinds, retries and clean cancel, branch
+  `claude/project-thread-xf0sio` (restarted from main after the merge). Evidence: the Newsroom routine failed 8 mornings
+  in a row (Nov 15-25) on a refused permission (routine agents run in don't-ask mode and could not call the helper) and an
+  expired Claude sign-in, each shown only as "did not return a valid task outcome". Now every failure gets a kind
+  (restricted, signed-out, permission, network, crash, other) and a plain next step first; a failed answer keeps the
+  agent's own reason; only a backend network/service error is retried, twice, 30 s then 120 s later (`retryAt`, drained
+  by `tick()`, so it survives a restart); a stop drops a waiting retry; a routine failing 3 runs in a row writes to
+  `tasks-problems.log`. Test file: `Test F.R.I.D.A.Y Retries.command`. Not fixed: why routine agents cannot call the helper
+  in don't-ask mode (the routine has since been removed).
 - **Still to build:** Activity & logs view,
-  retries/timeouts/error types, resume after restart, never the same action twice, clean cancel, and
-  approving by voice with a read-back of what will be sent.
+  resume after restart, never the same action twice, and approving by voice with a read-back of what will be sent.
 
 ## Roadmap
 

@@ -3171,7 +3171,7 @@ def agent_task_update(row, seen, known=None):
         out.append(task_event('task.created', identifier, kind='agent', title=str(row.get('title') or '')[:120], parent=parent,
                               agent=row.get('named') if isinstance(row.get('named'), str) else None))
     if last is None or last[0] != status:
-        why = str(row.get('result') or row.get('step') or '')[:200] if status in ('failed', 'cancelled') else None
+        why = str((row.get('step') if row.get('errorKind') else None) or row.get('result') or row.get('step') or '')[:200] if status in ('failed', 'cancelled') else None   # a classified failure leads with its plain next step
         out.append(task_event(event, identifier, status=status, progress=step or None, why=why))
     elif status == 'running' and step and step != last[1] and time.time() - last[2] >= 1:   # steps, at most one a second
         out.append(task_event('task.progress', identifier, progress=step))
@@ -7458,6 +7458,33 @@ def routine_model(mode):
     return 'haiku' if mode == 'cheapest' else work_model()
 
 
+# F.R.I.D.A.Y Phase 2: every failure gets a kind and a plain next step, so "failed" always says why and what to do.
+# Only a passing problem (the network, a busy service) is tried again by itself: a sign-in, a refused permission or a
+# restriction would fail the same way every time, and the Newsroom routine once failed 8 mornings in a row like that.
+FAILURE_KINDS = [('restricted', r'\bRestricted:'),
+                 ('signed-out', r'oauth|authenticat|\bsign(?:ed)?[ -]?(?:in|out)\b|\blog(?:ged)?[ -]?in\b|\b401\b|unauthori[sz]ed|(?:session|token) (?:has )?expired'),
+                 ('permission', r'permission|\bdenied\b|not allowed|\bblocked\b|forbidden|\b403\b'),
+                 ('network', r'timed? ?out|timing out|timeout|network|connection|offline|unreachable|\bdns\b|econn|socket|overloaded|rate.?limit|\b429\b|\b50[0234]\b|temporarily unavailable|try again later'),
+                 ('crash', r'stopped twice|stopped before finishing|could not restart|did not return a valid task outcome')]
+FAILURE_FIX = {'restricted': 'It needed something you have set to never happen, so nobody was asked.',
+               'signed-out': "Claude's sign-in has expired; it needs signing in again before this can work.",
+               'permission': 'A permission was refused, so it stopped. Trying again would fail the same way.',
+               'network': 'The network or a service was not answering.',
+               'crash': 'It stopped unexpectedly.', 'other': ''}
+RETRY_DELAYS = (30, 120)   # a passing problem gets two more tries, a little later each time; then it fails with its reason
+
+
+def failure_kind(text):
+    return next((k for k, rx in FAILURE_KINDS if re.search(rx, str(text or ''), re.I)), 'other')
+
+
+def failure_words(kind, detail):
+    """What the task's card and the Control Room say: the plain next step first, then what actually happened."""
+    detail = ' '.join(str(detail or '').split())
+    fix = FAILURE_FIX.get(kind, '')
+    return (fix + (' ' + detail if detail and detail not in fix else '')).strip() or 'Task not completed'
+
+
 class Agents:
     def __init__(self, emit=None, launch=None):
         self.emit = emit or (lambda event: print(json.dumps(event, ensure_ascii=False), flush=True))
@@ -7764,6 +7791,15 @@ class Agents:
             row.pop('learned', None); row.pop('workflow', None)
         page = {}
         failure = (problem or agent_visible_text(result) or str(data.get('summary') or 'Task not completed')) if task_result else result
+        if status == 'failed':
+            said = agent_visible_text(result) if task_result else ''   # its own words beat "no valid outcome": that is how the Newsroom's refused permission got hidden
+            kind = failure_kind(said + ' ' + failure)
+            # a backend error from a passing problem is tried again later; the agent's own "failed" already tried its ways
+            if not task_result and kind == 'network' and self.retry_later(row, failure): return
+            row['errorKind'] = kind; failure = failure_words(kind, said if problem and said else failure)
+            self.failed_streak(row, kind)
+        else: row.pop('errorKind', None)
+        row.pop('retryAt', None)
         row.update(status=status, step=failure[:180] if status == 'failed' else 'Done', ended=time.time(), result=result, question=None)
         if task_result:
             answer = re.sub(TRIGGER, '', agent_visible_text(result))
@@ -7846,7 +7882,7 @@ class Agents:
         if self.closed: return
         for row in sorted(self.rows.values(), key=lambda r: r['created']):
             if self.running() >= 3: break
-            if row['status'] == 'queued': self.start(row['id'], row.pop('followup', None))
+            if row['status'] == 'queued' and row.get('retryAt', 0) <= time.time(): row.pop('retryAt', None); self.start(row['id'], row.pop('followup', None))
 
     def metadata(self, row, data):
         tools, servers, connectors = {}, [], []
@@ -7989,6 +8025,31 @@ class Agents:
                     exception_error(type(error), error.__traceback__, error, kind='worker_exception', worker='claude', stage='agent_read')
                     self.revive(row)
 
+    def retry_later(self, row, why):
+        """A passing failure: back in line after RETRY_DELAYS[n], at most len(RETRY_DELAYS) times. -> True when one is scheduled."""
+        tried = row.get('autoRetries', 0)
+        if tried >= len(RETRY_DELAYS) or self.closed or row.get('_directoryLost'): return False
+        delay = RETRY_DELAYS[tried]
+        row['autoRetries'] = tried + 1; row['retryAt'] = time.time() + delay
+        row['followup'] = ('The last attempt failed with a passing network or service problem (data): ' + json.dumps(' '.join(str(why).split())[:300]) +
+                           '. Try again from the current state: check what already happened first and never repeat a verified change.')
+        row.update(status='queued', step=f'Network trouble. Trying again in {delay} s ({tried + 2} of {len(RETRY_DELAYS) + 1})', question=None)
+        self.save(row)
+        self.stop_process(row['id'])   # tick() drains the line every moment: the row starts again once retryAt has passed, even after a restart
+        return True
+
+    def failed_streak(self, row, kind):
+        """A saved routine that fails run after run is written down loudly, once per run from the third in a row."""
+        routine = row.get('routine')
+        if not routine: return
+        runs = sorted((r for r in self.rows.values() if r.get('routine') == routine and r['id'] != row['id'] and r.get('ended')), key=lambda r: r['ended'])
+        streak = 1
+        for r in reversed(runs):
+            if r.get('status') != 'failed': break
+            streak += 1
+        if streak >= 3:
+            task_problem(f'Routine "{row.get("title") or routine}" has failed {streak} runs in a row ({kind}). Fix the cause or remove the routine; it will keep failing the same way.')
+
     def revive(self, row):
         """Its process died mid-task: start it once more on the saved conversation and retry the step; a second death fails."""
         if row.get('_directoryLost') or not os.path.isdir(row['directory']):
@@ -8111,7 +8172,8 @@ class Agents:
                     if row['status'] not in ('running', 'needs-you', 'waiting-screen'): self.stop_process(identifier)
                     return
                 self.stop_process(identifier)
-                row.update(status='stopped', step='Stopped', ended=time.time(), seen=True, question=None); row.pop('keptWindow', None); self.save(row); self.drain()
+                row.pop('retryAt', None); row.pop('followup', None)   # a stop also cancels a try that was waiting to happen
+                row.update(status='stopped', step='Stopped by you', ended=time.time(), seen=True, question=None); row.pop('keptWindow', None); self.save(row); self.drain()
                 threading.Thread(target=close_agent_window, args=(row['directory'],), daemon=True).start()
             elif action == 'granted' and identifier in self.rows and (self.rows[identifier].get('question') or {}).get('waiting'):
                 self.command({'action': 'answer', 'id': identifier, 'question': self.rows[identifier]['question']['_a'], 'answer': 'y', 'granted': True})
