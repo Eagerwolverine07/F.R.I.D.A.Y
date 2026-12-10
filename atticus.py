@@ -949,6 +949,7 @@ def remember_action(fingerprint, category, what):
         try: os.write(fd, (json.dumps({'at': time.time(), 'hash': fingerprint, 'category': category, 'what': ' '.join(str(what).split())[:120]},
                                       ensure_ascii=False) + '\n').encode())
         finally: os.close(fd)
+        activity('action', what, category=category, task=current_agent_name())
     except OSError as error:   # not remembered means a repeat would not be caught: write that down where she can see it
         task_problem(f'Could not record a {category} this task did, so a repeat of it may not ask first: {type(error).__name__}: {error}')
 
@@ -963,6 +964,9 @@ def ask_user(j, secs):
     """Hands a question to relay() (the box, or a dialog) and waits for the answer. None: no answer in time, or cancelled."""
     d, parent = os.environ['ATTICUS_ASK'], os.getppid()
     def finish(answer):
+        if 'q' in j and not j.get('retry') and not j.get('need'):   # every yes, no and silence on an Allow card, for the Activity view
+            activity('approval', j['q'], answer=answer, what=str(j.get('cmd', '')).split('\n')[0][:120],
+                     task=current_agent_name() if os.environ.get('ATTICUS_AGENT') else '')
         if 'q' in j and not j.get('retry') and not j.get('need') and answer not in ('y', 'task'):
             try: Path(os.path.join(d, 'declined')).touch()   # share the actual decision, never infer denial from model text
             except FileNotFoundError: pass   # the cancelled ask's owner already removed its folder
@@ -3981,6 +3985,76 @@ def control_paths(now=None):
     return out
 
 
+ACTIVITY_KEEP_BYTES = 200_000   # about a week of answers and actions; the trim keeps the newest 1000 lines
+
+
+def activity(kind, text, **extra):
+    """One line in the Activity & logs view for what the task list does not hold: each Allow card's answer, and each send,
+    buy or delete that went ahead. Never raises: a failed write is written down where the view shows problems."""
+    try: locked_append('activity.jsonl', {'at': time.time(), 'kind': kind, 'text': ' '.join(str(text).split())[:200], **extra},
+                       ACTIVITY_KEEP_BYTES, lambda lines: lines[-1000:])
+    except Exception as error: task_problem(f'Could not record activity ({kind}): {type(error).__name__}: {error}')
+
+
+def activity_tail(path, size=65536):
+    """The newest lines of a log, read from its end: the view refreshes every 5 s and must not read a whole file each time."""
+    try:
+        with open(path, 'rb') as f:
+            f.seek(0, 2); end = f.tell(); f.seek(max(0, end - size))
+            data = f.read().decode('utf-8', 'replace')
+    except OSError: return []
+    lines = data.splitlines()
+    return lines[1:] if end > size else lines   # the first line may be cut in half
+
+
+def control_activity(now=None, limit=60):
+    """Activity & logs: the last day of what she asked, what tasks did, every yes and no, every send, buy or delete that went
+    ahead, and every problem, newest first. Local files only, read from their ends: it runs inside the 5-second refresh."""
+    now = time.time() if now is None else now
+    since, items = now - 86400, []
+    def add(at, kind, text, sub='', tone=''):
+        if at and since <= at <= now + 60: items.append({'t': at, 'at': time.strftime('%H:%M', time.localtime(at)), 'kind': kind,
+                                                       'text': str(text)[:140], 'sub': str(sub)[:160], 'tone': tone})
+    for r in routes(limit=300, now=now):
+        try: at = time.mktime(time.strptime(r.get('at') or '', '%Y-%m-%d %H:%M:%S'))
+        except (ValueError, OverflowError): continue
+        outcome = r.get('outcome') or ''
+        add(at, 'ask', r.get('words') or 'An ask', ' · '.join(x for x in (str(r.get('route') or '').upper(), outcome.replace('_', ' ')) if x),
+            'bad' if outcome in ('failed', 'lost', 'error') else '')
+    for t in task_list(now, limit=300):
+        name = str(t['title'] or t['kind'])
+        if t['kind'] == 'agent': add(t['created'], 'task', f'Started: {name}')
+        if t['status'] == 'needs-you': add(t['updated'], 'task', f'Waiting for you: {name}', t['progress'], 'warn')
+        elif t['status'] in TASK_ENDED:
+            add(t['ended'] or t['updated'], 'task', f'{t["status"].capitalize()}: {name}',
+                t['why'] if t['status'] != 'done' else t['progress'], 'bad' if t['status'] == 'failed' else 'ok' if t['status'] == 'done' else '')
+    for line in activity_tail(os.path.join(DIR, 'activity.jsonl')):
+        try: r = json.loads(line)
+        except ValueError: continue
+        if not isinstance(r, dict) or not isinstance(r.get('at'), (int, float)): continue
+        if r.get('kind') == 'approval':
+            answer = r.get('answer')
+            verdict = 'Allowed' if answer in ('y', 'task') else 'Not allowed' if answer == 'n' else 'No answer in time, so not done'
+            what = re.sub(r'^mcp__([^_]+(?:_[^_]+)*?)__(\w+)', lambda m: m[1].replace('_', ' ') + ': ' + m[2].replace('_', ' '), str(r.get('what') or ''))
+            add(r['at'], 'approval', f'{verdict}: {r.get("text", "")}', ' · '.join(x for x in (r.get('task'), what) if x),
+                'ok' if answer in ('y', 'task') else 'warn')
+        elif r.get('kind') == 'action':
+            add(r['at'], 'approval', f'Went ahead ({r.get("category", "action")}): {r.get("text", "")}', r.get('task', ''), 'ok')
+    for line in task_problems(200):
+        try: at = time.mktime(time.strptime(line[:19], '%Y-%m-%d %H:%M:%S'))
+        except (ValueError, OverflowError): continue
+        add(at, 'problem', line[20:], '', 'bad')
+    items.sort(key=lambda i: -i['t'])
+    counts = {k: sum(i['kind'] == k for i in items) for k in ('ask', 'task', 'approval', 'problem')}
+    return {'items': items[:limit], 'counts': counts, 'more': max(0, len(items) - limit), 'open': control_activity_request(now)}
+
+
+def control_activity_request(now):
+    """When she last said "show my activity": the page opens the view when this changes. A file time, nothing more."""
+    try: return os.stat(os.path.join(DIR, 'control-activity')).st_mtime
+    except OSError: return 0
+
+
 def control_approvals(now=None, limit=4):
     """The approvals inbox: every background task waiting for her yes, with the exact question its card shows, plus what is
     restricted and how many restricted actions were refused today. Local files only: it runs inside the 5-second refresh."""
@@ -4039,6 +4113,7 @@ def control_state():
     part('paths', control_paths)
     part('markets', control_markets)
     part('approvals', control_approvals)
+    part('activity', control_activity)
     state['reading'] = os.path.exists(os.path.join(NEWS_DIR, 'speaking.pid'))   # the briefing being read aloud (playback, not a job)
     plist = os.path.expanduser(f'~/Library/LaunchAgents/{NEWS_AGENT}.plist')
     try:
@@ -4531,6 +4606,9 @@ def quick_control(t):
         return 'Going full screen.' if control_send('full') else None
     if control_open() and re.fullmatch(rf"(?:exit|leave|undo|get out of|stop|end|turn off)(?: the)? (?:full ?screen|fullscreen)(?: mode)?|(?:make|put|turn) (?:it|this|{CONTROL_NAME}) (?:back )?(?:small|smaller|normal|windowed|back)|un ?maximi[sz]e(?: it)?", t):
         return 'Back to a window.' if control_send('exit') else None
+    if re.fullmatch(r"(?:open|show|bring up|pull up|go to)(?: me)?(?: the| my)? (?:activity|activity log|activity and logs|logs|log|history of today)(?: view)?", t):
+        Path(os.path.join(DIR, 'control-activity')).touch()   # the page opens the view when this file's time changes
+        return 'Opening your activity.' if control_send() else None
     if re.fullmatch(rf"(?:close|hide|dismiss|shut|exit|quit)(?: the| my)? (?:control room|command center|hud|dashboard)", t):
         return 'Closing the Control Room.' if control_send('close') else None
     return None
