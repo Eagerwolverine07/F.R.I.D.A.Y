@@ -809,9 +809,23 @@ def gate():
     agent_approved = False
     if re.search(r'approvals\.json', json.dumps(inp)) and not trusted_read:   # her approval levels change only through her own dialog
         decision(False, 'Approval levels are changed only with atticus.py --approvals set, which asks the user.'); return
-    level, why = approval_level_for(event, inp, trusted_read)
+    level, why, category = approval_level_for(event, inp, trusted_read)
     if level == 'restricted':   # checked before Safe mode: a restriction holds even with Safe mode off
         decision(False, why); return
+    if os.environ.get('ATTICUS_AGENT') and os.environ.get('ATTICUS_ASK') and category in REPEAT_GUARDED:
+        fingerprint = action_fingerprint(event, inp)
+        what = event.get('tool_name', '') if event.get('tool_name', '').startswith('mcp__') else inp.get('command', '') or inp.get('file_path', '')
+        before = done_action(fingerprint)
+        if before is not None:   # asked even with Safe mode off or "allow for this task": she sees it is a repeat before it happens
+            when = time.strftime('%H:%M', time.localtime(before['at'])) if before.get('at') else 'earlier'
+            if ask_user({'q': f'This task already did this exact {category} at {when}. Do it again?', 'cmd': str(what)[:800]}, 600) != 'y':
+                decision(False, f'This exact {category} already went ahead at {when} and the user did not want it again. Do not repeat it; '
+                         'check what already happened and report it.'); return
+            level = 'auto'   # she just said yes to this exact action: no second card for it
+        plain = decision
+        def decision(ok, reason):
+            if ok: remember_action(fingerprint, category, what)   # written before it runs: if it might have happened, it counts
+            plain(ok, reason)
     if event.get('tool_name', '').startswith('mcp__') and (pref('safe', True) or os.environ.get('ATTICUS_AGENT_PREP') == '1'):
         annotations = connector_annotations(event, os.environ.get('ATTICUS_ASK', ''))
         if annotations.get('readOnly', annotations.get('readOnlyHint')) is True and not annotations.get('destructive', annotations.get('destructiveHint', False)):
@@ -878,23 +892,63 @@ def gate():
 
 
 def approval_level_for(event, inp, trusted_read):
-    """The gate's question for this tool call -> (level, reason). Only what would otherwise ask (or, with Safe mode off,
+    """The gate's question for this tool call -> (level, reason, category). Only what would otherwise ask (or, with Safe mode off,
     would have asked) is judged; reads and quiet helpers are never touched."""
     tool, cmd = event.get('tool_name', ''), inp.get('command', '') if isinstance(inp.get('command'), str) else ''
     if tool.startswith('mcp__'):
         a = connector_annotations(event, os.environ.get('ATTICUS_ASK', ''))
-        if a.get('readOnly', a.get('readOnlyHint')) is True and not a.get('destructive', a.get('destructiveHint', False)): return 'confirm', ''
-        level, _, why = approval_gate('Allow this connector action?', tool=tool)
-        return level, why
-    if trusted_read: return 'confirm', ''
+        if a.get('readOnly', a.get('readOnlyHint')) is True and not a.get('destructive', a.get('destructiveHint', False)): return 'confirm', '', ''
+        return approval_gate('Allow this connector action?', tool=tool)[::2] + (approval_category('', tool=tool),)
+    if trusted_read: return 'confirm', '', ''
     if tool in ('Write', 'Edit') and os.environ.get('ATTICUS_AGENT'): question, detail = 'Change a file?', str(inp.get('file_path', ''))
     elif tool == 'Bash':
         question = risky(cmd) or ('Run outside the safe folder?' if inp.get('dangerouslyDisableSandbox') else '')
         detail = cmd if question in ('Click this?', 'Press this key?') else ''   # a click is judged by its label; anything else by its kind, not by words in a file's text
-    else: return 'confirm', ''
-    if not question and not os.environ.get('ATTICUS_AGENT'): return 'confirm', ''   # nothing risky in a main ask: it never asked
-    level, _, why = approval_gate(question or 'Run a program?', detail)   # an agent's plain command asks today: judge it as a program
-    return level, why
+    else: return 'confirm', '', ''
+    if not question and not os.environ.get('ATTICUS_AGENT'): return 'confirm', '', ''   # nothing risky in a main ask: it never asked
+    level, category, why = approval_gate(question or 'Run a program?', detail)   # an agent's plain command asks today: judge it as a program
+    return level, why, category
+
+
+REPEAT_GUARDED = ('send', 'buy', 'delete')   # the actions that cannot be taken back, so doing one twice does real harm
+
+
+def action_fingerprint(event, inp):
+    """The same tool with the same input is the same action. Sandbox and timing details are left out: a retry may change them."""
+    keep = {k: v for k, v in inp.items() if k not in ('dangerouslyDisableSandbox', 'description', 'timeout', 'run_in_background')}
+    return hashlib.sha256((event.get('tool_name', '') + '\n' + json.dumps(keep, sort_keys=True, ensure_ascii=False)).encode()).hexdigest()
+
+
+def done_actions_path():
+    return os.path.join(agent_gate_dir(os.environ.get('ATTICUS_ASK', DIR)), 'done-actions.jsonl')
+
+
+def done_action(fingerprint):
+    """The last time this task let this exact send, buy or delete go ahead, or None. Kept beside the task's gate files,
+    where its own commands cannot write, so a restart or a retry cannot forget it."""
+    try:
+        with open(done_actions_path(), encoding='utf-8', errors='replace') as f: lines = f.readlines()[-500:]
+    except FileNotFoundError: return None
+    except OSError as error:   # unreadable: say so, and treat it as done so she is asked rather than risk a repeat
+        task_problem(f'Could not read this task\'s done actions, so a repeat check will ask: {type(error).__name__}: {error}')
+        return {'at': 0}
+    for line in reversed(lines):
+        try: entry = json.loads(line)
+        except ValueError: continue
+        if isinstance(entry, dict) and entry.get('hash') == fingerprint: return entry
+    return None
+
+
+def remember_action(fingerprint, category, what):
+    path = done_actions_path()
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try: os.write(fd, (json.dumps({'at': time.time(), 'hash': fingerprint, 'category': category, 'what': ' '.join(str(what).split())[:120]},
+                                      ensure_ascii=False) + '\n').encode())
+        finally: os.close(fd)
+    except OSError as error:   # not remembered means a repeat would not be caught: write that down where she can see it
+        task_problem(f'Could not record a {category} this task did, so a repeat of it may not ask first: {type(error).__name__}: {error}')
 
 
 def question_path(directory):
@@ -7471,6 +7525,8 @@ FAILURE_FIX = {'restricted': 'It needed something you have set to never happen, 
                'permission': 'A permission was refused, so it stopped. Trying again would fail the same way.',
                'network': 'The network or a service was not answering.',
                'crash': 'It stopped unexpectedly.', 'other': ''}
+RESUME_MAX_HOURS = 6   # older than this, an interrupted task waits for her instead of acting on stale plans
+RESUME_MAX = 2   # a third restart mid-task means something keeps killing it: stop instead of looping
 RETRY_DELAYS = (30, 120)   # a passing problem gets two more tries, a little later each time; then it fails with its reason
 
 
@@ -7502,6 +7558,11 @@ class Agents:
             if (row.get('question') or {}).get('need') == 'connector' or row.get('status') == 'needs-you' and row.get('ended'):   # it finished and only waits for the user: ask again
                 (row.get('question') or {}).pop('waiting', None); continue
             if row.get('status') in ('running', 'needs-you', 'waiting-screen', 'queued'):
+                if self.no_resume(row): continue
+                if row.get('status') == 'running':   # a write may have been mid-way when she quit: look before acting again
+                    try: private_json(os.path.join(agent_gate_dir(row['directory']), 'uncertain-write'), True)
+                    except OSError: pass
+                row['resumes'] = row.get('resumes', 0) + 1
                 if not row.get('session'):
                     row['session'] = next((e.get('data', {}).get('session_id') for e in reversed(read_rows(os.path.join(row['directory'], 'log.jsonl')))
                                            if e.get('event') == 'claude' and e.get('data', {}).get('session_id')), '')
@@ -7512,6 +7573,25 @@ class Agents:
             elif row.get('status') == 'offered':
                 row.update(status='stopped', step='Not started', seen=True)
                 self.save(row)
+
+    def no_resume(self, row):
+        """An interrupted task that is too old, or that keeps getting cut off, is not picked back up by itself: it stops
+        with its reason on the task list, so nothing old starts acting while she is not expecting it."""
+        try: last = os.stat(os.path.join(row['directory'], 'log.jsonl')).st_mtime
+        except OSError: last = row.get('created') or 0
+        hours = (time.time() - last) / 3600
+        if hours >= RESUME_MAX_HOURS:
+            why = (f'Atticus was off for {int(hours)} hours in the middle of this, so it was not picked back up by itself. '
+                   'Ask again if you still want it.')
+        elif row.get('resumes', 0) >= RESUME_MAX:
+            why = f'Atticus restarted {row["resumes"] + 1} times in the middle of this, so it stopped rather than loop. Ask again if you still want it.'
+        else: return False
+        row.update(status='failed', errorKind='restart', step=why, result=why, question=None, followup=None,
+                   ended=time.time())
+        row.pop('retryAt', None)
+        task_problem(f'Not resumed after restart: {row.get("title") or row["id"]}: {why}')
+        self.save(row)
+        return True
 
     def directory_lost(self, row):
         with self.lock:
