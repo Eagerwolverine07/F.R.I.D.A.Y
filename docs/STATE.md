@@ -9,6 +9,8 @@ Branch `claude/project-thread-xf0sio` (Phase 2 approval levels + approvals inbox
 Because it sits on main, the Mac also has the markets fix. Amber does not want Deepgram hearing, so on 2026-12-10
 she chose to merge `friday-apple-hearing` into this branch (Apple speech is the only hearing); main still has
 Deepgram hearing. Reinstalled at 1694ff4 on 2026-12-10; all 23 checks passed, Deepgram listening confirmed gone.
+At Amber's request the whole branch was then merged to main (e1f7b41), so main and the Mac now match: main no
+longer has Deepgram hearing.
 
 ## Merged to main
 
@@ -44,7 +46,7 @@ On 2026-12-10 Amber confirmed "next phase" means her roadmap v2 (the picture in 
 Phase 2 is Safe autonomy, not the Control Room panel ideas below. Its gate: no silent failures,
 nothing sends without a yes.
 
-- **Built, installed and passing on the Mac (2026-12-10), not merged:** approval levels, branch `claude/project-thread-xf0sio`.
+- **Merged to main and installed (2026-12-10):** approval levels, branch `claude/project-thread-xf0sio`.
   Every risky action falls in one of seven kinds (send, buy, delete, programs, files, clicks, connectors),
   each Auto, Confirm or Restricted, saved in `approvals.json`. Default is Confirm everywhere, so nothing
   changes until she sets a level. Restricted is refused with no card, even with Safe mode off, and written to
@@ -52,7 +54,7 @@ nothing sends without a yes.
   can only be stricter. Stricter can be set by voice at once; looser needs her click in a private dialog.
   Enforced in the tool gate, `--web click`, `--hands` and shortcut replay. Not covered: Atticus.swift's own
   raw clicks (Swift cannot be compiled here). Test file: `Test F.R.I.D.A.Y Approval Levels.command`.
-- **Built, installed and passing on the Mac (2026-12-10), not merged:** the approvals inbox, same branch. `control_approvals()` lists every
+- **Merged to main and installed (2026-12-10):** the approvals inbox, same branch. `control_approvals()` lists every
   background task waiting for her yes (read from `agents/<id>/state.json`, local files only, inside the 5-second
   refresh), plus what is Restricted and today's refusals (from `tasks-problems.log`). A new APPROVALS panel sits in the
   middle row; plain Allow cards get NO / ALLOW buttons that post `{approve, question, answer}`, which Atticus.swift's
