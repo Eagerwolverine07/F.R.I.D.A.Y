@@ -807,11 +807,27 @@ def gate():
     if os.environ.get('ATTICUS_AGENT') and event.get('tool_name') == 'Bash' and re.search(r'(?:^|[\s;&|(/])open\s[^;&|]*https?://', inp.get('command', '')):
         decision(False, f'Open web pages with {ME} --web read "<url>": it uses this task\'s own browser window, never the user\'s tabs.'); return
     agent_approved = False
+    if re.search(r'agent-answers|voice-readback', json.dumps(inp)):   # her spoken yes is hers alone: no tool may write or fake one
+        decision(False, 'Voice approvals come only from the user\'s own spoken words.'); return
     if re.search(r'approvals\.json', json.dumps(inp)) and not trusted_read:   # her approval levels change only through her own dialog
         decision(False, 'Approval levels are changed only with atticus.py --approvals set, which asks the user.'); return
-    level, why = approval_level_for(event, inp, trusted_read)
+    level, why, category = approval_level_for(event, inp, trusted_read)
     if level == 'restricted':   # checked before Safe mode: a restriction holds even with Safe mode off
         decision(False, why); return
+    if os.environ.get('ATTICUS_AGENT') and os.environ.get('ATTICUS_ASK') and category in REPEAT_GUARDED:
+        fingerprint = action_fingerprint(event, inp)
+        what = event.get('tool_name', '') if event.get('tool_name', '').startswith('mcp__') else inp.get('command', '') or inp.get('file_path', '')
+        before = done_action(fingerprint)
+        if before is not None:   # asked even with Safe mode off or "allow for this task": she sees it is a repeat before it happens
+            when = time.strftime('%H:%M', time.localtime(before['at'])) if before.get('at') else 'earlier'
+            if ask_user({'q': f'This task already did this exact {category} at {when}. Do it again?', 'cmd': str(what)[:800]}, 600) != 'y':
+                decision(False, f'This exact {category} already went ahead at {when} and the user did not want it again. Do not repeat it; '
+                         'check what already happened and report it.'); return
+            level = 'auto'   # she just said yes to this exact action: no second card for it
+        plain = decision
+        def decision(ok, reason):
+            if ok: remember_action(fingerprint, category, what)   # written before it runs: if it might have happened, it counts
+            plain(ok, reason)
     if event.get('tool_name', '').startswith('mcp__') and (pref('safe', True) or os.environ.get('ATTICUS_AGENT_PREP') == '1'):
         annotations = connector_annotations(event, os.environ.get('ATTICUS_ASK', ''))
         if annotations.get('readOnly', annotations.get('readOnlyHint')) is True and not annotations.get('destructive', annotations.get('destructiveHint', False)):
@@ -878,23 +894,64 @@ def gate():
 
 
 def approval_level_for(event, inp, trusted_read):
-    """The gate's question for this tool call -> (level, reason). Only what would otherwise ask (or, with Safe mode off,
+    """The gate's question for this tool call -> (level, reason, category). Only what would otherwise ask (or, with Safe mode off,
     would have asked) is judged; reads and quiet helpers are never touched."""
     tool, cmd = event.get('tool_name', ''), inp.get('command', '') if isinstance(inp.get('command'), str) else ''
     if tool.startswith('mcp__'):
         a = connector_annotations(event, os.environ.get('ATTICUS_ASK', ''))
-        if a.get('readOnly', a.get('readOnlyHint')) is True and not a.get('destructive', a.get('destructiveHint', False)): return 'confirm', ''
-        level, _, why = approval_gate('Allow this connector action?', tool=tool)
-        return level, why
-    if trusted_read: return 'confirm', ''
+        if a.get('readOnly', a.get('readOnlyHint')) is True and not a.get('destructive', a.get('destructiveHint', False)): return 'confirm', '', ''
+        return approval_gate('Allow this connector action?', tool=tool)[::2] + (approval_category('', tool=tool),)
+    if trusted_read: return 'confirm', '', ''
     if tool in ('Write', 'Edit') and os.environ.get('ATTICUS_AGENT'): question, detail = 'Change a file?', str(inp.get('file_path', ''))
     elif tool == 'Bash':
         question = risky(cmd) or ('Run outside the safe folder?' if inp.get('dangerouslyDisableSandbox') else '')
         detail = cmd if question in ('Click this?', 'Press this key?') else ''   # a click is judged by its label; anything else by its kind, not by words in a file's text
-    else: return 'confirm', ''
-    if not question and not os.environ.get('ATTICUS_AGENT'): return 'confirm', ''   # nothing risky in a main ask: it never asked
-    level, _, why = approval_gate(question or 'Run a program?', detail)   # an agent's plain command asks today: judge it as a program
-    return level, why
+    else: return 'confirm', '', ''
+    if not question and not os.environ.get('ATTICUS_AGENT'): return 'confirm', '', ''   # nothing risky in a main ask: it never asked
+    level, category, why = approval_gate(question or 'Run a program?', detail)   # an agent's plain command asks today: judge it as a program
+    return level, why, category
+
+
+REPEAT_GUARDED = ('send', 'buy', 'delete')   # the actions that cannot be taken back, so doing one twice does real harm
+
+
+def action_fingerprint(event, inp):
+    """The same tool with the same input is the same action. Sandbox and timing details are left out: a retry may change them."""
+    keep = {k: v for k, v in inp.items() if k not in ('dangerouslyDisableSandbox', 'description', 'timeout', 'run_in_background')}
+    return hashlib.sha256((event.get('tool_name', '') + '\n' + json.dumps(keep, sort_keys=True, ensure_ascii=False)).encode()).hexdigest()
+
+
+def done_actions_path():
+    return os.path.join(agent_gate_dir(os.environ.get('ATTICUS_ASK', DIR)), 'done-actions.jsonl')
+
+
+def done_action(fingerprint):
+    """The last time this task let this exact send, buy or delete go ahead, or None. Kept beside the task's gate files,
+    where its own commands cannot write, so a restart or a retry cannot forget it."""
+    try:
+        with open(done_actions_path(), encoding='utf-8', errors='replace') as f: lines = f.readlines()[-500:]
+    except FileNotFoundError: return None
+    except OSError as error:   # unreadable: say so, and treat it as done so she is asked rather than risk a repeat
+        task_problem(f'Could not read this task\'s done actions, so a repeat check will ask: {type(error).__name__}: {error}')
+        return {'at': 0}
+    for line in reversed(lines):
+        try: entry = json.loads(line)
+        except ValueError: continue
+        if isinstance(entry, dict) and entry.get('hash') == fingerprint: return entry
+    return None
+
+
+def remember_action(fingerprint, category, what):
+    path = done_actions_path()
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try: os.write(fd, (json.dumps({'at': time.time(), 'hash': fingerprint, 'category': category, 'what': ' '.join(str(what).split())[:120]},
+                                      ensure_ascii=False) + '\n').encode())
+        finally: os.close(fd)
+        activity('action', what, category=category, task=current_agent_name())
+    except OSError as error:   # not remembered means a repeat would not be caught: write that down where she can see it
+        task_problem(f'Could not record a {category} this task did, so a repeat of it may not ask first: {type(error).__name__}: {error}')
 
 
 def question_path(directory):
@@ -907,6 +964,9 @@ def ask_user(j, secs):
     """Hands a question to relay() (the box, or a dialog) and waits for the answer. None: no answer in time, or cancelled."""
     d, parent = os.environ['ATTICUS_ASK'], os.getppid()
     def finish(answer):
+        if 'q' in j and not j.get('retry') and not j.get('need'):   # every yes, no and silence on an Allow card, for the Activity view
+            activity('approval', j['q'], answer=answer, what=str(j.get('cmd', '')).split('\n')[0][:120],
+                     task=current_agent_name() if os.environ.get('ATTICUS_AGENT') else '')
         if 'q' in j and not j.get('retry') and not j.get('need') and answer not in ('y', 'task'):
             try: Path(os.path.join(d, 'declined')).touch()   # share the actual decision, never infer denial from model text
             except FileNotFoundError: pass   # the cancelled ask's owner already removed its folder
@@ -3925,6 +3985,76 @@ def control_paths(now=None):
     return out
 
 
+ACTIVITY_KEEP_BYTES = 200_000   # about a week of answers and actions; the trim keeps the newest 1000 lines
+
+
+def activity(kind, text, **extra):
+    """One line in the Activity & logs view for what the task list does not hold: each Allow card's answer, and each send,
+    buy or delete that went ahead. Never raises: a failed write is written down where the view shows problems."""
+    try: locked_append('activity.jsonl', {'at': time.time(), 'kind': kind, 'text': ' '.join(str(text).split())[:200], **extra},
+                       ACTIVITY_KEEP_BYTES, lambda lines: lines[-1000:])
+    except Exception as error: task_problem(f'Could not record activity ({kind}): {type(error).__name__}: {error}')
+
+
+def activity_tail(path, size=65536):
+    """The newest lines of a log, read from its end: the view refreshes every 5 s and must not read a whole file each time."""
+    try:
+        with open(path, 'rb') as f:
+            f.seek(0, 2); end = f.tell(); f.seek(max(0, end - size))
+            data = f.read().decode('utf-8', 'replace')
+    except OSError: return []
+    lines = data.splitlines()
+    return lines[1:] if end > size else lines   # the first line may be cut in half
+
+
+def control_activity(now=None, limit=60):
+    """Activity & logs: the last day of what she asked, what tasks did, every yes and no, every send, buy or delete that went
+    ahead, and every problem, newest first. Local files only, read from their ends: it runs inside the 5-second refresh."""
+    now = time.time() if now is None else now
+    since, items = now - 86400, []
+    def add(at, kind, text, sub='', tone=''):
+        if at and since <= at <= now + 60: items.append({'t': at, 'at': time.strftime('%H:%M', time.localtime(at)), 'kind': kind,
+                                                       'text': str(text)[:140], 'sub': str(sub)[:160], 'tone': tone})
+    for r in routes(limit=300, now=now):
+        try: at = time.mktime(time.strptime(r.get('at') or '', '%Y-%m-%d %H:%M:%S'))
+        except (ValueError, OverflowError): continue
+        outcome = r.get('outcome') or ''
+        add(at, 'ask', r.get('words') or 'An ask', ' · '.join(x for x in (str(r.get('route') or '').upper(), outcome.replace('_', ' ')) if x),
+            'bad' if outcome in ('failed', 'lost', 'error') else '')
+    for t in task_list(now, limit=300):
+        name = str(t['title'] or t['kind'])
+        if t['kind'] == 'agent': add(t['created'], 'task', f'Started: {name}')
+        if t['status'] == 'needs-you': add(t['updated'], 'task', f'Waiting for you: {name}', t['progress'], 'warn')
+        elif t['status'] in TASK_ENDED:
+            add(t['ended'] or t['updated'], 'task', f'{t["status"].capitalize()}: {name}',
+                t['why'] if t['status'] != 'done' else t['progress'], 'bad' if t['status'] == 'failed' else 'ok' if t['status'] == 'done' else '')
+    for line in activity_tail(os.path.join(DIR, 'activity.jsonl')):
+        try: r = json.loads(line)
+        except ValueError: continue
+        if not isinstance(r, dict) or not isinstance(r.get('at'), (int, float)): continue
+        if r.get('kind') == 'approval':
+            answer = r.get('answer')
+            verdict = 'Allowed' if answer in ('y', 'task') else 'Not allowed' if answer == 'n' else 'No answer in time, so not done'
+            what = re.sub(r'^mcp__([^_]+(?:_[^_]+)*?)__(\w+)', lambda m: m[1].replace('_', ' ') + ': ' + m[2].replace('_', ' '), str(r.get('what') or ''))
+            add(r['at'], 'approval', f'{verdict}: {r.get("text", "")}', ' · '.join(x for x in (r.get('task'), what) if x),
+                'ok' if answer in ('y', 'task') else 'warn')
+        elif r.get('kind') == 'action':
+            add(r['at'], 'approval', f'Went ahead ({r.get("category", "action")}): {r.get("text", "")}', r.get('task', ''), 'ok')
+    for line in task_problems(200):
+        try: at = time.mktime(time.strptime(line[:19], '%Y-%m-%d %H:%M:%S'))
+        except (ValueError, OverflowError): continue
+        add(at, 'problem', line[20:], '', 'bad')
+    items.sort(key=lambda i: -i['t'])
+    counts = {k: sum(i['kind'] == k for i in items) for k in ('ask', 'task', 'approval', 'problem')}
+    return {'items': items[:limit], 'counts': counts, 'more': max(0, len(items) - limit), 'open': control_activity_request(now)}
+
+
+def control_activity_request(now):
+    """When she last said "show my activity": the page opens the view when this changes. A file time, nothing more."""
+    try: return os.stat(os.path.join(DIR, 'control-activity')).st_mtime
+    except OSError: return 0
+
+
 def control_approvals(now=None, limit=4):
     """The approvals inbox: every background task waiting for her yes, with the exact question its card shows, plus what is
     restricted and how many restricted actions were refused today. Local files only: it runs inside the 5-second refresh."""
@@ -3983,6 +4113,7 @@ def control_state():
     part('paths', control_paths)
     part('markets', control_markets)
     part('approvals', control_approvals)
+    part('activity', control_activity)
     state['reading'] = os.path.exists(os.path.join(NEWS_DIR, 'speaking.pid'))   # the briefing being read aloud (playback, not a job)
     plist = os.path.expanduser(f'~/Library/LaunchAgents/{NEWS_AGENT}.plist')
     try:
@@ -4475,16 +4606,122 @@ def quick_control(t):
         return 'Going full screen.' if control_send('full') else None
     if control_open() and re.fullmatch(rf"(?:exit|leave|undo|get out of|stop|end|turn off)(?: the)? (?:full ?screen|fullscreen)(?: mode)?|(?:make|put|turn) (?:it|this|{CONTROL_NAME}) (?:back )?(?:small|smaller|normal|windowed|back)|un ?maximi[sz]e(?: it)?", t):
         return 'Back to a window.' if control_send('exit') else None
+    if re.fullmatch(r"(?:open|show|bring up|pull up|go to)(?: me)?(?: the| my)? (?:activity|activity log|activity and logs|logs|log|history of today)(?: view)?", t):
+        Path(os.path.join(DIR, 'control-activity')).touch()   # the page opens the view when this file's time changes
+        return 'Opening your activity.' if control_send() else None
     if re.fullmatch(rf"(?:close|hide|dismiss|shut|exit|quit)(?: the| my)? (?:control room|command center|hud|dashboard)", t):
         return 'Closing the Control Room.' if control_send('close') else None
     return None
+
+
+VOICE_READ = re.compile(r"(?:what(?:'s| is)|is (?:there )?anything|anything|does anything|who(?:'s| is)) (?:still )?(?:waiting(?: (?:for|on) (?:me|my (?:yes|ok|okay|approval)))?|need(?:s|ing)? (?:me|my (?:yes|ok|okay|approval))|to approve)"
+                        r"|(?:read|tell) me (?:the |my |what(?:'s| is) )?(?:approvals?|waiting)(?: approvals?)?|(?:read|say) (?:it|that) (?:back|again)|approve (?:it|that|this)")
+VOICE_YES = re.compile(r"(?:yes|yeah|yep|yup|sure|ok|okay|go ahead|allow it|do it|send it|buy it|delete it)(?:,? (?:yes|please|go ahead|allow it|do it|send it|buy it|delete it))*")
+VOICE_NO = re.compile(r"(?:no|nope|don't|do not|deny it|deny|cancel(?: it)?|stop|don't (?:send|buy|delete|do) it|no don't(?: send it| do it)?)(?:,? (?:thanks|thank you|don't|don't send it|cancel it))*")
+VOICE_FRESH = 120   # a yes counts only this soon after she heard the read-back: later, she may be answering something else
+
+
+def voice_readback_path(): return os.path.join(DIR, 'voice-readback.json')
+
+
+def readback(q):
+    """What the card would do, in words she can hear: who it goes to and what it says, never the tool's code."""
+    first, _, rest = str(q.get('cmd', '')).partition('\n')
+    if first.startswith('mcp__'):
+        name = 'use ' + re.sub(r'^mcp__([^_]+(?:_[^_]+)*?)__(\w+)$', lambda m: m[1].replace('_', ' ') + ' ' + m[2].replace('_', ' '), first)
+        try: data = json.loads(rest)
+        except ValueError: data = None
+        if not isinstance(data, dict): return f'{name}: {" ".join(rest.split())[:200]}'.strip(': ')
+        pick = lambda *keys: next((data[k] for k in keys if data.get(k) not in (None, '', [])), None)
+        words = lambda v: ', '.join(map(str, v)) if isinstance(v, list) else ' '.join(str(v).split())
+        to, subject = pick('to', 'recipient', 'recipients', 'email', 'channel', 'user', 'attendees'), pick('subject', 'title', 'name')
+        body, amount = pick('body', 'text', 'message', 'content', 'description'), pick('amount', 'price', 'total', 'quantity')
+        parts = [name] + ([f'to {words(to)[:120]}'] if to else []) + ([f'subject "{words(subject)[:100]}"'] if subject else []) + \
+                ([f'for {words(amount)[:40]}'] if amount else []) + ([f'saying "{words(body)[:200]}"'] if body else [])
+        if len(parts) == 1: parts += [f'{k} {words(v)[:60]}' for k, v in list(data.items())[:3]]
+        return ', '.join(parts)
+    if first.startswith('/') and rest: return f'change the file {os.path.basename(first)}'
+    return f'run this: {" ".join(str(q.get("cmd", "")).split())[:200]}'
+
+
+def voice_waiting():
+    """Background tasks waiting on a plain Allow, newest first. Setup and pick questions need their card: a yes cannot answer them."""
+    found = []
+    for t in task_list(limit=300):
+        if t['status'] != 'needs-you' or not re.fullmatch(r'agent-[a-f0-9]{32}', t['id']): continue
+        try:
+            with open(os.path.join(DIR, 'agents', t['id'][6:], 'state.json')) as f: row = json.load(f)
+        except (OSError, ValueError): continue
+        q = row.get('question') if isinstance(row.get('question'), dict) else {}
+        if row.get('status') != 'needs-you' or not q: continue
+        found.append({'id': t['id'][6:], 'title': str(t['title'] or 'background')[:60], 'q': q, 'at': t['updated'],
+                      'allow': bool(q.get('q')) and not q.get('need') and not q.get('pick') and isinstance(q.get('_a'), str)})
+    return sorted(found, key=lambda w: -w['at'])
+
+
+def voice_signature(q):
+    return hashlib.sha256(json.dumps([q.get('_a'), q.get('q'), q.get('cmd')], ensure_ascii=False).encode()).hexdigest()
+
+
+def quick_approval(t):
+    """Approving by voice. Her own words for this ask are read from where no tool can write, and only in the ask itself,
+    never from a tool the AI runs: the AI can neither hear a read-back for her nor say her yes. A yes counts only for the
+    one action read back to her in an earlier ask, within two minutes, and only if that card has not changed since."""
+    ask = os.environ.get('ATTICUS_ASK')
+    if not ask or os.environ.get('ATTICUS_AGENT') or os.environ.get('ATTICUS_RELAY_OWNER') != str(os.getpid()): return None
+    try: return voice_approval(ask)
+    except Exception as error:   # she said yes or asked what's waiting: a crash must be heard, never turn into a quiet "Okay."
+        task_problem(f'Voice approval failed: {type(error).__name__}: {error}')
+        return 'Something went wrong with that approval, so nothing was done. It is still on its card in the Control Room.'
+
+
+def voice_approval(ask):
+    try:
+        with open(request_file(ask)) as f: said = re.sub(r"[.!?]+$", '', re.sub(r"^(?:hey )?f\.?r\.?i\.?d\.?a\.?y\.?,? ", '', plain(f.read()))).strip()
+    except OSError: return None
+    me = os.path.basename(os.path.normpath(ask))
+    if VOICE_READ.fullmatch(said):
+        waiting = voice_waiting(); allow = [w for w in waiting if w['allow']]
+        if not allow:
+            if waiting: return f'The {waiting[0]["title"]} task needs you, but that one has to be answered on its card. It is in the Control Room.'
+            return 'Nothing is waiting for your yes.'
+        w = allow[0]
+        private_json(voice_readback_path(), {'id': w['id'], 'question': w['q']['_a'], 'signature': voice_signature(w['q']), 'at': time.time(), 'ask': me})
+        more = len(waiting) - 1
+        return (f'The {w["title"]} task wants to {readback(w["q"])}. Say yes to allow it, or no.' +
+                (f' {more} more {"is" if more == 1 else "are"} waiting after this one.' if more else ''))
+    answer = 'y' if VOICE_YES.fullmatch(said) else 'n' if VOICE_NO.fullmatch(said) else None
+    if not answer: return None
+    try:
+        with open(voice_readback_path()) as f: heard = json.load(f)
+    except (OSError, ValueError): return None   # nothing was read back to her: this yes or no is about something else
+    age = time.time() - float(heard.get('at') or 0)
+    if heard.get('ask') == me or age > 600: return None
+    try: os.remove(voice_readback_path())   # one answer per read-back: a second yes never reuses it
+    except FileNotFoundError: return None   # another ask just used it
+    if age > VOICE_FRESH:
+        return 'I read that one out a while ago, so I did nothing. Say "what\'s waiting" to hear it again.'
+    now = next((w for w in voice_waiting() if w['id'] == heard.get('id')), None)
+    if not now or now['q'].get('_a') != heard.get('question'): return 'That one was already answered, so I did nothing.'
+    if voice_signature(now['q']) != heard.get('signature'): return 'It changed since I read it out, so I did nothing. Say "what\'s waiting" to hear it again.'
+    inbox = os.path.join(DIR, 'agent-answers'); os.makedirs(inbox, mode=0o700, exist_ok=True)
+    path = os.path.join(inbox, uuid.uuid4().hex + '.json')
+    private_json(path, {'id': heard['id'], 'question': heard['question'], 'answer': answer, 'readback': readback(now['q']), 'at': time.time()})
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline and os.path.exists(path): time.sleep(.05)
+    try:
+        os.remove(path)   # not taken in time: withdraw it, so it can never be acted on later without her knowing
+        task_problem(f'A voice {"yes" if answer == "y" else "no"} for task {heard["id"]} was not picked up; nothing was done.')
+        return 'Atticus did not pick that up, so nothing was done. It is still waiting on its card in the Control Room.'
+    except FileNotFoundError: pass
+    return 'Done, it is allowed.' if answer == 'y' else 'Okay, I told it no.'
 
 
 def quick_answer(t):
     """F.R.I.D.A.Y's Siri-style answers, in order; any surprise falls back to the AI."""
     t = re.sub(r"^(?:hey )?f\.?r\.?i\.?d\.?a\.?y\.?,? ", '', t).strip()
     t = spoken_numbers(t)
-    for answer in (quick_morning, quick_style, quick_home, quick_voice, quick_control, quick_news, quick_hearing_fix, spotify_quick, quick_time, quick_timer, quick_math, quick_currency, quick_units, quick_mac, quick_sun, quick_air, quick_define, quick_wiki):
+    for answer in (quick_approval, quick_morning, quick_style, quick_home, quick_voice, quick_control, quick_news, quick_hearing_fix, spotify_quick, quick_time, quick_timer, quick_math, quick_currency, quick_units, quick_mac, quick_sun, quick_air, quick_define, quick_wiki):
         try:
             reply = answer(t)
         except Exception:
@@ -7471,6 +7708,8 @@ FAILURE_FIX = {'restricted': 'It needed something you have set to never happen, 
                'permission': 'A permission was refused, so it stopped. Trying again would fail the same way.',
                'network': 'The network or a service was not answering.',
                'crash': 'It stopped unexpectedly.', 'other': ''}
+RESUME_MAX_HOURS = 6   # older than this, an interrupted task waits for her instead of acting on stale plans
+RESUME_MAX = 2   # a third restart mid-task means something keeps killing it: stop instead of looping
 RETRY_DELAYS = (30, 120)   # a passing problem gets two more tries, a little later each time; then it fails with its reason
 
 
@@ -7502,6 +7741,11 @@ class Agents:
             if (row.get('question') or {}).get('need') == 'connector' or row.get('status') == 'needs-you' and row.get('ended'):   # it finished and only waits for the user: ask again
                 (row.get('question') or {}).pop('waiting', None); continue
             if row.get('status') in ('running', 'needs-you', 'waiting-screen', 'queued'):
+                if self.no_resume(row): continue
+                if row.get('status') == 'running':   # a write may have been mid-way when she quit: look before acting again
+                    try: private_json(os.path.join(agent_gate_dir(row['directory']), 'uncertain-write'), True)
+                    except OSError: pass
+                row['resumes'] = row.get('resumes', 0) + 1
                 if not row.get('session'):
                     row['session'] = next((e.get('data', {}).get('session_id') for e in reversed(read_rows(os.path.join(row['directory'], 'log.jsonl')))
                                            if e.get('event') == 'claude' and e.get('data', {}).get('session_id')), '')
@@ -7512,6 +7756,48 @@ class Agents:
             elif row.get('status') == 'offered':
                 row.update(status='stopped', step='Not started', seen=True)
                 self.save(row)
+
+    def no_resume(self, row):
+        """An interrupted task that is too old, or that keeps getting cut off, is not picked back up by itself: it stops
+        with its reason on the task list, so nothing old starts acting while she is not expecting it."""
+        try: last = os.stat(os.path.join(row['directory'], 'log.jsonl')).st_mtime
+        except OSError: last = row.get('created') or 0
+        hours = (time.time() - last) / 3600
+        if hours >= RESUME_MAX_HOURS:
+            why = (f'Atticus was off for {int(hours)} hours in the middle of this, so it was not picked back up by itself. '
+                   'Ask again if you still want it.')
+        elif row.get('resumes', 0) >= RESUME_MAX:
+            why = f'Atticus restarted {row["resumes"] + 1} times in the middle of this, so it stopped rather than loop. Ask again if you still want it.'
+        else: return False
+        row.update(status='failed', errorKind='restart', step=why, result=why, question=None, followup=None,
+                   ended=time.time())
+        row.pop('retryAt', None)
+        task_problem(f'Not resumed after restart: {row.get("title") or row["id"]}: {why}')
+        self.save(row)
+        return True
+
+    def voice_answers(self):
+        """A yes or no she said aloud after hearing the read-back (quick_approval). Taken by renaming it, so the ask that wrote
+        it knows it was taken; anything that no longer matches the card on screen is refused and written down."""
+        inbox = os.path.join(DIR, 'agent-answers')
+        try: names = [n for n in os.listdir(inbox) if re.fullmatch(r'[a-f0-9]{32}\.json', n)]
+        except FileNotFoundError: return
+        for name in names:
+            path = os.path.join(inbox, name)
+            try:
+                os.rename(path, path + '.taken')
+                with open(path + '.taken') as f: data = json.load(f)
+            except (OSError, ValueError): continue
+            finally:
+                try: os.remove(path + '.taken')
+                except OSError: pass
+            row = self.rows.get(str(data.get('id')))
+            q = (row or {}).get('question') or {}
+            if (not row or row.get('status') != 'needs-you' or q.get('need') or q.get('pick') or q.get('_a') != data.get('question')
+                    or data.get('answer') not in ('y', 'n') or time.time() - float(data.get('at') or 0) > 30):
+                task_problem(f'A voice answer for task {data.get("id")} no longer matched its card, so it was ignored.'); continue
+            self.event(row, {'event': 'voice-answer', 'answer': data['answer'], 'readback': str(data.get('readback', ''))[:400]})
+            self.command({'action': 'answer', 'id': row['id'], 'question': q['_a'], 'answer': data['answer']})
 
     def directory_lost(self, row):
         with self.lock:
@@ -8091,6 +8377,7 @@ class Agents:
         with self.lock:
             self.recover_handoffs()
             self.drain()
+            self.voice_answers()
             now = time.monotonic()
             if now >= self.named_at:
                 self.named_at = now + 1

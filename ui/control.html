@@ -106,9 +106,20 @@ body.hear .lvl,body.talk .lvl{animation-duration:.5s}body.talk .core{animation-d
 form{flex:none;margin-top:10px;display:flex;align-items:center;gap:10px;border:1px solid var(--glow);border-radius:22px;padding:0 16px;height:40px;background:var(--well);box-shadow:0 0 18px rgba(255,138,61,.15)}
 form label{font-size:12px;letter-spacing:3px;color:var(--gold);white-space:nowrap}
 input{flex:1;min-width:0;background:transparent;border:0;outline:none;color:var(--text);font:13px "SF Mono",Menlo,monospace;letter-spacing:1px}input::placeholder{color:var(--dim)}
-.fbox{display:flex;flex-direction:column}.fbox .btn{margin-top:auto;align-self:flex-end}.fbox .stack{margin-bottom:10px}
+.fbox{display:flex;flex-direction:column}.fbox .btns{margin-top:auto;display:flex;gap:8px;justify-content:flex-end}.fbox .stack{margin-bottom:10px}
 .btn{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 14px;border:1px solid var(--edge);border-radius:6px;background:transparent;color:var(--text);font:11px "SF Mono",Menlo,monospace;letter-spacing:2px;cursor:pointer}.btn .ico{color:var(--gold)}
 .btn:hover,.btn:focus-visible{border-color:var(--glow);outline:none}
+.pill{cursor:pointer}.pill:hover,.pill:focus-visible{background:#2a1910;outline:none}
+/* Activity & logs: the last day in one list, over the panels; Esc or CLOSE puts the panels back */
+.actv{position:fixed;top:64px;left:22px;right:22px;bottom:14px;z-index:5;display:flex;flex-direction:column;box-shadow:0 0 40px rgba(0,0,0,.7)}
+.actv[hidden]{display:none}
+.actv h2 .af{display:flex;gap:6px;align-items:center}
+.fbtn{min-height:22px;padding:0 9px;border:1px solid var(--rule);border-radius:4px;background:transparent;color:var(--soft);font:10px "SF Mono",Menlo,monospace;letter-spacing:2px;cursor:pointer}
+.fbtn.on{border-color:var(--gold);color:var(--gold)}.fbtn:hover,.fbtn:focus-visible{background:#2a1910;outline:none}
+.act{display:grid;grid-template-columns:48px 86px minmax(0,1fr);gap:10px;align-items:baseline;padding:5px 4px;border-bottom:1px solid var(--track);font-size:12px}
+.act>span:first-child{color:var(--dim)}.act .tag{justify-self:start}.act div{min-width:0}.act b{font-weight:400;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act em{font-style:normal;display:block;font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act.bad b{color:var(--rose)}.act.warn b{color:var(--gold)}.act.ok .tag{color:var(--up)}
 @keyframes spin{to{transform:rotate(360deg)}}@keyframes pulse{0%,100%{opacity:.85;transform:scale(1)}50%{opacity:1;transform:scale(1.08)}}
 @keyframes blink{50%{opacity:0}}@keyframes tape{to{transform:translateX(-50%)}}
 body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}
@@ -120,7 +131,7 @@ body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:pa
 <header>
 <div class="brand"><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="none" stroke="#ff8a3d" stroke-width="2" stroke-dasharray="10 5 3 5"/><circle cx="20" cy="20" r="11" fill="none" stroke="#c2652a" stroke-width="1.5"/><circle cx="20" cy="20" r="5" fill="#ffd38a"/></svg>
 <div><b class="disp">F.R.I.D.A.Y.</b><small>CONTROL ROOM</small></div>
-<div class="pill" id="status"><i></i><span id="statusText">ALL SYSTEMS NOMINAL</span></div></div>
+<div class="pill" id="status" role="button" tabindex="0" title="Activity &amp; logs"><i></i><span id="statusText">ALL SYSTEMS NOMINAL</span></div></div>
 <div class="clockbox"><span id="date"></span><span class="disp" id="clock">--:--:--<span id="ampm"></span></span></div>
 <div class="chips"><span class="chip" id="wchip">WEATHER –</span><span class="chip" id="mchip">NOTHING PLAYING</span></div>
 </header>
@@ -135,13 +146,14 @@ body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:pa
 <div id="mode">STANDING BY</div><div id="hint">SAY “FRIDAY” OR USE YOUR SHORTCUT</div>
 </div>
 <section class="fbox"><h2>LIVE FEED <small class="hot">● LIVE</small></h2><div class="stack" id="feed"><p class="empty">Nothing yet today.</p></div>
-<button type="button" class="btn" data-say="show my briefing"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg></span>LATEST BRIEFING</button></section>
+<div class="btns"><button type="button" class="btn" id="actOpen"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>ACTIVITY &amp; LOGS</button><button type="button" class="btn" data-say="show my briefing"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg></span>LATEST BRIEFING</button></div></section>
 </div>
 <div class="row3 r2">
 <section><h2>TASKS <small id="running"></small></h2><div class="cards" id="agents"><p class="empty">Nothing running.</p></div></section>
 <section class="abox"><h2>APPROVALS <small id="waitingN"></small></h2><div class="stack" id="approvals" style="gap:6px"><p class="empty">Nothing waiting for your yes.</p></div><div class="limits" id="limits"></div></section>
 <section><h2>TODAY <small id="today-date"></small></h2><div class="stack" id="today" style="gap:12px"><p class="empty">Nothing scheduled.</p></div></section>
 </div>
+<section class="actv" id="activity" hidden aria-label="Activity and logs"><h2>ACTIVITY &amp; LOGS · LAST 24 HOURS <span class="af" id="actFilters"></span></h2><div class="scroll" id="actList"></div></section>
 <div class="row3 r3">
 <section><h2>SYSTEM</h2><div class="rings">
 <div class="ring"><svg viewBox="0 0 92 92" role="img" aria-label="CPU"><circle cx="46" cy="46" r="34" stroke="#2a1910"/><circle class="arc" id="cpu" cx="46" cy="46" r="34" stroke="#ff4f6d" stroke-dasharray="0 214" transform="rotate(-90 46 46)"/></svg><div id="cpuN">–</div><span>CPU</span></div>
@@ -272,6 +284,32 @@ function marketTape(s) {
     `<span class="q"><s>${esc(q.name)}</s><u>${esc(fmt(q.price))}</u><span class="${q.pct >= 0 ? 'up' : 'down'}">${q.pct >= 0 ? '▲' : '▼'} ${esc(Math.abs(q.pct).toFixed(2))}%</span></span>`).join('') + '</span>').join('')
   return once + once   // twice, so the strip loops without a gap
 }
+// Activity & logs: everything from the last day in one list. Opened by its button, the status pill (problems first when
+// there are any) or "show my activity"; the list redraws with each reading while it is open.
+const act = { data: null, filter: 'all', seen: null }
+const ACT_TAGS = { ask: 'ASK', task: 'TASK', approval: 'APPROVAL', problem: 'PROBLEM' }
+function activityRows() {
+  const d = act.data || {items: [], counts: {}}, c = d.counts || {}, all = Object.values(c).reduce((a, b) => a + b, 0)
+  $('actFilters').innerHTML = [['all', 'ALL', all], ['ask', 'ASKS', c.ask], ['task', 'TASKS', c.task], ['approval', 'APPROVALS', c.approval], ['problem', 'PROBLEMS', c.problem]]
+    .map(([k, label, n]) => `<button type="button" class="fbtn${act.filter === k ? ' on' : ''}" data-f="${k}">${label} ${n || 0}</button>`).join('') +
+    '<button type="button" class="fbtn" data-f="close">CLOSE ✕</button>'
+  const rows = (d.items || []).filter(i => act.filter === 'all' || i.kind === act.filter)
+  $('actList').innerHTML = rows.length ? rows.map(i => `<div class="act ${esc(i.tone || '')}"><span>${esc(i.at)}</span><span class="tag">${ACT_TAGS[i.kind] || esc(i.kind)}</span>` +
+    `<div><b title="${esc(i.text)}">${esc(i.text)}</b>${i.sub ? `<em title="${esc(i.sub)}">${esc(i.sub)}</em>` : ''}</div></div>`).join('') +
+    (d.more ? `<div class="more-n">+${d.more} OLDER NOT SHOWN</div>` : '') : '<p class="empty">Nothing here in the last 24 hours.</p>'
+}
+function activityShow(on, filter) {
+  if (filter) act.filter = filter
+  $('activity').hidden = !on
+  if (on) activityRows()
+}
+function activityUpdate(d) {
+  if (!d) return
+  act.data = d
+  if (act.seen === null) act.seen = Date.now() / 1000 - (d.open || 0) < 15 ? 0 : d.open   // opened just now by voice: show it
+  if (d.open && d.open !== act.seen) { act.seen = d.open; activityShow(true, 'all') }
+  if (!$('activity').hidden) activityRows()
+}
 window.control = {
   update(s) {
     const sys = s.system || {}; ring('cpu', sys.cpu); ring('mem', sys.memory); ring('bat', sys.battery)
@@ -293,6 +331,7 @@ window.control = {
     $('paths').innerHTML = pathRows(s)
     $('tape').innerHTML = marketTape(s)
     $('tape').style.animationDuration = Math.max(30, Math.round($('tape').scrollWidth / 2 / 40)) + 's'   // a steady 40 px a second, however many tickers
+    activityUpdate(s.activity)
     const issues = (s.problems || 0) + (s.tasks || []).filter(x => x.status === 'failed').length
     $('status').className = 'pill' + (issues ? ' warn' : ''); $('statusText').textContent = issues ? issues + (issues === 1 ? ' THING NEEDS A LOOK' : ' THINGS NEED A LOOK') : 'ALL SYSTEMS NOMINAL'
   },
@@ -363,7 +402,15 @@ $('approvals').addEventListener('click', e => {   // one press, one answer: the 
   else if (b.dataset.open) post({openTask:b.dataset.open})
 })
 $('ask').addEventListener('submit', e => { e.preventDefault(); const t = $('text').value.trim(); if (t) { post({send:t}); $('text').value = '' } })
-document.addEventListener('keydown', e => { if (e.key === 'Escape') post({close:true}) })
+$('actOpen').addEventListener('click', () => activityShow(true, 'all'))
+const pillOpen = () => activityShow(true, $('status').classList.contains('warn') ? 'problem' : 'all')
+$('status').addEventListener('click', pillOpen)
+$('status').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pillOpen() } })
+$('actFilters').addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('button'); if (!b) return
+  if (b.dataset.f === 'close') activityShow(false); else { act.filter = b.dataset.f; activityRows() }
+})
+document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('activity').hidden) activityShow(false); else post({close:true}) })   // Esc closes the list first, then the window
 post({ready:true})
 </script>
 </body></html>

@@ -1,10 +1,10 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-10 (Phase 2 started).
+Updated by whichever session changes it. Last updated: 2026-12-10 (Phase 2: restart and repeat rules on branch).
 
 ## Installed on his Mac
 
-Main (identical to branch `claude/project-thread-xf0sio`: failure kinds and retries merged 2026-12-10; installed by
+Branch `claude/project-thread-xf0sio` at f4ede38 (main plus the restart and repeat rules, voice approvals and the Activity & logs view, installed 2026-12-10). Before that, main ( failure kinds and retries merged 2026-12-10; installed by
 `Test F.R.I.D.A.Y Retries.command`, all checks passed; before that approval levels + inbox), installed by
 `Test F.R.I.D.A.Y Approval Levels.command` on 2026-12-10; every check passed, including the Swift build.
 Because it sits on main, the Mac also has the markets fix. Amber does not want Deepgram hearing, so on 2026-12-10
@@ -70,8 +70,35 @@ nothing sends without a yes.
   by `tick()`, so it survives a restart); a stop drops a waiting retry; a routine failing 3 runs in a row writes to
   `tasks-problems.log`. Test file: `Test F.R.I.D.A.Y Retries.command`. Not fixed: why routine agents cannot call the helper
   in don't-ask mode (the routine has since been removed).
-- **Still to build:** Activity & logs view,
-  resume after restart, never the same action twice, and approving by voice with a read-back of what will be sent.
+- **On branch and installed (2026-12-10, not merged):** picking up after a restart and never the same action twice,
+  branch `claude/project-thread-xf0sio` (installed 8a90d95; `Test F.R.I.D.A.Y Resume.command` passed every check on the Mac). Evidence: `Agents.__init__` already resumed every
+  unfinished task after a restart with no age or count limit, and repeats were prevented only by the AI's instructions;
+  no agent log on the Mac shows a restart-resume yet. Now: a task last active 6 h or more ago (`RESUME_MAX_HOURS`, from
+  its log.jsonl time) or already resumed twice (`RESUME_MAX`) is not resumed; it fails with `errorKind: restart`, a plain
+  reason and a `tasks-problems.log` line. A task that was running gets `uncertain-write`, so the gate makes it look before
+  any write. In agent tasks, every send, buy or delete the gate lets through is recorded in
+  `agent-gates/<id>/done-actions.jsonl` (fingerprint of tool + input, sandbox/timing fields ignored); the identical action
+  again asks "This task already did this exact send at hh:mm. Do it again?" even with Safe mode off or allowed-for-task.
+  An unreadable record asks too. Not covered: `--hands`/`--web` clicks (one button label can be a different email each time)
+  and main asks. Test file: `Test F.R.I.D.A.Y Resume.command`.
+- **On branch and installed (2026-12-10, not merged):** approving by voice, same branch (installed bf5d2d8; `Test F.R.I.D.A.Y Voice Approvals.command` passed every check on the Mac). Before this a new
+  question only played a Ping. Now `quick_approval` (first in `quick_answer`, no AI): "what's waiting" / "approve it"
+  reads back the newest plain Allow card ("The X task wants to use Gmail send message, to ..., subject ..., saying ...")
+  and stamps `voice-readback.json`; a bare yes/no in a later ask within 2 minutes (`VOICE_FRESH`) answers that one card
+  through `agent-answers/<uuid>.json`, which `Agents.voice_answers()` (in `tick()`) checks against the card and hands to
+  the normal answer action, logging a `voice-answer` event. Her words are read from `request_file` (not the AI's), only in
+  the ask process itself (`ATTICUS_RELAY_OWNER` == pid), never in agents; the gate denies any tool touching those files.
+  Changed card, already answered, late, or not picked up in 3 s: nothing happens and she hears why. Setup and pick cards
+  stay on screen. Test file: `Test F.R.I.D.A.Y Voice Approvals.command`.
+- **On branch and installed (2026-12-10, not merged):** the Activity & logs view, same branch (installed f4ede38; `Test F.R.I.D.A.Y Activity.command` passed every check on the Mac, reading her real last day in 0.00 s). `control_activity()`
+  (a `control_state` part, local files only, logs read from their ends) merges the last 24 h of `routes.jsonl` asks, task-list
+  starts/ends/waits, the new `activity.jsonl` (every Allow card's answer from `ask_user`, and every send/buy/delete from
+  `remember_action`; trimmed to 1000 lines past 200 KB) and `tasks-problems.log`. The page shows it as an overlay over the
+  panels with ALL/ASKS/TASKS/APPROVALS/PROBLEMS filters; opened by the ACTIVITY & LOGS button under the live feed, the
+  status pill (problems first) or "show my activity" (touches `control-activity`; the page opens when its time changes).
+  Esc closes the list first, then the window. Test file: `Test F.R.I.D.A.Y Activity.command`.
+- **Phase 2 is fully built.** Everything above is on `claude/project-thread-xf0sio`; the restart/repeat rules and voice
+  approvals and the Activity view are installed and passed on the Mac; none of the parts after retries is merged yet.
 
 ## Roadmap
 
