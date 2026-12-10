@@ -113,7 +113,19 @@ class Reading(unittest.TestCase):
         self.assertGreater(a.control_activity()['open'], before)
 
 
-@unittest.skipUnless(shutil.which('node') and subprocess.run(['node', '-e', "require('playwright')"], capture_output=True).returncode == 0, 'needs node playwright')
+def has_playwright():
+    """Node with Playwright is here in the cloud checks, not on her Mac: there these tests say skipped, never fail to load."""
+    if not shutil.which('node'): return False
+    try: return subprocess.run(['node', '-e', "require('playwright')"], capture_output=True, timeout=30,
+                               env={**os.environ, 'NODE_PATH': NODE_PATH}).returncode == 0
+    except (Exception, unittest.SkipTest): return False   # tests/__init__.py's host guard raises SkipTest for a node it will not run
+
+
+try: NODE_PATH = subprocess.run(['npm', 'root', '-g'], capture_output=True, text=True, timeout=30).stdout.strip() if shutil.which('npm') else ''
+except (Exception, unittest.SkipTest): NODE_PATH = ''
+
+
+@unittest.skipUnless(has_playwright(), 'needs node playwright')
 class Page(unittest.TestCase):
     """The real page in a real browser at her window size: the list opens, filters, closes, and never needs a scroll."""
 
@@ -139,7 +151,7 @@ const { chromium } = require('playwright')
 })().catch(e => { console.error(e); process.exit(1) })
 """
         out = subprocess.run(['node', '-e', script, str(ROOT / 'ui' / 'control.html'), json.dumps(steps)], capture_output=True, text=True, timeout=90,
-                             env={**os.environ, 'NODE_PATH': subprocess.run(['npm', 'root', '-g'], capture_output=True, text=True).stdout.strip()})
+                             env={**os.environ, 'NODE_PATH': NODE_PATH})
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout)
 
