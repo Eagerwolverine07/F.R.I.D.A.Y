@@ -21,6 +21,7 @@ class Scratch(unittest.TestCase):
         for p in (mock.patch.object(a, 'DIR', self.dir.name), mock.patch.object(a, 'NEWS_DIR', os.path.join(self.dir.name, 'newsroom'))):
             p.start(); self.addCleanup(p.stop)
         self.addCleanup(a.TURN.clear)
+        p = mock.patch.object(a, 'markets_refresh_soon', return_value=False); p.start(); self.addCleanup(p.stop)   # no real background fetch from a test
 
     def write(self, *rows):
         with open(a.tasks_path(), 'a') as f: f.writelines(json.dumps(r) + '\n' for r in rows)

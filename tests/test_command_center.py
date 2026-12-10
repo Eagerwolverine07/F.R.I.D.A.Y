@@ -9,6 +9,7 @@ os.environ.setdefault('ATTICUS_DIR', tempfile.mkdtemp())
 spec = importlib.util.spec_from_file_location('atticus_cc', ROOT / 'atticus.py')
 a = importlib.util.module_from_spec(spec); sys.argv = ['atticus.py']; spec.loader.exec_module(a)
 PAGE = (ROOT / 'ui' / 'control.html').read_text()
+REAL_REFRESH_SOON = a.markets_refresh_soon
 SWIFT = (ROOT / 'Atticus.swift').read_text()
 
 
@@ -18,6 +19,7 @@ class Scratch(unittest.TestCase):
         for p in (mock.patch.object(a, 'DIR', self.dir.name), mock.patch.object(a, 'NEWS_DIR', os.path.join(self.dir.name, 'newsroom'))):
             p.start(); self.addCleanup(p.stop)
         self.addCleanup(a.TURN.clear)
+        p = mock.patch.object(a, 'markets_refresh_soon', return_value=False); p.start(); self.addCleanup(p.stop)   # no real background fetch from a test
 
     def write(self, *rows):
         with open(a.tasks_path(), 'a') as f: f.writelines(json.dumps(r) + '\n' for r in rows)
@@ -34,8 +36,14 @@ class MarketTests(Scratch):
     def setUp(self):
         super().setUp(); self.calls, self.down = [], set()
         p = mock.patch.object(a, 'news_quote', side_effect=self.quote); p.start(); self.addCleanup(p.stop)
+        self.popen = mock.patch.object(a.subprocess, 'Popen').start(); self.addCleanup(mock.patch.stopall)
+        p = mock.patch.object(a, 'markets_refresh_soon', REAL_REFRESH_SOON); p.start(); self.addCleanup(p.stop)
+
+    def age(self, name, secs):
+        path = os.path.join(self.dir.name, name); t = time.time() - secs; os.utime(path, (t, t))
 
     def test_every_ticker_in_three_groups_with_currency_precision(self):
+        self.assertEqual(a.markets_refresh(), 'ok')
         m = a.control_markets()
         self.assertEqual([g['label'] for g in m['groups']], ['EXCHANGES', 'STOCKS', 'INDIA', 'CURRENCIES'])
         self.assertEqual(sum(len(g['items']) for g in m['groups']), 25)
@@ -44,25 +52,94 @@ class MarketTests(Scratch):
         self.assertEqual(dict(self.calls)['EURUSD=X'], 4); self.assertEqual(dict(self.calls)['BTC-USD'], 2); self.assertEqual(dict(self.calls)['AAPL'], 2)
         dow = next(q for q in m['groups'][0]['items'] if q['name'] == 'DOW'); self.assertEqual(dow['pct'], -0.5)
 
-    def test_cached_for_five_minutes(self):
-        a.control_markets(); n = len(self.calls)
-        a.control_markets(); self.assertEqual(len(self.calls), n)   # served from the cache, nothing fetched
+    def test_the_panel_never_looks_anything_up_itself(self):
+        """The freeze: 25 lookups took longer than the 5-second refresh. The panel must only ever read a file."""
+        with mock.patch.object(a, 'news_quote', side_effect=lambda *x: time.sleep(30)):
+            start = time.time(); self.assertIsNone(a.control_markets()); took = time.time() - start
+        self.assertLess(took, 0.5)
+        self.assertEqual(self.calls, [])
+        self.popen.assert_called_once()   # the lookups were handed to a process of their own
+        args, kw = self.popen.call_args
+        self.assertEqual(args[0], ['/bin/sh', a.ME, '--markets-refresh'])
+        self.assertEqual(kw['env']['ATTICUS_DIR'], self.dir.name)   # it writes where this reading looks
+        self.assertTrue(kw['start_new_session'])
+        for stream in ('stdin', 'stdout', 'stderr'): self.assertEqual(kw[stream], a.subprocess.DEVNULL)   # never holds the window's pipe open
 
-    def test_a_missing_ticker_is_left_out_and_offline_keeps_the_last_prices(self):
+    def test_fresh_prices_start_nothing(self):
+        a.markets_refresh(); n = len(self.calls)
+        m = a.control_markets(); a.control_markets()
+        self.assertEqual(len(m['groups']), 4); self.assertEqual(len(self.calls), n)
+        self.popen.assert_not_called()
+
+    def test_stale_prices_are_shown_while_one_fetch_starts_and_not_another_for_two_minutes(self):
+        a.markets_refresh(); old = a.control_markets()
+        self.age('control-markets.json', a.MARKETS_SECS + 1)
+        self.assertEqual(a.control_markets(), old)   # the last prices stay on screen meanwhile
+        self.assertEqual(a.control_markets(), old)
+        self.assertEqual(self.popen.call_count, 1)   # every 5 s, but only one start
+        self.age('control-markets.try', a.MARKETS_RETRY_SECS + 1)
+        a.control_markets(); self.assertEqual(self.popen.call_count, 2)
+
+    def test_offline_keeps_the_last_prices_and_their_time(self):
         self.down = {'AAPL'}
-        m = a.control_markets()
+        self.assertEqual(a.markets_refresh(), 'ok'); m = a.control_markets()
         self.assertNotIn('AAPL', [q['name'] for g in m['groups'] for q in g['items']])
         self.down = {s for _, items in a.MARKET_GROUPS for _, s in items}   # now nothing answers
-        os.utime(os.path.join(self.dir.name, 'control-markets.json'), (0, 0)); os.utime(os.path.join(self.dir.name, 'control-markets.try'), (0, 0))
-        again = a.control_markets()
-        self.assertEqual(again['at'], m['at'])   # the last good prices, with their own time
+        self.assertEqual(a.markets_refresh(), 'Offline: kept the last prices.')
+        self.assertEqual(a.control_markets()['at'], m['at'])
 
-    def test_offline_tries_again_only_every_two_minutes(self):
-        self.down = {s for _, items in a.MARKET_GROUPS for _, s in items}
-        self.assertIsNone(a.control_markets()); n = len(self.calls)
-        self.assertIsNone(a.control_markets()); self.assertEqual(len(self.calls), n)   # no 25 lookups every 5 s while offline
-        os.utime(os.path.join(self.dir.name, 'control-markets.try'), (0, 0))
-        a.control_markets(); self.assertGreater(len(self.calls), n)
+    def test_every_run_leaves_its_outcome_and_length(self):
+        a.markets_refresh()
+        with open(os.path.join(self.dir.name, 'control-markets.last')) as f: last = json.load(f)
+        self.assertEqual(last['result'], 'ok'); self.assertLess(last['secs'], 5); self.assertLess(time.time() - last['at'], 5)
+
+    def test_only_one_fetch_at_a_time(self):
+        Path(self.dir.name, 'control-markets.lock').touch()
+        self.assertEqual(a.markets_refresh(), 'Already fetching.'); self.assertEqual(self.calls, [])
+        self.age('control-markets.lock', a.MARKETS_FETCH_DEADLINE * 2 + 5)   # left by a fetch that was killed
+        self.assertEqual(a.markets_refresh(), 'ok')
+        self.assertFalse(os.path.exists(os.path.join(self.dir.name, 'control-markets.lock')))   # and let go of afterwards
+
+    def test_a_hung_fetch_gives_up_writes_it_down_and_lets_go(self):
+        with mock.patch.object(a, 'MARKETS_FETCH_DEADLINE', 1), mock.patch.object(a, 'control_markets_fetch', side_effect=lambda: time.sleep(30)):
+            start = time.time(); self.assertEqual(a.markets_refresh(), 'Failed.'); took = time.time() - start
+        self.assertLess(took, 5)
+        self.assertIn('could not read markets: TimeoutError', a.task_problems()[-1])
+        self.assertFalse(os.path.exists(os.path.join(self.dir.name, 'control-markets.lock')))
+        self.assertEqual(a.signal.alarm(0), 0); self.assertEqual(a.signal.getsignal(a.signal.SIGALRM), a.signal.SIG_DFL)
+
+    def test_a_fetch_that_cannot_start_is_written_down(self):
+        self.popen.side_effect = OSError('no such file')
+        self.assertIsNone(a.control_markets())
+        self.assertIn('could not start the markets fetch: OSError: no such file', a.task_problems()[-1])
+
+    def test_the_command_line_runs_it_and_always_ends_the_process(self):
+        with mock.patch.object(a, 'markets_refresh', return_value='ok') as run, mock.patch.object(a.os, '_exit') as end, \
+             mock.patch('builtins.print') as out, mock.patch.object(a.sys, 'argv', ['atticus.py', '--markets-refresh']):
+            a.main()
+        run.assert_called_once_with(); out.assert_called_once_with('ok'); end.assert_called_once_with(0)
+
+
+class RealMarketsProcessTests(unittest.TestCase):
+    """The real command, through a pipe the way the window reads it: it must answer at once and leave the fetch running on its own."""
+
+    def test_the_window_gets_its_answer_without_waiting_for_the_markets(self):
+        with tempfile.TemporaryDirectory() as home:
+            start = time.time()
+            out = subprocess.run(['/bin/sh', str(ROOT / 'atticus.py'), '--control-state'], capture_output=True, text=True, timeout=60,
+                                 env={**os.environ, 'ATTICUS_DIR': home})
+            took = time.time() - start
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertIn('markets', json.loads(out.stdout))
+            self.assertLess(took, 4)   # the pipe closed at once: the background fetch does not hold it open
+            self.assertTrue(os.path.exists(os.path.join(home, 'control-markets.try')))   # and the fetch was started
+            last = os.path.join(home, 'control-markets.last')
+            for _ in range((a.MARKETS_FETCH_DEADLINE + 15) * 10):   # the fetch finishes on its own, online or not, and says how it went
+                if os.path.exists(last): break
+                time.sleep(0.1)
+            self.assertTrue(os.path.exists(last), 'the background markets fetch never finished')
+            with open(last) as f: self.assertIn(json.load(f)['result'], ('ok', 'Offline: kept the last prices.'))
+            self.assertFalse(os.path.exists(os.path.join(home, 'control-markets.lock')))   # and let go of its lock
 
 
 class CalendarTests(Scratch):
@@ -516,6 +593,15 @@ class DeadlineTests(Scratch):
         self.assertIn('system', state); self.assertIn('tasks', state)   # everything read before the stall still reaches the screen
         self.assertNotIn('feed', state)
         self.assertIn('gave up after 1s', open(os.path.join(self.dir.name, 'tasks-problems.log')).read())
+
+    def test_a_stall_inside_a_cached_reading_still_gives_up(self):
+        """4-5 Dec: the stopwatch fired inside the cached markets reading and was swallowed there as an ordinary failure."""
+        with mock.patch.object(a, 'CONTROL_DEADLINE', 1), mock.patch.object(a, 'control_weather', side_effect=lambda: time.sleep(30)):
+            start = time.time(); state = a.control_state_timed(); took = time.time() - start
+        self.assertLess(took, 5); self.assertTrue(state['slow'])
+        self.assertNotIn('feed', state)   # stopped there, not carried on with no stopwatch at all
+        log = open(os.path.join(self.dir.name, 'tasks-problems.log')).read()
+        self.assertIn('gave up after 1s', log); self.assertNotIn('ControlSlow', log)
 
     def test_a_normal_reading_is_untouched_and_leaves_no_alarm_behind(self):
         state = a.control_state_timed()

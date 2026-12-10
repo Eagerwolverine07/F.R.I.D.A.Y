@@ -21,7 +21,8 @@ def fake_run(cmd, **kw):
 class StateTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.patches = [mock.patch.object(a, 'DIR', self.dir), mock.patch.object(a, 'NEWS_DIR', os.path.join(self.dir, 'newsroom'))]
+        self.patches = [mock.patch.object(a, 'DIR', self.dir), mock.patch.object(a, 'NEWS_DIR', os.path.join(self.dir, 'newsroom')),
+                        mock.patch.object(a, 'markets_refresh_soon', return_value=False)]   # no real background fetch from a test
         for p in self.patches: p.start()
 
     def tearDown(self):
