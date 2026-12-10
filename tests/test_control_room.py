@@ -134,6 +134,10 @@ class WiringTests(unittest.TestCase):
         for piece in ('case "full":', 'toggleFullScreen(nil)', 'case "exit":', 'case "close": window?.performClose(nil)', 'createFile(atPath: openMark', 'removeItem(atPath: openMark)'):
             self.assertIn(piece, room)
         self.assertIn('["full", "exit", "close"].contains(CommandLine.arguments[2])', SWIFT)
+        # the approvals inbox answers exactly as the task's own card would: a plain Allow card only, matched by its answer file
+        for piece in ('b["approve"] as? String', '["y", "n"].contains(answer)', 'q["need"] == nil, q["pick"] == nil', 'a == b["question"] as? String',
+                      'agentsUI.send(["action": "answer", "id": id, "question": a, "answer": answer])', 'agentsUI.openView(id)'):
+            self.assertIn(piece, room)
         self.assertIn('"Control Room", "full screen"', SWIFT)
 
     def test_unclear_it_goes_to_the_ai_instead_of_a_guess(self):

@@ -3925,6 +3925,38 @@ def control_paths(now=None):
     return out
 
 
+def control_approvals(now=None, limit=4):
+    """The approvals inbox: every background task waiting for her yes, with the exact question its card shows, plus what is
+    restricted and how many restricted actions were refused today. Local files only: it runs inside the 5-second refresh."""
+    now = time.time() if now is None else now
+    waiting = []
+    for t in task_list(now, limit=300):
+        if t['status'] != 'needs-you' or t['kind'] != 'agent' or not re.fullmatch(r'agent-[a-f0-9]{32}', t['id']): continue
+        identifier = t['id'][6:]
+        try:
+            with open(os.path.join(DIR, 'agents', identifier, 'state.json')) as f: row = json.load(f)
+        except (OSError, ValueError): row = {}
+        q = row.get('question') if isinstance(row.get('question'), dict) else {}
+        if row.get('status') != 'needs-you' or not q: continue   # the task list is a step behind: it was answered already
+        kind = 'allow' if q.get('q') and not q.get('need') and not q.get('pick') else 'pick' if q.get('pick') else 'setup'
+        text = str(q.get('q') or q.get('pick') or q.get('why') or 'Waiting for you')[:160]
+        detail = str(q.get('cmd') or ', '.join(map(str, q.get('options') or [])) or '')[:240]
+        detail = re.sub(r'^mcp__([^_]+(?:_[^_]+)*?)__(\w+)', lambda m: m[1].replace('_', ' ') + ': ' + m[2].replace('_', ' '), detail)   # "Gmail: send message", not the tool's code name
+        item = {'id': identifier, 'title': str(t['title'] or 'Background task')[:60], 'kind': kind, 'q': text, 'detail': detail,
+                'question': q.get('_a') if isinstance(q.get('_a'), str) else '', 'at': t['updated']}
+        if kind == 'allow': item['category'] = APPROVAL_CATEGORIES[approval_category(text, detail)]
+        waiting.append(item)
+    waiting.sort(key=lambda r: -r['at'])
+    today, refused = time.strftime('%Y-%m-%d', time.localtime(now)), []
+    for line in task_problems(200):   # each refusal was written down by approval_gate: the inbox shows they happened
+        m = re.match(r'(\d{4}-\d\d-\d\d) (\d\d:\d\d):\d\d Restricted (\w+) refused(?: for agent (.+?))?: (.*)', line)
+        if m and m[1] == today and m[3] in APPROVAL_CATEGORIES: refused.append({'at': m[2], 'category': APPROVAL_CATEGORIES[m[3]], 'agent': m[4] or '', 'q': m[5][:80]})
+    levels = approvals_read(quiet=True)['levels']   # every 5 s: a broken file is reported by the gate, not here, or it would flood the log
+    return {'waiting': waiting[:limit], 'more': max(0, len(waiting) - limit), 'refused': refused[-3:][::-1], 'refusedCount': len(refused),
+            'restricted': [APPROVAL_CATEGORIES[c] for c in APPROVAL_CATEGORIES if levels.get(c) == 'restricted'],
+            'auto': [APPROVAL_CATEGORIES[c] for c in APPROVAL_CATEGORIES if levels.get(c) == 'auto' and c not in NEVER_AUTO]}
+
+
 CONTROL_DEADLINE = 20   # the window asks every 5 s: a reading that cannot finish in this long is abandoned, never left to wedge the screen
 
 
@@ -3950,6 +3982,7 @@ def control_state():
     part('today', control_today)
     part('paths', control_paths)
     part('markets', control_markets)
+    part('approvals', control_approvals)
     state['reading'] = os.path.exists(os.path.join(NEWS_DIR, 'speaking.pid'))   # the briefing being read aloud (playback, not a job)
     plist = os.path.expanduser(f'~/Library/LaunchAgents/{NEWS_AGENT}.plist')
     try:
@@ -7004,14 +7037,14 @@ def approvals_path():
     return os.path.join(DIR, 'approvals.json')
 
 
-def approvals_read():
+def approvals_read(quiet=False):
     """{'levels': {category: level}, 'agents': {name: {category: level}}}, every bad value dropped and written down."""
     try:
         with open(approvals_path()) as f: data = json.load(f)
     except FileNotFoundError:
         return {'levels': {}, 'agents': {}}
     except (OSError, ValueError) as error:   # a broken file must not quietly loosen anything: defaults (all confirm) stand
-        task_problem(f'Could not read approvals.json, using Confirm for everything: {type(error).__name__}: {error}')
+        if not quiet: task_problem(f'Could not read approvals.json, using Confirm for everything: {type(error).__name__}: {error}')
         return {'levels': {}, 'agents': {}}
     clean = lambda d: {k: v for k, v in d.items() if k in APPROVAL_CATEGORIES and v in APPROVAL_LEVELS} if isinstance(d, dict) else {}
     data = data if isinstance(data, dict) else {}

@@ -227,6 +227,56 @@ class FeedAndPathTests(Scratch):
         self.assertEqual(a.control_paths(), {'fast': {'count': 2, 'avg': 0.3}, 'chat': {'count': 1, 'avg': 6.0}, 'agent': {'count': 0, 'avg': None}})
 
 
+class ApprovalsInboxTests(Scratch):
+    def agent(self, identifier, title, question, status='needs-you'):
+        a.task_event('task.created', 'agent-' + identifier, kind='agent', title=title)
+        a.task_event('task.waiting', 'agent-' + identifier, status=status)
+        folder = os.path.join(self.dir.name, 'agents', identifier); os.makedirs(folder)
+        with open(os.path.join(folder, 'state.json'), 'w') as f: json.dump({'id': identifier, 'status': status, 'question': question}, f)
+
+    def test_waiting_cards_with_their_exact_question(self):
+        self.agent('a' * 32, 'Reply to Kyle', {'q': 'Allow this connector action?', 'cmd': 'mcp__Gmail__send_message\n{"to": "k"}', '_a': '/x/1', 'task': True})
+        self.agent('b' * 32, 'Laptop research', {'pick': 'Which budget?', 'options': ['Under $1000', 'Under $1500'], '_a': '/x/2'})
+        self.agent('c' * 32, 'Notes', {'need': 'connector', 'app': 'Notion', 'q': 'Connect Notion in Claude', '_a': '/x/3'})
+        inbox = a.control_approvals()
+        by = {w['id'][0]: w for w in inbox['waiting']}
+        self.assertEqual((by['a']['kind'], by['a']['q'], by['a']['question'], by['a']['category']), ('allow', 'Allow this connector action?', '/x/1', 'sending messages or posting'))
+        self.assertTrue(by['a']['detail'].startswith('Gmail: send message'))
+        self.assertEqual((by['b']['kind'], by['b']['q'], by['b']['detail']), ('pick', 'Which budget?', 'Under $1000, Under $1500'))
+        self.assertEqual(by['c']['kind'], 'setup')   # a setup card is never answered from here: it opens its task
+
+    def test_answered_or_running_tasks_are_not_waiting(self):
+        self.agent('a' * 32, 'Done already', {'q': 'Send this?', '_a': '/x/1'})
+        with open(os.path.join(self.dir.name, 'agents', 'a' * 32, 'state.json'), 'w') as f: json.dump({'status': 'running', 'question': {'q': 'Send this?', '_a': '/x/1'}}, f)   # answered and working again; the task list has not caught up
+        self.agent('b' * 32, 'Running', {}, status='running')
+        self.assertEqual(a.control_approvals()['waiting'], [])
+
+    def test_restrictions_and_todays_refusals(self):
+        with open(a.approvals_path(), 'w') as f: json.dump({'levels': {'buy': 'restricted', 'files': 'auto', 'send': 'auto'}}, f)
+        a.approval_gate('Buy this?', ''); a.approval_gate('Buy this?', '')
+        with open(os.path.join(self.dir.name, 'tasks-problems.log'), 'a') as f: f.write('2001-01-01 10:00:00 Restricted delete refused: Delete something?\n')   # another day
+        inbox = a.control_approvals()
+        self.assertEqual((inbox['refusedCount'], inbox['refused'][0]['category']), (2, 'buying or paying'))
+        self.assertEqual(inbox['restricted'], ['buying or paying']); self.assertEqual(inbox['auto'], ['changing files'])   # Auto on sending is never real, so never shown
+
+    def test_a_broken_levels_file_does_not_flood_the_log(self):
+        with open(a.approvals_path(), 'w') as f: f.write('{broken')
+        for _ in range(5): a.control_approvals()
+        self.assertFalse(any('approvals.json' in line for line in a.task_problems(50)))   # every 5 s for hours would push real problems out
+
+    def test_four_at_most_and_the_rest_counted(self):
+        for i in range(6): self.agent(str(i) * 32 if i < 10 else '', f'T{i}', {'q': 'Send this?', '_a': f'/x/{i}'})
+        inbox = a.control_approvals()
+        self.assertEqual((len(inbox['waiting']), inbox['more']), (4, 2))
+
+    def test_reads_only_local_files(self):
+        self.agent('a' * 32, 'Reply', {'q': 'Send this?', '_a': '/x/1'})
+        with mock.patch.object(a.subprocess, 'run', side_effect=AssertionError('no subprocess in the refresh')), \
+             mock.patch.object(a.subprocess, 'Popen', side_effect=AssertionError('no subprocess in the refresh')), \
+             mock.patch.object(a.urllib.request, 'urlopen', side_effect=AssertionError('no network in the refresh')):
+            self.assertEqual(len(a.control_approvals()['waiting']), 1)
+
+
 class StateTests(Scratch):
     def state(self, **patches):
         base = {'control_system': {'cpu': 1}, 'weather_data': None, 'spotify_connected': False, 'control_calendar': [], 'control_markets_fetch': None, 'briefing_time': None}
@@ -239,11 +289,11 @@ class StateTests(Scratch):
 
     def test_every_panel_is_in_the_state(self):
         s = self.state()
-        for key in ('system', 'weather', 'music', 'tasks', 'problems', 'last', 'feed', 'today', 'paths', 'markets', 'reading', 'transcript'):
+        for key in ('system', 'weather', 'music', 'tasks', 'problems', 'last', 'feed', 'today', 'paths', 'markets', 'approvals', 'reading', 'transcript'):
             self.assertIn(key, s)
 
     def test_each_new_part_can_fail_alone(self):
-        for part in ('control_feed', 'control_today', 'control_paths', 'control_markets'):
+        for part in ('control_feed', 'control_today', 'control_paths', 'control_markets', 'control_approvals'):
             s = self.state(**{part: RuntimeError('boom')})
             name = part.removeprefix('control_')
             self.assertNotIn(name, s); self.assertIn('tasks', s); self.assertIn('transcript', s)
@@ -279,6 +329,7 @@ class FakeDate extends Date {
 }
 const ctx = { document, window, matchMedia: window.matchMedia, setInterval: () => 0, setTimeout: () => 0, clearTimeout: () => 0, requestAnimationFrame: () => 0, console, Date: FakeDate, Math, JSON, String, Number }
 el('seek').addEventListener = (e, f) => { if (e === 'click') ctx.__seek = f }
+el('approvals').addEventListener = (e, f) => { if (e === 'click') ctx.__approvals = f }
 ctx.globalThis = ctx
 vm.createContext(ctx)
 vm.runInContext(process.argv[1], ctx)
@@ -288,8 +339,8 @@ clickers.forEach(f => f())
 if (ctx.__seek) ctx.__seek({ clientX: 50 })   // a quarter along a 200-wide strip
 const read = (id, key) => elements[id] ? String(elements[id][key]) : ''
 const out = {}
-for (const id of ['agents', 'running', 'feed', 'today', 'paths', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'mchip', 'asks', 'cpuN', 'song', 'artist'])
-  out[id] = read(id, ['running', 'marketsAt', 'statusText', 'mode', 'ampm', 'asks', 'cpuN', 'song', 'artist'].includes(id) ? 'textContent' : 'innerHTML')
+for (const id of ['approvals', 'limits', 'waitingN', 'agents', 'running', 'feed', 'today', 'paths', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'mchip', 'asks', 'cpuN', 'song', 'artist'])
+  out[id] = read(id, ['waitingN', 'running', 'marketsAt', 'statusText', 'mode', 'ampm', 'asks', 'cpuN', 'song', 'artist'].includes(id) ? 'textContent' : 'innerHTML')
 out.clockText = elements.clock ? String(elements.clock.firstChild.textContent) : ''
 out.art = elements.art && elements.art.__src !== undefined ? String(elements.art.__src) : ''
 out.playLabel = before.playLabel; out.playLabelAfterClick = elements.playBtn ? String(elements.playBtn.__aria) : ''
@@ -299,6 +350,8 @@ out.progWidth = elements.prog ? String(elements.prog.style.width) : ''
 out.knobLeft = elements.knob ? String(elements.knob.style.left) : ''
 out.atText = elements.at ? String(elements.at.textContent) : ''
 out.posted = posted
+out.approvalPosts = (JSON.parse(process.argv[5] || '[]')).map(d => { posted.length = 0; const parent = stub({}); const b = stub({ dataset: d, parentElement: parent })
+  if (ctx.__approvals) ctx.__approvals({ target: { closest: () => b } }); return { posted: posted.slice(), after: String(parent.innerHTML) } })
 process.stdout.write(JSON.stringify(out))
 """
 NOW = time.time()
@@ -325,11 +378,39 @@ STATE = {
 class PageTests(unittest.TestCase):
     """The page's whole script, run as written: a slip anywhere in it would blank the whole Control Room."""
 
-    def run_page(self, calls, clicks_at=()):
+    def run_page(self, calls, clicks_at=(), presses=()):
         script = PAGE[PAGE.index('<script>') + 8:PAGE.rindex('</script>')]
-        out = subprocess.run(['node', '-e', WHOLE_PAGE, script, json.dumps(calls), json.dumps(list(clicks_at)), str(round(NOW * 1000))], capture_output=True, text=True, timeout=60)
+        out = subprocess.run(['node', '-e', WHOLE_PAGE, script, json.dumps(calls), json.dumps(list(clicks_at)), str(round(NOW * 1000)), json.dumps(list(presses))], capture_output=True, text=True, timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout)
+
+    def test_the_approvals_inbox(self):
+        st = {**STATE, 'approvals': {'waiting': [
+            {'id': 'a' * 32, 'title': 'reply to Kyle', 'kind': 'allow', 'q': 'Allow this connector action?', 'detail': 'Gmail: send message\n{"to":"<b>k</b>"}',
+             'question': '/x/answers/1', 'at': NOW, 'category': 'sending messages or posting'},
+            {'id': 'b' * 32, 'title': 'Laptop research', 'kind': 'pick', 'q': 'Which budget?', 'detail': 'Under $1000', 'question': '/x/answers/2', 'at': NOW},
+            {'id': 'c' * 32, 'title': 'Third', 'kind': 'allow', 'q': 'Send this?', 'detail': '', 'question': '/x/answers/3', 'at': NOW}],
+            'more': 1, 'refused': [{'at': '22:14', 'category': 'buying or paying', 'agent': '', 'q': 'Buy this?'}], 'refusedCount': 2,
+            'restricted': ['buying or paying'], 'auto': []}}
+        o = self.run_page([['update', st]], presses=[{'approve': 'a' * 32, 'q': '/x/answers/1', 'a': 'y'}, {'approve': 'a' * 32, 'q': '/x/answers/1', 'a': 'n'}, {'open': 'b' * 32}])
+        self.assertEqual(o['waitingN'], '4 WAITING')
+        self.assertIn('Reply to Kyle', o['approvals']); self.assertIn('SENDING', o['approvals']); self.assertIn('Gmail: send message', o['approvals'])
+        self.assertIn('&lt;b&gt;k&lt;/b&gt;', o['approvals']); self.assertNotIn('<b>k</b>', o['approvals'])   # words from a task are shown, never run
+        self.assertIn('data-approve="' + 'a' * 32 + '" data-q="/x/answers/1" data-a="y"', o['approvals'])
+        self.assertIn('data-open="' + 'b' * 32 + '"', o['approvals'])   # a pick has no yes/no here: it opens its task
+        self.assertNotIn('Third', o['approvals']); self.assertIn('+2 MORE WAITING', o['approvals'])   # two shown, the rest counted
+        self.assertIn('NEVER: <b>BUYING OR PAYING</b>', o['limits']); self.assertIn('2 REFUSED TODAY · LAST 22:14', o['limits'])
+        yes, no, opened = o['approvalPosts']
+        self.assertEqual(yes['posted'], [{'approve': 'a' * 32, 'question': '/x/answers/1', 'answer': 'y'}]); self.assertIn('ALLOWED', yes['after'])
+        self.assertEqual(no['posted'], [{'approve': 'a' * 32, 'question': '/x/answers/1', 'answer': 'n'}]); self.assertIn('NOT ALLOWED', no['after'])
+        self.assertEqual(opened['posted'], [{'openTask': 'b' * 32}])
+
+    def test_an_empty_inbox_says_so(self):
+        o = self.run_page([['update', {**STATE, 'approvals': {'waiting': [], 'more': 0, 'refused': [], 'refusedCount': 0, 'restricted': [], 'auto': []}}]])
+        self.assertIn('Nothing waiting for your yes.', o['approvals']); self.assertEqual(o['waitingN'], '')
+        self.assertEqual(o['limits'], 'EVERY RISKY ACTION ASKS FIRST')
+        o = self.run_page([['update', {k: v for k, v in STATE.items() if k != 'approvals'}]])   # an older helper with no inbox: the page still draws
+        self.assertIn('Nothing waiting for your yes.', o['approvals'])
 
     def test_a_full_screen_of_real_shaped_data(self):
         o = self.run_page([['update', STATE]])

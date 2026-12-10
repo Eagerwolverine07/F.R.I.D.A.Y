@@ -9289,6 +9289,15 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
             p.terminationHandler = { [weak self] _ in DispatchQueue.main.async { self?.refresh() } }
             try? p.run()
         }
+        // The approvals inbox: Allow or Don't Allow on a background task's own card, exactly as if pressed on that card. Only a plain
+        // Allow card whose answer file still matches; setup and pick questions open the task instead, where their full card is.
+        if let id = b["approve"] as? String, let answer = b["answer"] as? String, ["y", "n"].contains(answer),
+           let q = agentsUI.rows[id]?["question"] as? [String: Any], q["need"] == nil, q["pick"] == nil,
+           let a = q["_a"] as? String, a == b["question"] as? String {
+            agentsUI.send(["action": "answer", "id": id, "question": a, "answer": answer])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.refresh() }
+        }
+        if let id = b["openTask"] as? String, agentsUI.rows[id] != nil { agentsUI.openView(id) }
         if b["close"] != nil { window?.performClose(nil) }
     }
     // Actually in view on the current desktop: open but behind other windows, on another Space or minimized doesn't count,
