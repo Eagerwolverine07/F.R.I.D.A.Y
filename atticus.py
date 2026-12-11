@@ -6442,9 +6442,9 @@ def resume_brief(job, base, rules, others):
 
 
 # Her fixed rules for the four roles on her resume: bullets each, and the length band each bullet must land in (characters as
-# printed, spaces included). Sonic Biochem's "175 characters" is read as 165-175, the same 10-character band as the others.
+# printed, spaces included). Sonic Biochem's "175 characters" is read as 160-175: her own master's Sonic bullets are 164-171.
 RESUME_LIMITS = [(r'bank of america|\bbofa\b', 'Bank of America', 5, 110, 120), (r'\bcibc\b', 'CIBC', 5, 110, 120),
-                 (r'calm ?care', 'Calmcare', 4, 110, 120), (r'sonic', 'Sonic Biochem', 2, 165, 175)]
+                 (r'calm ?care', 'Calmcare', 4, 110, 120), (r'sonic', 'Sonic Biochem', 2, 160, 175)]
 RESUME_FIXES = 2   # rounds of "these bullets miss your limits" before the rest is listed in the report instead
 
 

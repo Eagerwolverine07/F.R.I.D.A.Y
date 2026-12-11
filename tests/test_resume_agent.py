@@ -241,7 +241,7 @@ class TheAgent(Folders):
         self.assertEqual(row['resumeFixes'], 2); self.assertEqual(row['status'], 'done')
         self.assertIn('1 thing still breaks your rules; the report lists them.', row['announce'])
         report = next(self.home.glob('*fit report.md')).read_text()
-        self.assertIn('Sonic Biochem bullet', report); self.assertIn('is 190 characters; it must be 165-175', report)
+        self.assertIn('Sonic Biochem bullet', report); self.assertIn('is 190 characters; it must be 160-175', report)
 
     def test_her_desktop_folder_is_where_they_go(self):
         source = Path(atticus.__file__).read_text()
@@ -310,7 +310,7 @@ class HerRules(unittest.TestCase):
         cases = {'Bank of America': ([109] + [115] * 4, 'is 109 characters; it must be 110-120'),
                  'CIBC': ([121] + [115] * 4, 'is 121 characters; it must be 110-120'),
                  'CalmCare Health': ([115] * 3, 'Calmcare has 3 bullets; it must have 4'),
-                 'Sonic Biochem': ([176, 170], 'is 176 characters; it must be 165-175')}
+                 'Sonic Biochem': ([176, 170], 'is 176 characters; it must be 160-175')}
         for company, (sizes, said) in cases.items():
             with self.subTest(company):
                 self.assertTrue(any(said in p for p in atticus.resume_check(body({company: sizes}))), atticus.resume_check(body({company: sizes})))
