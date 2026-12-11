@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-10 (background-task tool fix on branch `claude/project-thread-fbj0fd`, not yet installed).
+Updated by whichever session changes it. Last updated: 2026-12-11 (resume agent and "Done, boss" on branch `claude/project-thread-7r2omq`, built on the tool fix; neither installed yet).
 
 ## Installed on his Mac
 
@@ -126,3 +126,23 @@ ask-path log, and the Control Room wired to it, which grew into the whole Comman
 Control Room extras, suggested and not yet decided (not Phase 2): compacting the Tasks panel, merging System and Ask Paths
 into one Vitals panel, Headlines / Next up / Mode panels, and tinting the Now Playing glow
 to match the album art.
+
+## Resume agent and "Done, boss" (branch `claude/project-thread-7r2omq`, not merged, not yet installed)
+
+Built on top of `claude/project-thread-fbj0fd` (the tool fix above), so installing this installs both. Amber asked on
+2026-12-11 for two background agents that "just do stuff" and then F.R.I.D.A.Y says "done, boss" (an early piece of Phase 3).
+Agent 1 is the resume agent; agent 2 is not named yet.
+
+- **"Done, boss"**: when any background task ends, `finish()` stores `announce_line(row)` ("Done, boss." + first sentence of
+  its summary, or "Boss, X didn't finish." + why) and pings; failed tasks now ping too, only to be spoken. `pump_ping` still
+  waits for a free box and empties the line after 30 min (`ANNOUNCE_FRESH`). Swift's ping handler calls `app.announce`, which
+  waits (up to 2 min) while she is talking, listening or hearing an answer, never in a meeting/share. Pref `announceDone`.
+- **Resume agent**: "tailor my resume for this role" (`quick_resume`, before the AI) reads the front browser tab's job
+  description (`page_text`, all pages), saves it to `resume-jobs/<id>.json` and queues `resume-<id>` on the routine queue.
+  The supervisor (`start_resume`) copies `~/Documents/F.R.I.D.A.Y Resumes/My rules/` (her rules word for word + base `.tex`
+  + any examples) and `job.txt` into a new agent's folder, on `opus` (pref `resumeModel`). The agent only reads and returns
+  the LaTeX in its reply, so no approval card can stop it; `resume_deliver` saves "Company - Role - date.tex" into
+  `F.R.I.D.A.Y Resumes`, never overwriting. No file or a broken document is a spoken failure. Setup missing: she is told
+  what to put where. Agreed with Amber: one side-by-side test against her Claude project before relying on it.
+- Tests: `tests/test_announce.py`, `tests/test_resume_agent.py`, live case in `tests/test_agent_tools_live.py`.
+  Test file: `Test F.R.I.D.A.Y Resume Agent.command` (project files, resume-agent/).

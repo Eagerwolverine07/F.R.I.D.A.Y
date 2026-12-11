@@ -18,9 +18,11 @@ helper, home = sys.argv[1], sys.argv[2]
 spec = importlib.util.spec_from_file_location('friday_live', helper); a = importlib.util.module_from_spec(spec)
 sys.argv = [helper]; spec.loader.exec_module(a)
 folder = os.path.join(a.DIR, 'agents', 'ab' * 16); os.makedirs(folder)
+for name, text in json.loads(os.environ.get('LIVE_SEED') or '{}').items():   # files the task finds in its own folder
+    os.makedirs(os.path.dirname(os.path.join(folder, name)), exist_ok=True); open(os.path.join(folder, name), 'w').write(text)
 p = a.start_claude('haiku', agent={'id': 'ab' * 16, 'directory': folder})
 p.stdin.write(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': 'go'}}) + '\n'); p.stdin.flush()
-seen = {'denied': [], 'results': []}
+seen = {'denied': [], 'results': [], 'final': ''}
 deadline = time.time() + 120
 for line in p.stdout:
     try: j = json.loads(line)
@@ -29,7 +31,8 @@ for line in p.stdout:
     if j.get('type') == 'user':
         for c in j['message'].get('content', []):
             if isinstance(c, dict) and c.get('type') == 'tool_result': seen['results'].append(str(c.get('content'))[:300])
-    if j.get('type') == 'result' or time.time() > deadline: break
+    if j.get('type') == 'result': seen['final'] = str(j.get('result', '')); break
+    if time.time() > deadline: break
 p.kill()
 print('LIVE-RESULT ' + json.dumps(seen))
 '''
@@ -45,14 +48,14 @@ class RealClaudeProgram(unittest.TestCase):
             if os.environ.get('FRIDAY_REQUIRE_LIVE') == '1': self.fail('the claude program was not found on this Mac')
             self.skipTest('the claude program is not installed here')
 
-    def run_task(self, command_tail, levels=None):
+    def run_task(self, command_tail, levels=None, **mock):
         home = tempfile.mkdtemp(prefix='friday-live-'); self.addCleanup(shutil.rmtree, home, True)
         conf = os.path.join(home, '.config', 'atticus'); os.makedirs(conf)
         port = free_port()
         Path(conf, 'settings.json').write_text(json.dumps({'apiBase': f'http://127.0.0.1:{port}', 'apiModel': 'claude-haiku-5-5', 'agentUserTools': False}))
         if levels: Path(conf, 'approvals.json').write_text(json.dumps({'levels': levels, 'agents': {}}))
         env = {**os.environ, 'HOME': home, 'ATTICUS_DIR': conf, 'ATTICUS_CLAUDE': CLAUDE, 'ATTICUS_CLIENT': 'claude',
-               'MOCK_CMD': f'{HELPER} {command_tail}'}
+               'MOCK_CMD': f'{HELPER} {command_tail}', **mock}
         for key in ('ATTICUS_AGENT', 'ATTICUS_ASK', 'ATTICUS_COMMIT', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'): env.pop(key, None)
         api = subprocess.Popen([sys.executable, str(ROOT / 'tests' / 'mock_claude_api.py'), str(port)], env=env)
         self.addCleanup(api.kill)
@@ -81,6 +84,29 @@ class RealClaudeProgram(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(conf, 'answers')) and any(n.endswith('.q') for n in os.listdir(os.path.join(conf, 'answers'))))
         routines = Path(conf, 'routines.json')
         self.assertTrue(not routines.exists() or json.loads(routines.read_text() or '[]') == [], 'a routine was saved')
+
+
+    def test_the_resume_agent_reads_her_files_with_nobody_asked(self):
+        # Her rules and base resume sit in the task's own folder, and the finished resume comes back in the reply: nothing
+        # in the job needs a file write or a command, so no approval card can hold it up at 10 PM.
+        base = '\\documentclass{article}\n\\begin{document}\nAmber, sales.\n\\end{document}\n'
+        folder_of = lambda conf: os.path.join(conf, 'agents', 'ab' * 16)
+        final = '[resume-job {"company": "Acme", "role": "AE"}]\n```latex\n' + base + '```'
+        seen, conf = self.run_task('', MOCK_TOOL='Read', MOCK_FINAL=final, LIVE_SEED=json.dumps({'resume-inputs/base resume.tex': base}),
+                                   MOCK_INPUT=json.dumps({'file_path': '__FOLDER__/resume-inputs/base resume.tex'}))
+        self.assertEqual(seen['denied'], [], seen)
+        self.assertIn('Amber, sales.', ' '.join(seen['results']), seen)
+        self.assertFalse(os.path.exists(os.path.join(conf, 'answers')) and any(n.endswith('.q') for n in os.listdir(os.path.join(conf, 'answers'))), 'something asked')
+        path, problem = a_deliver({'directory': folder_of(conf), 'resumeJob': {'title': 'AE | Acme'}}, seen['final'])
+        self.assertEqual(problem, ''); self.assertEqual(Path(path).read_text(), base)
+
+
+def a_deliver(row, reply):
+    """resume_deliver from the helper under test, saving into a scratch Resumes folder."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('friday_deliver', HELPER); a = importlib.util.module_from_spec(spec); spec.loader.exec_module(a)
+    a.RESUME_HOME = tempfile.mkdtemp(prefix='friday-resumes-')
+    return a.resume_deliver(row, reply)
 
 
 if __name__ == '__main__':
