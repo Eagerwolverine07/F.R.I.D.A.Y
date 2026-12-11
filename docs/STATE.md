@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-11 (spoken watch announcement on branch `claude/project-thread-qcrog1`, built on the resume-agent branch; not installed yet. The Mac runs df9c652 of `claude/project-thread-7r2omq`, matched by atticus.py's checksum).
+Updated by whichever session changes it. Last updated: 2026-12-11 (Claude-thread watches follow the ticking timer, branch `claude/project-thread-qcrog1`, not yet installed; the Mac runs 5946a16 of that branch, which passed `Test F.R.I.D.A.Y Watch Announce.command` at 16:40 local).
 
 ## Installed on his Mac
 
@@ -189,7 +189,7 @@ start from this one (or from main once it is merged). Tests: `tests/test_signing
 Test file: `Fix F.R.I.D.A.Y Screen Permission.command` (project files, screen-permission/): installs, clears the stale
 grants (`tccutil reset All com.atticus.app`), reopens setup for her clicks, then reinstalls once more to prove the grant survives.
 
-## Window watches say "Boss, your <task> is done." (branch `claude/project-thread-qcrog1`, not merged, not yet installed)
+## Window watches say "Boss, your <task> is done." (branch `claude/project-thread-qcrog1`, not merged; 5946a16 installed and passed 2026-12-11)
 Built on `claude/project-thread-7r2omq` (so it carries the resume agent, "Done, boss", the tool fix and the permissions fix).
 Evidence (her log.jsonl, 2026-12-11 00:20-00:24 UTC): "let me know when Claude finishes" started
 `--watch "Claude" "Build two background agents" gone "Running a command" "Tell the user Claude has finished..."`. It fired at
@@ -204,3 +204,13 @@ New `--name "<task>"` on `--watch` (the AI is told to add 2-5 words) gives "Boss
 (`TELL_ONLY`: tell/notify/let ... know/say/announce) is no longer run. The Watch line of the system prompt was rewritten 2 characters
 shorter, because the prompt is at its 11,200 budget. Tests: `tests/test_watch_announce.py`.
 Test file: `Test F.R.I.D.A.Y Watch Announce.command` (project files, watch-announce/).
+- **Claude-thread watches follow the ticking timer (same branch, 6d05bf3, not yet installed).** After installing, Amber found it
+  "said too early and then too late". Evidence: her 17:05 watch was `--watch "Claude" "Claude" gone "Contemplating"`; Claude's
+  status word changes every few seconds, so it fired at once, and nothing was watching when the thread really ended. A 6-minute
+  recording of her Claude window (`Record Claude Window.command`, OCR via `Atticus --text`) showed a short status line ending in a
+  ticking timer ("Running a command on your computer 31s", "Tinkering 3s") in every working reading but one, and in none of the 25
+  readings after. (`--hands see` from a double-click file is refused Accessibility, so the Stop/Send icons could not be read.)
+  Now any watch whose app name contains "claude" ignores the phrase: working = a line of 70 characters or fewer ending in
+  `Ns`/`Nm Ns`/`Nm` whose value changed since the last reading; done = 3 readings in a row (about 15 s) with none, after it was seen
+  working, or 12 readings (1 minute) if it never was. Her readings are the test fixture (`tests/fixtures/claude_window_readings.json`).
+  Limit: it reads whichever thread the Claude window is showing.
