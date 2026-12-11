@@ -144,5 +144,11 @@ Agent 1 is the resume agent; agent 2 is not named yet.
   the LaTeX in its reply, so no approval card can stop it; `resume_deliver` saves "Company - Role - date.tex" into
   `F.R.I.D.A.Y Resumes`, never overwriting. No file or a broken document is a spoken failure. Setup missing: she is told
   what to put where. Agreed with Amber: one side-by-side test against her Claude project before relying on it.
+- Her rules (pasted 2026-12-11, saved as `My rules/rules.md`) need a master .tex AND a "brain dump" file (required by name),
+  run a 7-step workflow, and output only the inside of the document: `resume_latex` puts the master's preamble back.
+  `resume_check` measures every bullet as printed for her four roles (Bank of America 5, CIBC 5, Calmcare 4 at 110-120
+  characters; Sonic Biochem 2 at 165-175, our reading of "175"), plus no semicolons or dashes; misses go back to the agent as a
+  queued follow-up (like a retry) up to `RESUME_FIXES` = 2 times, then it saves anyway and says what still breaks. Steps 1, 2
+  and 7 are saved as "<name> - fit report.md"; the spoken line includes "Fit went from A to B".
 - Tests: `tests/test_announce.py`, `tests/test_resume_agent.py`, live case in `tests/test_agent_tools_live.py`.
   Test file: `Test F.R.I.D.A.Y Resume Agent.command` (project files, resume-agent/).

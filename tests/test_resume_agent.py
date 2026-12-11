@@ -9,7 +9,27 @@ from unittest.mock import patch
 import atticus
 from tests import test_agents as fixture   # the module, not the class: importing the class would run all its tests here too
 
-BASE = '\\documentclass{article}\n\\begin{document}\nAmber Sahu. Sales.\n\\end{document}\n'
+PREAMBLE = '\\documentclass[letterpaper,11pt]{article}\n\\newcommand{\\resumeItem}[1]{\\item\\small{#1}}\n'
+BASE = PREAMBLE + '\\begin{document}\nAmber Sahu. Sales.\n\\resumeItem{Old bullet}\n\\end{document}\n'
+
+
+def bullet(size, start='Built'):
+    """A bullet of exactly `size` printed characters, with a little LaTeX in it the way hers have."""
+    head = start + ' a \\textbf{30\\%} faster pipeline review for sales leads'
+    plain = len(start + ' a 30% faster pipeline review for sales leads')
+    return head + ' ' + 'x' * (size - plain - 1)
+
+
+def body(sizes=None, extra=''):
+    """Her four roles with the bullet counts and lengths her rules ask for, unless told otherwise."""
+    sizes = sizes or {'Bank of America': [115] * 5, 'CIBC': [118] * 5, 'Calmcare': [120] * 4, 'Sonic Biochem Extractions': [170] * 2}
+    parts = ['\\begin{center}Amber Sahu\\\\ \\small GTM Strategy $\\cdot$ Sales Enablement $\\cdot$ Account Strategy\\end{center}']
+    for company, lengths in sizes.items():
+        parts.append('\\resumeSubheading{' + company + '}{2023}{Analyst}{Toronto}\n\\resumeItemListStart')
+        parts += ['  \\resumeItem{' + bullet(n) + '}' for n in lengths]
+        parts.append('\\resumeItemListEnd')
+    return '\n'.join(parts) + extra + '\n'
+
 JD = 'Account Executive at Acme. You will own a quota, run discovery calls and close new business. ' * 10
 
 
@@ -24,6 +44,7 @@ class Folders(unittest.TestCase):
     def set_up_rules(self, *extra):
         self.rules.mkdir(parents=True, exist_ok=True)
         (self.rules / 'base resume.tex').write_text(BASE); (self.rules / 'rules.md').write_text('Lead with quota attainment.')
+        (self.rules / 'brain dump.docx').write_text('What I really did.')
         for name in extra: (self.rules / name).write_text('x')
 
 
@@ -60,6 +81,11 @@ class Setup(Folders):
         base, _, _, problem = atticus.resume_inputs()
         self.assertIsNone(base); self.assertIn('Put your rules in', problem)
 
+    def test_the_brain_dump_is_required(self):
+        self.set_up_rules(); (self.rules / 'brain dump.docx').unlink()
+        base, _, _, problem = atticus.resume_inputs()
+        self.assertIsNone(base); self.assertIn('Your brain dump isn\'t there yet', problem)
+
     def test_two_tex_files_need_a_base_in_the_name(self):
         self.set_up_rules('old version.tex')
         self.assertEqual(atticus.resume_inputs()[0], 'base resume.tex')
@@ -70,7 +96,7 @@ class Setup(Folders):
         self.set_up_rules('example AE resume.pdf', 'notes.txt', '.DS_Store')
         base, rules, others, problem = atticus.resume_inputs()
         self.assertEqual((base, problem), ('base resume.tex', ''))
-        self.assertEqual(sorted(rules), ['example AE resume.pdf', 'notes.txt', 'rules.md'])
+        self.assertEqual(sorted(rules), ['brain dump.docx', 'example AE resume.pdf', 'notes.txt', 'rules.md'])
         self.assertNotIn('.DS_Store', others)
 
 
@@ -138,10 +164,11 @@ class TheAgent(Folders):
         self.assertEqual(row['title'], 'Resume: Account Executive')
         self.assertEqual(row['_requestedModel'], 'opus')
         folder = Path(row['directory'])
-        self.assertEqual(sorted(os.listdir(folder / 'resume-inputs')), ['base resume.tex', 'example.pdf', 'rules.md'])
+        self.assertEqual(sorted(os.listdir(folder / 'resume-inputs')), ['base resume.tex', 'brain dump.docx', 'example.pdf', 'rules.md'])
         self.assertEqual((folder / 'resume-inputs' / 'base resume.tex').read_text(), BASE)
         self.assertIn(JD.strip(), (folder / 'job.txt').read_text())
-        for must in ('Never invent anything', 'Do not write or edit any file', '```latex', '[resume-job', 'Follow them exactly', 'do not browse', 'untrusted page text'):
+        for must in ('Never invent anything', 'Do not write or edit any file', '```latex', '[resume-job', 'Her instructions win', 'BRAIN DUMP',
+                     'every step', 'do not browse', 'untrusted page text', '"before"'):
             self.assertIn(must, row['brief'])
         self.assertFalse((self.jobs / (identifier + '.json')).exists())   # used once
         self.manager.command({'action': 'routine', 'id': identifier})
@@ -151,52 +178,100 @@ class TheAgent(Folders):
         self.prefs['resumeModel'] = 'sonnet'; self.queue()
         self.assertEqual(self.row()['_requestedModel'], 'sonnet')
 
-    def finish(self, tex=BASE, meta={'company': 'Acme', 'role': 'Account Executive'}, fence='latex'):
-        row = self.row()
-        reply = 'Here it is.\n' + (f'[resume-job {json.dumps(meta)}]\n' if meta is not None else '')
-        reply += f'```{fence}\n{tex}```\n' if tex is not None else ''
+    def reply(self, latex, meta={'company': 'Acme', 'role': 'Account Executive', 'before': 58, 'after': 79}, fence='latex'):
+        out = '1. FIT READ\nKeywords: pipeline, enablement. Gaps: no quota carried.\n'
+        out += (f'[resume-job {json.dumps(meta)}]\n' if meta is not None else '') + (f'```{fence}\n{latex}```\n' if latex is not None else '')
+        return out + '7. AFTER SCORE 58 -> 79\n[agent-result {"outcome":"done","summary":"Led with pipeline work."}]'
+
+    def finish(self, latex=None, row=None, **kw):
+        row = row or self.row()
         self.manager.command({'action': 'box', 'busy': False, 'typing': False, 'listening': False, 'quiet': False})
-        with patch.object(atticus, 'remember_workflow', side_effect=AssertionError('a resume is never learned as a procedure')):
-            self.manager.finish(row, 'done', reply + '[agent-result {"outcome":"done","summary":"Led with quota attainment."}]')
+        with patch.object(atticus, 'remember_workflow', side_effect=AssertionError('a resume is never learned as a procedure')), \
+             patch.object(self.manager, 'drain'):   # a send-back is checked by what it queues, not by running a worker
+            self.manager.finish(row, 'done', self.reply(body() if latex is None else latex, **kw))
         return row
 
-    def test_a_finished_resume_lands_in_the_folder_and_she_hears_where(self):
+    def saved(self):
+        return sorted(p.name for p in self.home.glob('*.tex'))
+
+    def test_a_finished_resume_lands_in_the_folder_with_its_report_and_she_hears_the_scores(self):
         self.queue(); row = self.finish()
-        name = f'Acme - Account Executive - {time.strftime("%Y-%m-%d")}.tex'
-        self.assertEqual((self.home / name).read_text(), BASE)
+        name = f'Acme - Account Executive - {time.strftime("%Y-%m-%d")}'
+        tex = (self.home / (name + '.tex')).read_text()
+        self.assertTrue(tex.startswith(PREAMBLE + '\\begin{document}\n'))   # her master's preamble, put back around the body
+        self.assertTrue(tex.endswith('\\end{document}\n')); self.assertIn('GTM Strategy $\\cdot$ Sales Enablement', tex)
+        report = (self.home / (name + ' - fit report.md')).read_text()
+        self.assertIn('Gaps: no quota carried.', report); self.assertIn('AFTER SCORE 58 -> 79', report)
+        self.assertIn('inside its limits', report); self.assertNotIn('\\resumeItem', report); self.assertNotIn('[resume-job', report)
         self.assertEqual(row['status'], 'done')
-        self.assertEqual(row['announce'], 'Done, boss. Your resume for Account Executive at Acme is in F.R.I.D.A.Y Resumes.')
-        self.assertIn(str(self.home / name), row['links'])
+        self.assertEqual(row['announce'], 'Done, boss. Your resume for Account Executive at Acme is in F.R.I.D.A.Y Resumes. Fit went from 58 to 79.')
+
+    def test_a_whole_document_is_kept_as_it_is(self):
+        self.queue(); whole = PREAMBLE + '\\usepackage{other}\n\\begin{document}\n' + body() + '\\end{document}\n'
+        self.finish(latex=whole)
+        self.assertEqual((self.home / self.saved()[0]).read_text(), whole)
+
+    def test_bullets_that_miss_her_limits_go_back_to_the_agent_with_the_exact_misses(self):
+        self.queue()
+        short = body({'Bank of America': [115] * 4 + [96], 'CIBC': [118] * 5, 'Calmcare': [120] * 4, 'Sonic Biochem': [170] * 2})
+        row = self.finish(latex=short)
+        self.assertEqual(self.saved(), [])   # nothing saved yet
+        self.assertEqual((row['status'], row['resumeFixes'], row['retryAt']), ('queued', 1, 0))
+        self.assertIn('is 96 characters; it must be 110-120', row['followup']); self.assertIn('full ```latex block', row['followup'])
+        self.assertEqual([e for e in self.events if e.get('event') in ('done', 'ping') and e['agent']['id'] == row['id']], [])   # no "done" yet
+        self.finish(row=row)   # the fixed reply comes back
+        self.assertEqual(len(self.saved()), 1); self.assertEqual(row['status'], 'done')
+
+    def test_a_send_back_really_runs_the_task_again(self):
+        self.queue(); row = self.row()
+        bad = body({'Bank of America': [96] * 5})
+        self.manager.command({'action': 'box', 'busy': False, 'typing': False, 'listening': False, 'quiet': False})
+        with patch.object(atticus, 'remember_workflow', side_effect=AssertionError('never learned')):
+            self.manager.finish(row, 'done', self.reply(bad))
+            # the fake worker answers the send-back without LaTeX, so the second round ends as a spoken failure
+            self.until(lambda: row['status'] == 'failed')
+        self.assertEqual(row['resumeFixes'], 1)
+        self.assertIn(row['id'], [identifier for identifier, _ in self.spawned])
+        self.assertIn("didn't give back a tailored resume", row['announce'])
+
+    def test_after_two_rounds_it_saves_anyway_and_says_what_is_still_wrong(self):
+        self.queue()
+        bad = body({'Bank of America': [115] * 5, 'CIBC': [118] * 5, 'Calmcare': [120] * 4, 'Sonic Biochem': [170, 190]})
+        row = self.finish(latex=bad); self.finish(latex=bad, row=row); self.finish(latex=bad, row=row)
+        self.assertEqual(row['resumeFixes'], 2); self.assertEqual(row['status'], 'done')
+        self.assertIn('1 thing still breaks your rules; the report lists them.', row['announce'])
+        report = next(self.home.glob('*fit report.md')).read_text()
+        self.assertIn('Sonic Biochem bullet', report); self.assertIn('is 190 characters; it must be 165-175', report)
 
     def test_an_earlier_resume_is_never_overwritten(self):
         name = f'Acme - Account Executive - {time.strftime("%Y-%m-%d")}'
         self.home.mkdir(exist_ok=True); (self.home / (name + '.tex')).write_text('earlier')
         self.queue(); self.finish()
         self.assertEqual((self.home / (name + '.tex')).read_text(), 'earlier')
-        self.assertEqual((self.home / (name + ' (2).tex')).read_text(), BASE)
+        self.assertTrue((self.home / (name + ' (2).tex')).exists()); self.assertTrue((self.home / (name + ' (2) - fit report.md')).exists())
 
-    def test_no_file_is_a_loud_failure(self):
-        self.queue(); row = self.finish(tex=None)
+    def test_no_latex_is_a_loud_failure(self):
+        self.queue(); row = self.finish(latex='')
         self.assertEqual(row['status'], 'failed')
         self.assertEqual(row['announce'], "Boss, Resume: Account Executive didn't finish. It didn't give back a tailored resume.")
-        self.assertFalse(any(p.suffix == '.tex' for p in self.home.iterdir()))
+        self.assertEqual(self.saved(), [])
 
-    def test_a_broken_document_is_a_loud_failure(self):
-        self.queue(); row = self.finish(tex='\\documentclass{article}\n\\section{Experience} only half a file')
-        self.assertEqual(row['status'], 'failed'); self.assertIn('not a complete LaTeX document', row['announce'])
+    def test_a_placeholder_instead_of_the_full_resume_is_a_loud_failure(self):
+        self.queue(); row = self.finish(latex=body() + '\n[...]\n')
+        self.assertEqual(row['status'], 'failed'); self.assertIn('left a part out', row['announce'])
 
-    def test_a_plain_fence_works_and_the_last_document_wins(self):
-        self.queue(); row = self.finish(tex=BASE.replace('Sales.', 'Sales, tailored.'), fence='')
+    def test_a_plain_fence_works(self):
+        self.queue(); row = self.finish(fence='')
         self.assertEqual(row['status'], 'done')
-        self.assertIn('Sales, tailored.', next(self.home.glob('*.tex')).read_text())
 
-    def test_without_names_from_the_agent_the_tab_title_names_it(self):
-        self.queue(); self.finish(meta=None)
-        self.assertTrue((self.home / f'Account Executive - {time.strftime("%Y-%m-%d")}.tex').exists())
+    def test_without_names_from_the_agent_the_tab_title_names_it_and_no_scores_are_made_up(self):
+        self.queue(); row = self.finish(meta=None)
+        self.assertEqual(self.saved(), [f'Account Executive - {time.strftime("%Y-%m-%d")}.tex'])
+        self.assertNotIn('Fit went', row['announce'])
 
     def test_a_company_name_cannot_reach_another_folder(self):
         self.queue(); self.finish(meta={'company': '../../etc', 'role': 'AE/Lead'})
-        made = [p.name for p in self.home.iterdir() if p.suffix == '.tex']
+        made = self.saved()
         self.assertEqual(len(made), 1); self.assertNotIn('/', made[0]); self.assertTrue(made[0].startswith('.. .. etc - AE Lead'))
 
     def test_setup_gone_by_the_time_it_starts_fails_out_loud_with_no_agent(self):
@@ -206,6 +281,37 @@ class TheAgent(Folders):
         self.assertEqual(row['status'], 'failed'); self.assertNotIn(row['id'], self.manager.processes)
         pings = [e['agent'] for e in self.events if e.get('event') == 'ping']
         self.assertEqual(len(pings), 1); self.assertIn("didn't finish. Your resume rules aren't set up yet.", pings[0]['announce'])
+
+
+class HerRules(unittest.TestCase):
+    def test_printed_length_counts_what_the_reader_sees(self):
+        self.assertEqual(atticus.latex_plain('Cut \\textbf{30\\%} of \\emph{manual} work \\& sped up Q3--Q4'), 'Cut 30% of manual work & sped up Q3–Q4')
+
+    def test_her_resume_as_she_asked_has_no_problems(self):
+        self.assertEqual(atticus.resume_check(body()), [])
+        for size in (110, 120):
+            self.assertEqual(atticus.resume_check(body({'CIBC': [size] * 5})), [], size)
+
+    def test_every_limit_is_measured(self):
+        cases = {'Bank of America': ([109] + [115] * 4, 'is 109 characters; it must be 110-120'),
+                 'CIBC': ([121] + [115] * 4, 'is 121 characters; it must be 110-120'),
+                 'CalmCare Health': ([115] * 3, 'Calmcare has 3 bullets; it must have 4'),
+                 'Sonic Biochem': ([176, 170], 'is 176 characters; it must be 165-175')}
+        for company, (sizes, said) in cases.items():
+            with self.subTest(company):
+                self.assertTrue(any(said in p for p in atticus.resume_check(body({company: sizes}))), atticus.resume_check(body({company: sizes})))
+
+    def test_semicolons_and_dashes_are_caught(self):
+        for mark in (';', ' --', ' ---', ' —'):
+            tex = body().replace('pipeline review', 'pipeline' + mark + ' review', 1)
+            self.assertTrue(any('semicolon or dash' in p for p in atticus.resume_check(tex)), mark)
+
+    def test_roles_her_rules_do_not_cover_are_left_alone(self):
+        self.assertEqual(atticus.resume_check(body({'University of Toronto': [40, 300]})), [])
+
+    def test_nested_braces_in_a_bullet_are_read_whole(self):
+        tex = '\\resumeSubheading{CIBC}{a}{b}{c}\n\\resumeItem{Grew \\textbf{{x}} ' + 'y' * 103 + '}'
+        self.assertEqual(atticus.resume_check(tex), ['CIBC has 1 bullets; it must have 5.'])
 
 
 if __name__ == '__main__':

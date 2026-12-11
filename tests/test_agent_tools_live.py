@@ -89,7 +89,7 @@ class RealClaudeProgram(unittest.TestCase):
     def test_the_resume_agent_reads_her_files_with_nobody_asked(self):
         # Her rules and base resume sit in the task's own folder, and the finished resume comes back in the reply: nothing
         # in the job needs a file write or a command, so no approval card can hold it up at 10 PM.
-        base = '\\documentclass{article}\n\\begin{document}\nAmber, sales.\n\\end{document}\n'
+        base = '\\documentclass{article}\n\\begin{document}\nAmber, sales.\n\\resumeItem{Ran discovery}\n\\end{document}\n'
         folder_of = lambda conf: os.path.join(conf, 'agents', 'ab' * 16)
         final = '[resume-job {"company": "Acme", "role": "AE"}]\n```latex\n' + base + '```'
         seen, conf = self.run_task('', MOCK_TOOL='Read', MOCK_FINAL=final, LIVE_SEED=json.dumps({'resume-inputs/base resume.tex': base}),
