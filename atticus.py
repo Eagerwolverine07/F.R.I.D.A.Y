@@ -7542,6 +7542,28 @@ def copy_agent_skills(source, destination, visited=None):
         elif not os.path.lexists(target): os.symlink(path, target)
 
 
+ANNOUNCE_FRESH = 1800   # an announcement held longer than this (box busy, app restarted) is old news: the chip still shows it, unspoken
+
+
+def announce_line(row):
+    """What she says out loud when a background task ends, so Amber hears it without looking: "Done, boss." and the first
+    sentence of its summary, or that it did not finish and why. Links and markdown are dropped because they read badly aloud."""
+    def first(text, most=160):
+        text = re.sub(r'https?://\S*[^\s.,;:!?)]|[*_`#>\[\]]', '', str(text or ''))
+        text = re.sub(r'\s+([.,;:!?])', r'\1', ' '.join(text.split()))
+        sentence = re.match(r'(.+?[.!?])(?:\s|$)', text)
+        text = sentence[1] if sentence else text
+        return text if len(text) <= most else text[:most].rsplit(' ', 1)[0] + '…'
+    title = first(row.get('title') or 'Your task', 60).rstrip('.!?…') or 'Your task'
+    if row.get('status') == 'done':
+        said = first(row.get('summary'))
+        return 'Done, boss. ' + (said if said and said.lower().rstrip('.!') not in ('done', 'finished') else f'{title} is finished.')
+    if row.get('status') == 'failed':
+        why = first(row.get('step'))
+        return f"Boss, {title} didn't finish." + (' ' + why if why else '')
+    return ''
+
+
 def agent_ping_ready(box):   # the key pause and one-card-at-a-time wait live in Swift's tick, which rechecks every 0.1 s
     return not any(box.get(k) for k in ('busy', 'typing', 'listening', 'quiet'))
 
@@ -8163,8 +8185,12 @@ class Agents:
         if asking or page: self.keep_window(row)   # its pick continues there, or its card opens the tab it worked in
         self.stop_process(row['id']); self.save(row)
         if not (asking or page): threading.Thread(target=close_agent_window, args=(row['directory'],), daemon=True).start()
+        # said aloud once the box is free (pump_ping); a failure is announced too, or a background task could fail unheard
+        row['announce'] = announce_line(row) if pref('announceDone', True) else ''
         if row['status'] == 'done':
             self.emit({'event': 'done', 'agent': row}); self.pings.append(row['id']); self.pump_ping()
+        elif row['status'] == 'failed' and row['announce']:
+            self.pings.append(row['id']); self.pump_ping()
         self.drain()
         if asking and picked: self.command({'action': 'answer', 'id': row['id'], 'question': pending['_a'], 'answer': picked})
 
@@ -8193,7 +8219,9 @@ class Agents:
             identifier = self.pings.pop(0)
             row = self.rows.get(identifier)
             if row and not row.get('seen') and row.get('pinged') != row.get('ended'):   # once per run (its end time), across restarts
-                row['pinged'] = row.get('ended'); self.save(row); self.emit({'event': 'ping', 'agent': row})
+                row['pinged'] = row.get('ended'); self.save(row)
+                stale = time.time() - (row.get('ended') or 0) > ANNOUNCE_FRESH
+                self.emit({'event': 'ping', 'agent': {**row, 'announce': ''} if stale else row})
 
     def drain(self):
         if self.closed: return

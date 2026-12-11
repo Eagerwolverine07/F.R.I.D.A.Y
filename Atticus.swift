@@ -3162,6 +3162,13 @@ final class App: NSObject, WKScriptMessageHandler {
         let saveCredits = elevenOn && words.count > 700 && eleven["long"] as? Bool != true   // a briefing would use a big share of the free month
         if studioOn && !saveCredits { studioSpeak(words, fallback: mac) } else { mac() }
     }
+    // A background task ended: say so out loud. speak() cuts off whatever is playing, so wait until she is not talking,
+    // listening or answering; after two minutes the chip and notification are enough and the line is dropped.
+    func announce(_ line: String, until: Date = Date().addingTimeInterval(120)) {
+        let occupied = busy || engine.isRunning || voice?.isRunning == true || studioPending || fillerPlayer.playing || drawing.voice?.isRunning == true
+        if occupied { if Date() < until { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.announce(line, until: until) } }; return }
+        speak(line)
+    }
     func linger(_ s: Double) -> Double { s * (["short": 0.5, "long": 2][Prefs.str("linger")] ?? 1) }
     func clearPointContext() {
         if let path = pointContext?["image"] as? String { try? FileManager.default.removeItem(atPath:path) }
@@ -4977,9 +4984,13 @@ final class AgentPanels: NSObject, WKScriptMessageHandler {
             } else if kind == "done" {
                 if row["destination"] as? String == "meeting" { meeting.acceptAgent(row) }
                 if quiet || row["routine"] != nil { notify(row); rows[id]?["notified"] = true; send(["action":"notified","id":id]) }
-            } else if kind == "ping", row["status"] as? String == "done" {   // atticus.py holds it while the box is busy, typing, listening or quiet
-                if quiet { if row["notified"] as? Bool != true { notify(row); rows[id]?["notified"] = true; send(["action":"notified","id":id]) } }
-                else { expand(id) }
+            } else if kind == "ping" {   // atticus.py holds it while the box is busy, typing, listening or quiet
+                // "Done, boss." (or why it failed): atticus.py writes the line and leaves it empty when it is old news
+                if let line = row["announce"] as? String, !line.isEmpty, !quiet { app.announce(line) }
+                if row["status"] as? String == "done" {
+                    if quiet { if row["notified"] as? Bool != true { notify(row); rows[id]?["notified"] = true; send(["action":"notified","id":id]) } }
+                    else { expand(id) }
+                }
             } else if kind == "steered" {   // the user spoke to this agent from the box: its chip comes back and says what it heard
                 dismissed.remove(id); ensureShelf(); js("shelf","state",row); js("view","state",row); js("shelf","visible",true)
                 if !quiet { shelf?.orderFrontRegardless() }
