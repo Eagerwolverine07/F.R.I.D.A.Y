@@ -8866,6 +8866,24 @@ func openedSystemUI(_ before: [String:String]) -> String? {
     let added = systemUI().filter { before[$0.key] != $0.value }.values.sorted()
     return added.isEmpty ? nil : "New system UI: " + added.joined(separator:"; ") + ". UI opened; user interaction may be required. This does not confirm the requested task completed. Inspect with --look before describing controls or claiming success."
 }
+// F.R.I.D.A.Y: `open -n -W Atticus.app --args --perms <file>` writes which permissions macOS gives this exact build.
+// Started through `open`, macOS judges Atticus itself; run from Terminal it would judge Terminal instead.
+// "screenWorks" really asks for the screen, because the Settings switch can show on for an older build.
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--perms" {
+    _ = NSApplication.shared   // ScreenCaptureKit needs a window-server connection
+    var screenWorks = false
+    let done = DispatchSemaphore(value: 0)
+    Task {
+        defer { done.signal() }
+        screenWorks = (try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)) != nil
+    }
+    _ = done.wait(timeout: .now() + 10)
+    let perms: [String: Bool] = ["screen": CGPreflightScreenCaptureAccess(), "screenWorks": screenWorks, "ax": AXIsProcessTrusted(),
+                                 "mic": AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+                                 "speech": SFSpeechRecognizer.authorizationStatus() == .authorized]
+    let data = (try? JSONSerialization.data(withJSONObject: perms)) ?? Data()
+    exit((try? data.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))) != nil ? 0 : 1)
+}
 if CommandLine.arguments.dropFirst() == ["--system-ui"] {
     if let data = try? JSONSerialization.data(withJSONObject:systemUI()) { print(String(decoding:data,as:UTF8.self)) }; exit(0)
 }

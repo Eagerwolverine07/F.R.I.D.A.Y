@@ -41,22 +41,10 @@ cat > "$APP/Contents/Info.plist" <<P
 </dict></plist>
 P
 mv "$STAGE/Atticus" "$APP/Contents/MacOS/Atticus"
-# With a code-signing identity named "Atticus Local Signing" in the keychain, macOS keeps permissions across
-# rebuilds and auto-updates; ad hoc signing would ask for every permission again after each one. So make it once.
-ID=$(security find-identity -p codesigning | awk '/Atticus Local Signing/{print $2; exit}')
-if [ -z "$ID" ]; then
-  K=$(mktemp -d)
-  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 7300 -subj "/CN=Atticus Local Signing" -addext "extendedKeyUsage=critical,codeSigning" \
-    -addext "keyUsage=critical,digitalSignature" -keyout "$K/k.pem" -out "$K/c.pem" 2>/dev/null &&
-  /usr/bin/openssl pkcs12 -export -inkey "$K/k.pem" -in "$K/c.pem" -out "$K/a.p12" -passout pass:atticus 2>/dev/null &&
-  security import "$K/a.p12" -P atticus -T /usr/bin/codesign >/dev/null 2>&1 || true   # fails quietly: ad hoc still works
-  rm -rf "$K"
-  ID=$(security find-identity -p codesigning | awk '/Atticus Local Signing/{print $2; exit}')
-fi
-codesign -s "${ID:--}" --force "$APP" || {   # the keychain said no (a locked keychain, or "Deny" on its prompt): basic signing still works
-  echo "Could not use the Atticus signing key, so using basic signing. macOS may ask for permissions again."
-  codesign -s - --force "$APP"
-}
+# One home-made certificate signs every build, so macOS keeps Atticus's permissions across reinstalls
+# (basic signing changes the signature each time and silently voids them). tools/sign-app.sh explains.
+# Exit 3 there means it fell back to basic signing: it says so loudly, and the install still goes ahead.
+bash tools/sign-app.sh "$APP" || [ $? -eq 3 ]
 # register with macOS, or System Settings can't list it for permissions
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP"
 AGENT=~/Library/LaunchAgents/com.atticus.app.plist   # starts at login, restarts if it crashes (Quit stays quit)
