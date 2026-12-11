@@ -164,6 +164,9 @@ Agent 1 is the resume agent; agent 2 is not named yet.
   "run the resume tailoring agent on this job description" missed `RESUME_ASK`, so a general agent ran it and asked 10 times.
   Now resume agents run with `destination: 'resume'`: tools Read,Glob,Grep only (no Bash, so nothing can ask) at effort high,
   and `RESUME_ASK` also matches "resume tailoring". Live test proves the real `claude` is never offered Bash.
+- One step, Sonnet (2026-12-11, her choice): her text files (.tex/.md/.txt) and the job description go into the agent's first
+  message whole (`resume_brief(..., files)`), so it answers in one step instead of opening files (her Opus run: 8 steps, about
+  $0.55 API-equivalent on her plan). Word/PDF inputs are still opened with Read. Model default `sonnet` (pref `resumeModel`).
 - Output folder: `~/Desktop/Agent resumes` (her choice, 2026-12-11); inputs stay in `~/Documents/F.R.I.D.A.Y Resumes/My rules`.
   macOS asks once before Atticus may write on the Desktop; a refusal is a spoken failure naming Files and Folders.
 - Tests: `tests/test_announce.py`, `tests/test_resume_agent.py`, live case in `tests/test_agent_tools_live.py`.

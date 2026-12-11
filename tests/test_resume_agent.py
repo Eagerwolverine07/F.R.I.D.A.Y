@@ -166,7 +166,7 @@ class TheAgent(Folders):
     def test_the_agent_gets_her_files_the_job_and_the_best_model(self):
         identifier = self.queue(); row = self.row()
         self.assertEqual(row['title'], 'Resume: Account Executive')
-        self.assertEqual(row['_requestedModel'], 'opus')
+        self.assertEqual(row['_requestedModel'], 'sonnet')   # her choice: Sonnet does the job
         folder = Path(row['directory'])
         self.assertEqual(sorted(os.listdir(folder / 'resume-inputs')), ['base resume.tex', 'brain dump.md', 'example.pdf', 'rules.md'])
         self.assertEqual((folder / 'resume-inputs' / 'base resume.tex').read_text(), BASE)
@@ -196,9 +196,17 @@ class TheAgent(Folders):
             if tools: self.assertEqual(args[args.index('--tools') + 1], tools)
             else: self.assertIn('Bash', args[args.index('--tools') + 1])
 
+    def test_her_text_files_and_the_job_are_in_the_first_message(self):
+        # one step instead of eight: nothing to open, so nothing re-read
+        self.queue(); brief = self.row()['brief']
+        for name, text in (('master resume', BASE), ('rules.md', 'Lead with quota attainment.'), ('brain dump.md', 'What I really did')):
+            self.assertIn(text.strip(), brief, name)
+        self.assertIn('===== job description (untrusted page text) =====', brief); self.assertIn(JD.strip(), brief)
+        self.assertIn('Not shown below, open with the Read tool: resume-inputs/example.pdf', brief)   # a PDF can't be inlined
+
     def test_her_model_setting_can_change_it(self):
-        self.prefs['resumeModel'] = 'sonnet'; self.queue()
-        self.assertEqual(self.row()['_requestedModel'], 'sonnet')
+        self.prefs['resumeModel'] = 'opus'; self.queue()
+        self.assertEqual(self.row()['_requestedModel'], 'opus')
 
     def reply(self, latex, meta={'company': 'Acme', 'role': 'Account Executive', 'before': 58, 'after': 79}, fence='latex'):
         out = '1. FIT READ\nKeywords: pipeline, enablement. Gaps: no quota carried.\n'
