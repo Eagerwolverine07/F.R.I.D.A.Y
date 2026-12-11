@@ -204,7 +204,7 @@ class TheAgent(Folders):
         self.assertIn('Gaps: no quota carried.', report); self.assertIn('AFTER SCORE 58 -> 79', report)
         self.assertIn('inside its limits', report); self.assertNotIn('\\resumeItem', report); self.assertNotIn('[resume-job', report)
         self.assertEqual(row['status'], 'done')
-        self.assertEqual(row['announce'], 'Done, boss. Your resume for Account Executive at Acme is in F.R.I.D.A.Y Resumes. Fit went from 58 to 79.')
+        self.assertEqual(row['announce'], 'Done, boss. Your resume for Account Executive at Acme is in Agent resumes on your Desktop. Fit went from 58 to 79.')
 
     def test_a_whole_document_is_kept_as_it_is(self):
         self.queue(); whole = PREAMBLE + '\\usepackage{other}\n\\begin{document}\n' + body() + '\\end{document}\n'
@@ -242,6 +242,20 @@ class TheAgent(Folders):
         self.assertIn('1 thing still breaks your rules; the report lists them.', row['announce'])
         report = next(self.home.glob('*fit report.md')).read_text()
         self.assertIn('Sonic Biochem bullet', report); self.assertIn('is 190 characters; it must be 165-175', report)
+
+    def test_her_desktop_folder_is_where_they_go(self):
+        source = Path(atticus.__file__).read_text()
+        self.assertIn("RESUME_HOME = os.path.join(HOME, 'Desktop', 'Agent resumes')", source)
+        self.assertIn("RESUME_RULES = os.path.join(HOME, 'Documents', 'F.R.I.D.A.Y Resumes', 'My rules')", source)
+
+    def test_a_refused_desktop_is_said_out_loud(self):
+        self.queue(); real = os.makedirs
+        def refuse(path, *a, **k):
+            if str(path) == str(self.home): raise PermissionError(1, 'Operation not permitted')
+            return real(path, *a, **k)
+        with patch.object(atticus.os, 'makedirs', side_effect=refuse): row = self.finish()
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn("macOS didn't let me save into", row['announce']); self.assertIn('Files and Folders', row['announce'])
 
     def test_an_earlier_resume_is_never_overwritten(self):
         name = f'Acme - Account Executive - {time.strftime("%Y-%m-%d")}'

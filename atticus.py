@@ -6348,8 +6348,8 @@ def routine_wake():
 # rewrites her base resume by her own rules (the ones from her Claude project, kept word for word in "My rules"), and the
 # finished .tex is copied into the Resumes folder by this code, not by the agent: the agent never needs to write outside its
 # own folder, so no approval card stops it, and a missing or broken file is a loud failure instead of a quiet "done".
-RESUME_HOME = os.path.join(HOME, 'Documents', 'F.R.I.D.A.Y Resumes')
-RESUME_RULES = os.path.join(RESUME_HOME, 'My rules')
+RESUME_HOME = os.path.join(HOME, 'Desktop', 'Agent resumes')   # where she asked for them (2026-12-11)
+RESUME_RULES = os.path.join(HOME, 'Documents', 'F.R.I.D.A.Y Resumes', 'My rules')
 RESUME_JOBS = os.path.join(DIR, 'resume-jobs')
 RESUME_ASK = re.compile(r"\b(?:tailor|customi[sz]e|adapt|rewrite|tweak|redo|fit)\b(?:\s+\w+){0,2}?\s+(?:resume|résumé|cv)\b", re.I)
 RESUME_MIN_JD = 300   # less than this is a sign-in wall or a search page, not a job description
@@ -6524,11 +6524,16 @@ def resume_deliver(row, reply, problems=()):
     job = row.get('resumeJob') or {}
     company, role = clean(meta.get('company')), clean(meta.get('role')) or clean(re.split(r'\s+[|\-–—]\s+', job.get('title', ''))[0]) or 'Resume'
     stem = ' - '.join(x for x in (company, role, time.strftime('%Y-%m-%d')) if x)
-    os.makedirs(RESUME_HOME, exist_ok=True)
-    path, n = os.path.join(RESUME_HOME, stem + '.tex'), 2
-    while os.path.exists(path): path, n = os.path.join(RESUME_HOME, f'{stem} ({n}).tex'), n + 1   # never over an earlier version
-    with open(path + '.tmp', 'w') as f: f.write(tex)
-    os.replace(path + '.tmp', path)
+    try:
+        os.makedirs(RESUME_HOME, exist_ok=True)
+        path, n = os.path.join(RESUME_HOME, stem + '.tex'), 2
+        while os.path.exists(path): path, n = os.path.join(RESUME_HOME, f'{stem} ({n}).tex'), n + 1   # never over an earlier version
+        with open(path + '.tmp', 'w') as f: f.write(tex)
+        os.replace(path + '.tmp', path)
+    except OSError as error:   # macOS asks once before Atticus may write on the Desktop; a "Don't Allow" must be heard, not lost
+        where = RESUME_HOME.replace(HOME + os.sep, '').replace(os.sep, ' › ')
+        return '', (f"macOS didn't let me save into {where}, so allow Atticus under System Settings, Privacy and Security, Files and Folders."   # one sentence: only the first is said aloud
+                    if isinstance(error, PermissionError) else f"I couldn't save into {where}: {error.strerror or error}.")
     # her Steps 1, 2 and 7 (fit read, tagline, before and after scores) are half the value: kept beside the .tex
     analysis = re.sub(r'```(?:latex|tex)?[ \t]*\n.*?```', '(LaTeX saved in the .tex file)', agent_visible_text(reply), flags=re.S)
     analysis = re.sub(r'\[resume-job\s+\{.*?\}\s*\]', '', analysis, flags=re.S).strip()
@@ -8409,7 +8414,7 @@ class Agents:
             if problem: row.update(status='failed', step=problem, errorKind='other'); self.save(row)
             else:
                 scores = row.get('resumeScores')
-                said = f'Your resume for {row["resumeFor"]} is in F.R.I.D.A.Y Resumes.' + (f' Fit went from {scores[0]} to {scores[1]}.' if scores else '')
+                said = f'Your resume for {row["resumeFor"]} is in Agent resumes on your Desktop.' + (f' Fit went from {scores[0]} to {scores[1]}.' if scores else '')
                 if problems: said += f' {len(problems)} thing{"s still break" if len(problems) != 1 else " still breaks"} your rules; the report lists them.'
                 row.update(summary=said, links=[saved] + row.get('links', []), changes=(row.get('changes', '') + '\nSaved: ' + saved).strip()); self.save(row)
         # said aloud once the box is free (pump_ping); a failure is announced too, or a background task could fail unheard
