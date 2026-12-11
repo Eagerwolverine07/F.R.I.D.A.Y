@@ -129,6 +129,9 @@ to match the album art.
 
 ## Resume agent and "Done, boss" (branch `claude/project-thread-7r2omq`, not merged, not yet installed)
 
+On 2026-12-11 the permissions fix (`claude/project-thread-0giin0`) was merged into this branch, so installing it keeps her
+permissions; `Test F.R.I.D.A.Y Resume Agent.command` fails loudly if the install is not signed with the Atticus certificate.
+
 Built on top of `claude/project-thread-fbj0fd` (the tool fix above), so installing this installs both. Amber asked on
 2026-12-11 for two background agents that "just do stuff" and then F.R.I.D.A.Y says "done, boss" (an early piece of Phase 3).
 Agent 1 is the resume agent; agent 2 is not named yet.
