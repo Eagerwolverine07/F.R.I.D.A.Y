@@ -98,6 +98,86 @@ class WatchSpeaks(unittest.TestCase):
         self.assertEqual(len(self.notes), 1)   # and the notification still shows
 
 
+READINGS = json.loads((Path(__file__).resolve().parent / 'fixtures' / 'claude_window_readings.json').read_text())   # her Mac, 2026-12-11 17:49-17:54, every ~7 s
+
+
+class ClaudeThreadTimer(unittest.TestCase):
+    """Her 17:05 watch waited for "Contemplating" to go: Claude's word changed within seconds, so it fired early, and nothing
+    was watching when the thread really finished. A Claude watch now follows the ticking status timer, whatever word was given."""
+    def setUp(self):
+        self.root = scratch_dir(self)
+        self.notes = []
+        for p in (patch.object(atticus.time, 'sleep'), patch.object(atticus, 'notify', side_effect=self.notes.append)):
+            p.start(); self.addCleanup(p.stop)
+
+    def replay(self, numbers, phrase='Contemplating', mode='gone'):
+        """Feeds her recorded readings in order; returns how many were read before it fired (None: it never fired)."""
+        reads = iter(numbers); used = []
+        def run(cmd, **kw):
+            n = next(reads, None)
+            if n is None: raise StopIteration
+            used.append(n); return subprocess.CompletedProcess(cmd, 0, stdout=READINGS[n])
+        try:
+            with patch.object(atticus.subprocess, 'run', side_effect=run):
+                atticus.watch('', '', 'Claude', 'Claude', mode, phrase, name='resume agent build')
+        except (StopIteration, RuntimeError): return None   # readings ran out: it was still waiting
+        return used[-1]
+
+    def test_the_timer_is_found_in_every_working_reading_and_no_finished_one(self):
+        working = {'03', '04', '05', '06', '07', '08', '09', '10', '36', '37', '38', '39', '41', '42', '43', '44'}
+        for n, text in READINGS.items():
+            self.assertEqual(atticus.claude_timer(text) is not None, n in working, (n, text))
+
+    def test_a_changing_status_word_no_longer_fires_it(self):
+        # the exact watch from 17:05 (word "Contemplating", mode gone), through a working stretch whose word keeps changing
+        self.assertIsNone(self.replay([f'{n:02}' for n in range(3, 11)]))
+        self.assertEqual(queued(self.root), [])
+
+    def test_it_fires_about_15_seconds_after_the_timer_goes(self):
+        self.assertEqual(self.replay([f'{n:02}' for n in range(3, 20)]), '13')   # 10 was the last timer: 11, 12, 13 without
+        self.assertEqual(queued(self.root), ['Boss, your resume agent build is done.'])
+        self.assertEqual(len(self.notes), 1)
+
+    def test_one_missed_reading_mid_work_does_not_fire_it(self):
+        self.assertIsNone(self.replay([f'{n:02}' for n in range(36, 45)]))   # 40 read no timer while still working
+        self.assertEqual(queued(self.root), [])
+
+    def test_unreadable_moments_never_count_toward_finished(self):
+        reads = iter([(0, READINGS['05']), (0, READINGS['06']), (1, ''), (1, ''), (0, READINGS['11']), (0, READINGS['12'])])
+        def run(cmd, **kw):
+            item = next(reads, None)
+            if item is None: raise StopIteration
+            return subprocess.CompletedProcess(cmd, item[0], stdout=item[1])
+        with patch.object(atticus.subprocess, 'run', side_effect=run), self.assertRaises((StopIteration, RuntimeError)):
+            atticus.watch('', '', 'Claude', '', 'gone', 'x')
+        self.assertEqual(queued(self.root), [])   # two failed reads plus one finished-looking one is not 15 s of finished
+
+    def test_a_thread_already_finished_is_announced_after_a_minute(self):
+        self.assertEqual(self.replay([f'{n:02}' for n in range(11, 35)]), '22')   # 12 readings, never working
+        self.assertEqual(queued(self.root), ['Boss, your resume agent build is done.'])
+
+    def test_the_same_timer_twice_is_text_on_screen_not_work(self):
+        frozen = READINGS['07']
+        with patch.object(atticus.subprocess, 'run', side_effect=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout=frozen)):
+            atticus.watch('', '', 'Claude', '', 'gone', 'x')
+        self.assertEqual(len(queued(self.root)), 1)   # a timer that never moves is not a working thread
+
+    def test_message_text_ending_in_seconds_is_not_a_timer(self):
+        long_line = 'The full test suite ran 1,485 tests and finished all of them in about 95s'
+        self.assertGreater(len(long_line), 70)
+        self.assertIsNone(atticus.claude_timer(long_line + '\nSteer this thread...'))
+        for line in (':: Running a command 1m 5s', 'Thinking 2m', 'Doing 1m5s'):
+            self.assertEqual(atticus.claude_timer('x\n' + line), line)
+
+    def test_other_apps_keep_their_phrase_watch(self):
+        with self.window_text('All set'):
+            atticus.watch('', '', 'Orca', '', 'gone', 'esc to interrupt')
+        self.assertIn('Orca: done.', self.notes[-1])
+
+    def window_text(self, text):
+        return patch.object(atticus.subprocess, 'run', side_effect=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout=text))
+
+
 class TheNameReachesTheWatcher(unittest.TestCase):
     def setUp(self):
         self.root = scratch_dir(self)

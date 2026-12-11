@@ -6656,12 +6656,25 @@ def watch_subject(name, app, words, what):
     return app or 'the thing you asked me to watch'   # a shell test (`what`) reads badly aloud
 
 
+# A working Claude thread always shows a status line with a ticking timer ("Running a command on your computer 31s",
+# "Tinkering 3s"); its word changes every few seconds and the line is gone once the thread is done. Recorded on her Mac
+# 2026-12-11: present in every reading while working, absent in all 25 readings after. A short line, so message text can't pass.
+CLAUDE_TIMER = re.compile(r'(?:^|\s)(?:\d+m\s?)?\d+s$|(?:^|\s)\d+m$')
+
+
+def claude_timer(text):
+    return next((line for line in (l.strip() for l in text.splitlines()) if len(line) <= 70 and CLAUDE_TIMER.search(line)), None)
+
+
 def watch(what, then, app='', words='', mode='', phrase='', name=''):
     """Free while it waits: every 5 s, a shell test (`what`, exit 0 = done) or one window's text read on this Mac. No AI;
     the AI runs again only for `then`. Every ending is said out loud as well as notified, so she hears it without looking."""
     subject = watch_subject(name, app, words, what)
     norm = lambda s: ' '.join(s.lower().split())
     phrase, hits, misses, end, last = norm(phrase), 0, 0, time.time() + 3 * 3600, None
+    # Claude threads: the AI used to guess a status word to wait on ("Contemplating", Dec 11 17:05), which changes within
+    # seconds, so the watch fired early and then nothing was watching when the thread really ended. Its timer is watched instead.
+    claude, seen_working = 'claude' in app.lower(), False
     while time.time() < end:
         if app:
             r = subprocess.run([APP, '--text', app, words], capture_output=True, text=True)
@@ -6672,14 +6685,21 @@ def watch(what, then, app='', words='', mode='', phrase='', name=''):
                 announce_later(f"Boss, I stopped watching {subject}: I can't read the {app} window. Keep it open on this desktop, not minimized.")
                 return notify(f"Stopped watching {app}: can't read its window. It must stay open on this desktop (covered is fine, minimized is not).")
             text = norm(r.stdout)
-            if mode == 'settled':   # done when the text stops changing: agents' busy words and timers change every second
+            if claude:   # working = a timer that moved since the last reading; the same value twice is just text on screen
+                timer = claude_timer(r.stdout) if not r.returncode else last
+                ticking, last = timer is not None and timer != last, timer
+                seen_working = seen_working or ticking
+                done = not r.returncode and not ticking
+            elif mode == 'settled':   # done when the text stops changing: agents' busy words and timers change every second
                 done, last = not r.returncode and bool(text) and text == last, text if not r.returncode else None
             else:
                 done = not r.returncode and (phrase in text) == (mode == 'shows')
         else:
             done = subprocess.run(['/bin/sh', '-c', what], capture_output=True).returncode == 0
         hits = hits + 1 if done else 0
-        if hits >= (4 if mode == 'settled' else 2):   # settled: 20 s unchanged; else twice in a row, so one bad read or flicker can't fire it
+        # Claude: 15 s with no ticking timer once it was seen working (a turn's first second has none yet); a thread that never
+        # showed one in a minute was already finished. Settled: 20 s unchanged. Else twice in a row, so one flicker can't fire it.
+        if hits >= ((3 if seen_working else 12) if claude else 4 if mode == 'settled' else 2):
             if then and TELL_ONLY.match(then): then = ''
             announce_later(f'Boss, {subject} is done.')
             notify(f'{app or what[:40]}: done.' + (f' Now: {then}' if then else ''))
