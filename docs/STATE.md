@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-10 (background-task tool fix on branch `claude/project-thread-fbj0fd`, not yet installed).
+Updated by whichever session changes it. Last updated: 2026-12-10 (background-task tool fix installed from branch `claude/project-thread-fbj0fd`; not merged).
 
 ## Installed on his Mac
 
@@ -100,7 +100,7 @@ nothing sends without a yes.
 - **Phase 2 is fully built.** Everything above is on `claude/project-thread-xf0sio`; the restart/repeat rules and voice
   approvals and the Activity view are installed and passed on the Mac; all of it was merged to main on 2026-12-10 (4fc3f8c). Next is roadmap v2 Phase 3, She speaks up.
 
-## Background tasks can use her helper (branch `claude/project-thread-fbj0fd`, not merged, not yet installed)
+## Background tasks can use her helper (branch `claude/project-thread-fbj0fd`, installed ec5482f, not merged)
 
 Done before Phase 3 at Amber's request. Evidence (her `agents/*/log.jsonl`, Nov 14-25): every helper read a background task
 made (`--read`, `--search`, `--history`; 16 of 16) was refused by Claude Code in 0 s "because it is running in don't ask mode",
@@ -116,7 +116,8 @@ task's unanswered card says "nobody answered... finish as needs-you" instead of 
 sends, opens or clicks still asks; approval levels unchanged. Still not covered: a non-helper command she approves to run
 outside the sandbox ("Run outside the safe folder?") is still refused by don't-ask mode after her yes (no evidence she hit it).
 Tests: `tests/test_agent_tools.py`, live `tests/test_agent_tools_live.py` (real `claude` + `tests/mock_claude_api.py`).
-Test file: `Test F.R.I.D.A.Y Agent Tools.command` (project files, agent-tools/).
+Test file: `Test F.R.I.D.A.Y Agent Tools.command` (project files, agent-tools/). Passed every check on her Mac 2026-12-10 with
+her claude 2.1.326: 21 of 21 helper reads refused in November would now run; Control Room still reads.
 
 ## Roadmap
 
