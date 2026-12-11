@@ -16,7 +16,7 @@ tasks on the Mac. Output lines for the overlay: "· note", "▸ step", "✓ answ
   atticus.py --fast "<words>"            run it instantly with no AI if it is a simple command (exit 1 if not)
   atticus.py --play "<name>"  |  --queue "<song>"   play Spotify or add one track to its queue, focus stays put
   atticus.py --search <query>  |  --read <url>   free web search (DuckDuckGo) / one page as plain text
-  atticus.py --watch <app> "<title words>" <gone|shows|settled> "<phrase>" ["<request>"]   watch a window in the background, no AI, then notify (and run the request)
+  atticus.py --watch <app> "<title words>" <gone|shows|settled> "<phrase>" ["<request>"] [--name "<task>"]   watch a window in the background, no AI, then say "Boss, your <task> is done." and notify (and run the request)
   atticus.py --pick "<question>" <option>...   the user picks one in the box (files get a preview) -> prints it
   atticus.py --set "<setting name>" on|off   flip one of Atticus's own switches (not safe mode or pause), no clicks
   atticus.py --unwatch                    stop every watch  |  --budget   is real use still under the cost and speed budget?
@@ -546,7 +546,7 @@ Tools:
 - Spotify: {PLAY} "<name>" plays; {QUEUE} "<track>" queues; {ME} --spotify-link [ID] links.
 - Voice keys: only via "connect ElevenLabs/Deepgram" (private box).
 - Past asks: {HISTORY} "<words, day or date>". Past meetings: {shlex.quote(ME)} --meeting-history "<words, weekday or date>".
-- Watch: {WATCH} "<app>" "<window title words>" <gone|shows|settled> "<phrase>" ["<then request>"], or {WATCH} cmd '<shell test, exit 0 = done>' ["<request>"]. No AI until done. Stop: {shlex.quote(ME)} --unwatch.
+- Watch: {WATCH} "<app>" "<title words>" <gone|shows|settled> "<phrase>" | cmd '<exit 0 = done>', then ["<request: real work only>"] --name "<2-5 word task>". No AI till done. Stop: {shlex.quote(ME)} --unwatch.
 - Routines: {ROUTINE} add time HH:MM daily|weekdays "<ask>" [mode] | add interval SECONDS "<ask>" [mode] | list | remove listed-ID.
 Earlier supplies follow-ups. "this"/"here" = front window; "it" after a task = Last task window. Answer/draw from open content (video, page, doc) unless told not to.
 Memory: follow rules. Recall/forget X: --me find, then drop a fact or {FORGET} the exact rule. Save personal facts: {ABOUT} <category> "<kind>" "<exact words from now/Earlier>"; how-tos: {REMEMBER} "<rule>".
@@ -6626,9 +6626,40 @@ def notify(text):
     osa('on run argv\ndisplay notification (item 1 of argv) with title "Atticus" sound name "Glass"\nend run', text)
 
 
-def watch(what, then, app='', words='', mode='', phrase=''):
+def announcements_dir():
+    return os.path.join(DIR, 'announcements')
+
+
+def announce_later(line):
+    """A detached helper such as a window watch has no voice of its own, and its stdout goes nowhere. The agent manager runs
+    as long as the app does: it picks this file up within a second and says the line once she is not talking or listening."""
+    try:
+        os.makedirs(announcements_dir(), mode=0o700, exist_ok=True)
+        private_json(os.path.join(announcements_dir(), uuid.uuid4().hex + '.json'), {'line': line, 'at': time.time()})
+        return True
+    except OSError as error:   # the notification still shows, but a line she never hears must be written down
+        task_problem(f'Could not queue a spoken line ({error}): {line}')
+        return False
+
+
+# "Tell the user it's done" as the follow-up used to start a whole AI ask whose answer was printed to nowhere (Dec 11):
+# the spoken line already says it, so such a request is not run.
+TELL_ONLY = re.compile(r"\s*(?:please\s+)?(?:(?:tell|notify|inform|alert|ping|remind)\s+(?:the user|user|me|her|him|amber|boss)\b|"
+                       r"let\s+(?:the user|user|me|her|him|amber|boss)\s+know\b|(?:say|announce)\b)", re.I)
+
+
+def watch_subject(name, app, words, what):
+    """Who the spoken line is about, in words she would use: the name the AI gave, else the window's title words."""
+    clean = lambda v: re.sub(r'^(?:your|my|the)\s+', '', ' '.join(str(v or '').split()).strip(' .!?'), flags=re.I)[:60]
+    if clean(name): return 'your ' + clean(name)
+    if clean(words) and app: return f'{clean(words)} in {app}'
+    return app or 'the thing you asked me to watch'   # a shell test (`what`) reads badly aloud
+
+
+def watch(what, then, app='', words='', mode='', phrase='', name=''):
     """Free while it waits: every 5 s, a shell test (`what`, exit 0 = done) or one window's text read on this Mac. No AI;
-    the AI runs again only for `then`."""
+    the AI runs again only for `then`. Every ending is said out loud as well as notified, so she hears it without looking."""
+    subject = watch_subject(name, app, words, what)
     norm = lambda s: ' '.join(s.lower().split())
     phrase, hits, misses, end, last = norm(phrase), 0, 0, time.time() + 3 * 3600, None
     while time.time() < end:
@@ -6638,6 +6669,7 @@ def watch(what, then, app='', words='', mode='', phrase=''):
                 r = subprocess.run([APP, '--text', app, ''], capture_output=True, text=True)
             misses = misses + 1 if r.returncode else 0
             if misses >= 3:
+                announce_later(f"Boss, I stopped watching {subject}: I can't read the {app} window. Keep it open on this desktop, not minimized.")
                 return notify(f"Stopped watching {app}: can't read its window. It must stay open on this desktop (covered is fine, minimized is not).")
             text = norm(r.stdout)
             if mode == 'settled':   # done when the text stops changing: agents' busy words and timers change every second
@@ -6648,9 +6680,12 @@ def watch(what, then, app='', words='', mode='', phrase=''):
             done = subprocess.run(['/bin/sh', '-c', what], capture_output=True).returncode == 0
         hits = hits + 1 if done else 0
         if hits >= (4 if mode == 'settled' else 2):   # settled: 20 s unchanged; else twice in a row, so one bad read or flicker can't fire it
+            if then and TELL_ONLY.match(then): then = ''
+            announce_later(f'Boss, {subject} is done.')
             notify(f'{app or what[:40]}: done.' + (f' Now: {then}' if then else ''))
             return then and subprocess.run([sys.executable, ME, then])
         time.sleep(5)
+    announce_later(f"Boss, I stopped watching {subject} after 3 hours, and it still wasn't done.")
     notify('Stopped watching after 3 hours.')
 
 
@@ -8043,6 +8078,7 @@ class Agents:
         self.chats_stamp = 0; self.chats_at = 0
         try: self.named_stamp = os.stat(os.path.join(DIR, 'agents', 'named.json')).st_mtime_ns
         except OSError: self.named_stamp = 0
+        self.says = []   # [line, at] from announce_later, said like a finish: only once the box is free
         self.box = {'busy': True}; self.pings = [r['id'] for r in self.rows.values() if r.get('status') == 'done' and not r.get('seen') and r.get('pinged') != r.get('ended')]
         for row in self.rows.values():
             if (row.get('question') or {}).get('need') == 'connector' or row.get('status') == 'needs-you' and row.get('ended'):   # it finished and only waits for the user: ask again
@@ -8082,6 +8118,24 @@ class Agents:
         task_problem(f'Not resumed after restart: {row.get("title") or row["id"]}: {why}')
         self.save(row)
         return True
+
+    def spoken_lines(self):
+        """Lines a detached helper asked to be said (announce_later). Taken by renaming, so each is said once."""
+        try: names = [n for n in os.listdir(announcements_dir()) if re.fullmatch(r'[a-f0-9]{32}\.json', n)]
+        except FileNotFoundError: return
+        taken = []
+        for name in names:
+            path = os.path.join(announcements_dir(), name)
+            try:
+                os.rename(path, path + '.taken')
+                with open(path + '.taken') as f: data = json.load(f)
+                taken.append([' '.join(str(data['line']).split())[:300], float(data['at'])])
+            except (OSError, ValueError, KeyError, TypeError): task_problem(f'A spoken line in {name} could not be read, so it was not said.')
+            finally:
+                try: os.remove(path + '.taken')
+                except OSError: pass
+        if taken:
+            self.says += sorted(taken, key=lambda said: said[1]); self.pump_ping()
 
     def voice_answers(self):
         """A yes or no she said aloud after hearing the read-back (quick_approval). Taken by renaming it, so the ask that wrote
@@ -8541,6 +8595,10 @@ class Agents:
                 row['pinged'] = row.get('ended'); self.save(row)
                 stale = time.time() - (row.get('ended') or 0) > ANNOUNCE_FRESH
                 self.emit({'event': 'ping', 'agent': {**row, 'announce': ''} if stale else row})
+        while self.says:
+            line, at = self.says.pop(0)
+            if time.time() - at > ANNOUNCE_FRESH: task_problem(f'Not said aloud, too old by the time she was free: {line}'); continue
+            if line: self.emit({'event': 'say', 'line': line})
 
     def drain(self):
         if self.closed: return
@@ -8756,6 +8814,7 @@ class Agents:
             self.recover_handoffs()
             self.drain()
             self.voice_answers()
+            self.spoken_lines()
             now = time.monotonic()
             if now >= self.named_at:
                 self.named_at = now + 1
@@ -11183,19 +11242,22 @@ def main():
     if args == ['--wait'] or args[:1] == ['--fast']:
         os.setpgrp()   # cancellation also stops the worker's own helper processes
         signal.signal(signal.SIGTERM, stop_workers)
+    if args[:1] in (['--watch'], ['--watching']) and '--name' in args[:-1]:   # the task's name, for the spoken line; anywhere after --watch
+        at = args.index('--name'); watch_name, args = args[at + 1], args[:at] + args[at + 2:]
+    else: watch_name = ''
     if args[:1] == ['--watch'] and (len(args) in (5, 6) and args[3] in ('gone', 'shows', 'settled') or len(args) in (3, 4) and args[1] == 'cmd'):
         os.makedirs(WATCHING, exist_ok=True)   # the watcher runs on after this ask ends
         # This ask's ATTICUS_* vars would make the follow-up request a refused nested ask; keep only install-wide ones.
         env = {k: v for k, v in os.environ.items() if not k.startswith('ATTICUS_') or k in ('ATTICUS_DIR', 'ATTICUS_APP', 'ATTICUS_CLAUDE', 'ATTICUS_POSTHOG_KEY')}
-        w = subprocess.Popen([sys.executable, ME, '--watching', *args[1:]], start_new_session=True, env=env,
+        w = subprocess.Popen([sys.executable, ME, '--watching', *args[1:], *(['--name', watch_name] if watch_name else [])], start_new_session=True, env=env,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         Path(WATCHING, str(w.pid)).write_text(' '.join(args[1:]))
         return print(f'watching {args[1]} (free until it fires)')
     if args[:1] == ['--watching']:
         try:
             if args[1] == 'cmd':
-                return watch(args[2], args[3] if len(args) > 3 else '')
-            return watch('', args[5] if len(args) > 5 else '', *args[1:5])
+                return watch(args[2], args[3] if len(args) > 3 else '', name=watch_name)
+            return watch('', args[5] if len(args) > 5 else '', *args[1:5], name=watch_name)
         finally:
             f = os.path.join(WATCHING, str(os.getpid()))
             os.path.exists(f) and os.remove(f)

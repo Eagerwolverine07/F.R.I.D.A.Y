@@ -4962,6 +4962,8 @@ final class AgentPanels: NSObject, WKScriptMessageHandler {
             if let ping, rows[ping] == nil { self.ping = nil; app.agentCard = ""; app.pinned = false; app.js("agentCancelled"); app.hide(after:1) }
             if rows.values.contains(where:Self.lingers) { ensureShelf(preload:true) }
             js("shelf","list",sorted); js("view","list",sorted); js("view","named",named)
+        } else if kind == "say" {   // a window watch ended ("Boss, your X is done."): atticus.py held it until the box was free
+            if let line = event["line"] as? String, !line.isEmpty, !quiet { app.announce(line) }   // in a meeting or share, the notification is enough
         } else if kind == "chats" {
             js("view","chats",event["chats"] as? [[String:Any]] ?? [])
         } else if kind == "named" {
