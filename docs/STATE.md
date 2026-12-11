@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-11 (permissions fix on branch `claude/project-thread-0giin0`, built on the resume-agent branch; not installed yet).
+Updated by whichever session changes it. Last updated: 2026-12-11 (permissions fix, branch `claude/project-thread-0giin0`, installed on the Mac 2026-12-11; not merged).
 
 ## Installed on his Mac
 
@@ -147,7 +147,9 @@ Agent 1 is the resume agent; agent 2 is not named yet.
 - Tests: `tests/test_announce.py`, `tests/test_resume_agent.py`, live case in `tests/test_agent_tools_live.py`.
   Test file: `Test F.R.I.D.A.Y Resume Agent.command` (project files, resume-agent/).
 
-## Permissions that survive reinstalls (branch `claude/project-thread-0giin0`, not merged, not yet installed)
+## Permissions that survive reinstalls (branch `claude/project-thread-0giin0`, not merged, installed 2026-12-11)
+
+Installed on the Mac with the test file on 2026-12-11. It signed the build with the certificate, Screen Recording worked, and the grant survived a second reinstall. The only FAIL was Accessibility still off at the 1-minute mark; it was on after the reinstall. Amber confirmed screen reading works. The Mac now runs this branch.
 
 Built on `claude/project-thread-7r2omq` (so it carries the resume agent and the tool fix). Evidence (2026-12-11): Amber
 switched Screen Recording on for Atticus but she still could not see the screen; app.err showed "could not create image
