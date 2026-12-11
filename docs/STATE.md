@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-11 (resume agent and "Done, boss" on branch `claude/project-thread-7r2omq`, built on the tool fix; neither installed yet).
+Updated by whichever session changes it. Last updated: 2026-12-11 (permissions fix on branch `claude/project-thread-0giin0`, built on the resume-agent branch; not installed yet).
 
 ## Installed on his Mac
 
@@ -146,3 +146,20 @@ Agent 1 is the resume agent; agent 2 is not named yet.
   what to put where. Agreed with Amber: one side-by-side test against her Claude project before relying on it.
 - Tests: `tests/test_announce.py`, `tests/test_resume_agent.py`, live case in `tests/test_agent_tools_live.py`.
   Test file: `Test F.R.I.D.A.Y Resume Agent.command` (project files, resume-agent/).
+
+## Permissions that survive reinstalls (branch `claude/project-thread-0giin0`, not merged, not yet installed)
+
+Built on `claude/project-thread-7r2omq` (so it carries the resume agent and the tool fix). Evidence (2026-12-11): Amber
+switched Screen Recording on for Atticus but she still could not see the screen; app.err showed "could not create image
+from display" from the running app (started 20:34 local, after a reinstall) and "Wake word: waits (mic permission)" after
+each reinstall. The installed binary was signed ad hoc (code directory flags 0x2, empty requirements, no certificate):
+build.sh's "Atticus Local Signing" setup had failed silently (`|| true`, `2>/dev/null`), so every build since 14 Nov got a
+new signature and macOS voided every permission on each reinstall while System Settings still showed the switch on.
+Fix: `tools/sign-app.sh` (called by build.sh) keeps the certificate in its own keychain
+(`~/Library/Keychains/atticus-signing.keychain-db`, password in the script), puts it on the search list only while signing,
+prints which step failed, and exits 3 on the ad hoc fallback. `Atticus --perms <file>`, started with `open`, writes the
+build's own permissions (screen, a real ScreenCaptureKit read, mic, speech, accessibility).
+**Any branch without this fix still signs ad hoc and voids her permissions when installed**, so new branches should
+start from this one (or from main once it is merged). Tests: `tests/test_signing.py`.
+Test file: `Fix F.R.I.D.A.Y Screen Permission.command` (project files, screen-permission/): installs, clears the stale
+grants (`tccutil reset All com.atticus.app`), reopens setup for her clicks, then reinstalls once more to prove the grant survives.
