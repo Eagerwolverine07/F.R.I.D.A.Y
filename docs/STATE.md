@@ -131,6 +131,8 @@ to match the album art.
 
 On 2026-12-11 the permissions fix (`claude/project-thread-0giin0`) was merged into this branch, so installing it keeps her
 permissions; `Test F.R.I.D.A.Y Resume Agent.command` fails loudly if the install is not signed with the Atticus certificate.
+Her Mac ran the first version of that test file (0d951d9) on 2026-12-11 04:00 UTC: all passed, Swift build included, and 21 of 21
+refused November helper reads would now run (the tool fix is confirmed). The rules-update commits after it are not installed yet.
 
 Built on top of `claude/project-thread-fbj0fd` (the tool fix above), so installing this installs both. Amber asked on
 2026-12-11 for two background agents that "just do stuff" and then F.R.I.D.A.Y says "done, boss" (an early piece of Phase 3).
