@@ -265,9 +265,11 @@ class TheAgent(Folders):
         def refuse(path, *a, **k):
             if str(path) == str(self.home): raise PermissionError(1, 'Operation not permitted')
             return real(path, *a, **k)
-        with patch.object(atticus.os, 'makedirs', side_effect=refuse): row = self.finish()
+        # HOME as on her Mac, so the folder is named the short way she hears it ("Desktop › Agent resumes" there)
+        with patch.object(atticus.os, 'makedirs', side_effect=refuse), patch.object(atticus, 'HOME', self.tmp.name): row = self.finish()
         self.assertEqual(row['status'], 'failed')
-        self.assertIn("macOS didn't let me save into", row['announce']); self.assertIn('Files and Folders', row['announce'])
+        self.assertEqual(row['announce'], "Boss, Resume: Account Executive didn't finish. macOS didn't let me save into Resumes, "
+                                          "so allow Atticus under System Settings, Privacy and Security, Files and Folders.")
 
     def test_an_earlier_resume_is_never_overwritten(self):
         name = f'Acme - Account Executive - {time.strftime("%Y-%m-%d")}'

@@ -32,6 +32,12 @@ class TheLine(unittest.TestCase):
         line = atticus.announce_line({'status': 'failed', 'title': 'Morning briefing', 'step': 'Claude is signed out. Sign in again in Claude.'})
         self.assertEqual(line, "Boss, Morning briefing didn't finish. Claude is signed out.")
 
+    def test_a_long_next_step_is_said_whole(self):
+        step = ("macOS didn't let me save into › var › folders › bm › 9vksbth158x8tmnsmpgjbdwm0000gn › T › Resumes, "
+                "so allow Atticus under System Settings, Privacy and Security, Files and Folders.")   # as long as it was on her Mac
+        self.assertGreater(len(step), 170)
+        self.assertTrue(atticus.announce_line({'status': 'failed', 'title': 'Resume: AE', 'step': step}).endswith('Files and Folders.'))
+
     def test_other_states_say_nothing(self):
         for status in ('running', 'needs-you', 'stopped', 'queued'):
             self.assertEqual(atticus.announce_line({'status': status, 'title': 'x', 'summary': 'y'}), '')

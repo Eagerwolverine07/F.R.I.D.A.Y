@@ -7796,7 +7796,7 @@ def announce_line(row):
         said = ' '.join(str(row.get('summary') or '').split())[:260] if row.get('resumeJob') else first(row.get('summary'))
         return 'Done, boss. ' + (said if said and said.lower().rstrip('.!') not in ('done', 'finished') else f'{title} is finished.')
     if row.get('status') == 'failed':
-        why = first(row.get('step'))
+        why = first(row.get('step'), 240)   # a failure's next step (where to click) must not be cut off mid-sentence
         return f"Boss, {title} didn't finish." + (' ' + why if why else '')
     return ''
 
