@@ -4213,14 +4213,24 @@ def morning_events(now=None):
     return found
 
 
-def morning_line(force=False, now=None):
-    """The morning hello: once a day, 5 to noon, unless quiet mode. Weather and the day's first event, then "Shall we start?"."""
+MORNING_UNTIL = 17   # she usually first sits down between 11 and 2 (log.jsonl, Nov-Dec), so a noon cutoff missed most days
+
+
+def morning_said(now=None):
+    """Spends today's hello. Only once it has really been said: a hello worked out while nobody was there must not use up the day."""
+    now = now or datetime.now()
+    private_json(MORNING, {'day': now.strftime('%Y-%m-%d'), 'asked': time.time()})
+
+
+def morning_line(force=False, now=None, mark=True):
+    """The day's hello: once a day, 5 to 5, unless quiet mode. Weather and the day's first event, then "Shall we start?".
+    The app passes mark=False and reports back with --morning-said once she has actually heard it."""
     now = now or datetime.now()
     try:
         with open(MORNING) as f: done = json.load(f).get('day')
     except (OSError, ValueError, AttributeError): done = None
-    if not force and (friday_style().get('quiet') or not 5 <= now.hour < 12 or done == now.strftime('%Y-%m-%d')): return ''
-    parts = ['Good morning, boss.' if now.hour < 12 else 'Hello, boss.']
+    if not force and (friday_style().get('quiet') or not 5 <= now.hour < MORNING_UNTIL or done == now.strftime('%Y-%m-%d')): return ''
+    parts = ['Good morning, boss.' if now.hour < 12 else 'Good afternoon, boss.' if now.hour < 18 else 'Hello, boss.']
     w = control_cached('weather', 900, control_weather)
     if w and w.get('temp') is not None:
         parts.append(f"It’s {w['temp']} degrees" + (f" and {w['sky'].lower()}" if w.get('sky') else '') + '.')
@@ -4232,7 +4242,7 @@ def morning_line(force=False, now=None):
     elif events == []:
         parts.append('Your calendar looks clear.')
     parts.append('Shall we start?')
-    private_json(MORNING, {'day': now.strftime('%Y-%m-%d'), 'asked': time.time()})
+    if mark: morning_said(now)
     return ' '.join(parts)
 
 
@@ -11419,8 +11429,10 @@ def main():
         return eleven_connect()
     if args[:1] == ['--deepgram-connect']:   # F.R.I.D.A.Y: the Deepgram key, typed into a private dialog
         return deepgram_connect()
-    if args[:1] == ['--morning']:   # F.R.I.D.A.Y: the morning hello, or nothing (already said today, quiet mode, not morning)
-        return print(morning_line())
+    if args[:1] == ['--morning']:   # F.R.I.D.A.Y: the day's hello, or nothing (already said today, quiet mode, outside 5 to 5)
+        return print(morning_line(mark=False))   # not spent yet: the app may still find nobody there or the voice busy
+    if args[:1] == ['--morning-said']:   # the app really said it: now it counts for today
+        return morning_said()
     if args[:1] == ['--music'] and len(args) in (2, 3):   # the Control Room's Now Playing buttons
         return print(control_music_action(args[1], args[2] if len(args) == 3 else ''))
     if args[:1] == ['--control-state']:   # F.R.I.D.A.Y Control Room: the window's live readings

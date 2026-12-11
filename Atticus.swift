@@ -2546,13 +2546,23 @@ final class App: NSObject, WKScriptMessageHandler {
     // F.R.I.D.A.Y Newsroom: atticus.py --newsroom leaves {"text": markdown, "script": words to read} in newsroom/ready.json and
     // posts friday.briefing. The briefing shows in the box (it stays until ✕ or Esc) and is read in F.R.I.D.A.Y's own voice, so the
     // hotkey, Esc and the wake word stop it like any reply. An empty script only shows it ("show my briefing").
-    // F.R.I.D.A.Y: the morning hello. Said in the box and out loud; in voice mode she then listens, so "yes" starts the day.
-    func morning(_ text: String) {
-        guard !busy, !engine.isRunning, !dictating, !text.isEmpty else { return }
+    // F.R.I.D.A.Y: the day's hello. Said in the box and out loud; in voice mode she then listens, so "yes" starts the day.
+    // False when it could not be said now, so the caller does not count it as today's hello.
+    @discardableResult func morning(_ text: String) -> Bool {
+        guard !busy, !engine.isRunning, !dictating, !text.isEmpty, someoneThere() else { return false }
         show(); js("listen", true); js("words", "Good morning"); js("think")
         answer = "✓ " + text; js("line", answer)
         if Prefs.bool("voiceMode") { handsFree = true }
         speak(text)
+        return true
+    }
+    // Someone is at the Mac: awake, the display on, the screen not locked. On 11 Dec the hello fired at 5:17 AM in a wake
+    // with the screen locked and nobody there; speaking then crashed the app and used up the day's hello.
+    func someoneThere() -> Bool {
+        if wakeSleeping || wakeInactive || CGDisplayIsAsleep(CGMainDisplayID()) != 0 { return false }
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.loginwindow" { return false }
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return (session?["CGSSessionScreenIsLocked"] as? Bool ?? false) == false
     }
     func showBriefing() {
         let file = (Prefs.path as NSString).deletingLastPathComponent + "/newsroom/ready.json"
@@ -2647,6 +2657,9 @@ final class App: NSObject, WKScriptMessageHandler {
         private var attached = false, scheduled = 0, played = 0, gen = 0, drained: (() -> Void)?
         func begin() -> Bool {   // (not "start"/"stop": tests slice this file at App's own `func start()` and `func stop()`)
             silence()
+            // With the display asleep there is often no live sound output, and play() then throws an Objective-C exception
+            // Swift cannot catch ("player did not see an IO cycle"): it killed the app on 11 Dec. False hands the line to the Mac voice.
+            if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { NSLog("Voice player: display asleep, Mac voice instead"); return false }
             if !attached { engine.attach(node); engine.connect(node, to: engine.mainMixerNode, format: format); attached = true }
             if !engine.isRunning { do { engine.prepare(); try engine.start() } catch { NSLog("Voice player could not start: %@", error.localizedDescription); return false } }
             node.play(); return true
@@ -2663,7 +2676,8 @@ final class App: NSObject, WKScriptMessageHandler {
                 if self.played >= self.scheduled, let d = self.drained { self.drained = nil; d() }
             } }
         }
-        func rest() { silence(); if engine.isRunning { engine.pause() } }   // idle between answers: no audio thread running for nothing
+        func rest() { silence(); if engine.isRunning { engine.pause() } }
+        func sleep() { silence(); if engine.isRunning { engine.stop() } }   // before the Mac sleeps: wake up to a fresh start, not a stale sound device   // idle between answers: no audio thread running for nothing
         func whenDrained(_ done: @escaping () -> Void) {   // after everything scheduled so far has played (now, if it already has)
             if played >= scheduled { drained = nil; done() } else { drained = done }
         }
@@ -9203,9 +9217,10 @@ func checkIdea() {
     app.idea(n % App.ideas.count)   // in order, so none repeats before the list is used up
 }
 Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in checkIdea() }
-// F.R.I.D.A.Y morning hello: once a day, the first time the user is at the Mac between 5 and noon, at a moment nothing else
-// needs them (no call, meeting, full-screen app, screen sharing or ask in progress). atticus.py --morning decides the words,
-// or says nothing in quiet mode or when it has already greeted today.
+// F.R.I.D.A.Y's day hello: once a day, the first time she is really at the Mac between 5 AM and 5 PM, at a moment nothing else
+// needs her (no call, meeting, full-screen app, screen sharing or ask in progress). atticus.py --morning decides the words,
+// or says nothing in quiet mode or when it has already greeted today. The day only counts once the hello is actually said
+// (--morning-said): before 11 Dec it was spent the moment the words were worked out, so a hello that could not be said was lost.
 var morningChecking = false
 func checkMorning() {
     let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; let day = f.string(from: Date())
@@ -9215,18 +9230,24 @@ func checkMorning() {
         w[kCGWindowOwnerPID as String] as? pid_t == front && w[kCGWindowLayer as String] as? Int == 0 &&
             NSScreen.screens.contains { (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }?.size == $0.frame.size }
     }
-    guard !morningChecking, (5..<12).contains(hour), UserDefaults.standard.string(forKey: "fridayMorning") != day, !Prefs.bool("paused"),
-          CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) < 60,
+    // hidSystemState: a real key or mouse touch in the last minute, not the system's own events during a wake nobody asked for
+    guard !morningChecking, (5..<17).contains(hour), UserDefaults.standard.string(forKey: "fridayMorning") != day, !Prefs.bool("paused"),
+          app.someoneThere(), CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) < 60,
           !app.panel.isVisible, !app.busy, !app.engine.isRunning, !app.dictating, onboarding.win == nil,
           !agentsUI.quiet, meeting.panel == nil, callAppsOnMic().isEmpty, !fullScreen else { return }
     morningChecking = true
     let p = py(["--morning"]), out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
-    p.terminationHandler = { _ in
+    p.terminationHandler = { done in
         let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let status = done.terminationStatus
         DispatchQueue.main.async {
             morningChecking = false
-            UserDefaults.standard.set(day, forKey: "fridayMorning")   // asked once today, whatever the answer
-            if !text.isEmpty { app.morning(text) }
+            if status != 0 { NSLog("Morning hello: atticus.py --morning failed (exit %d), no hello today", status) }   // app.err keeps the trail
+            if text.isEmpty { UserDefaults.standard.set(day, forKey: "fridayMorning"); return }   // nothing to say today (said, quiet mode)
+            guard app.morning(text) else { NSLog("Morning hello: not a good moment, trying again in 30 s"); return }
+            UserDefaults.standard.set(day, forKey: "fridayMorning")
+            let said = py(["--morning-said"]); said.standardOutput = FileHandle.nullDevice; said.standardError = FileHandle.nullDevice
+            try? said.run()
         }
     }
     do { try p.run() } catch { morningChecking = false }
@@ -9252,7 +9273,7 @@ var specialGlobalHotkeys: Any?, specialLocalHotkeys: Any?, specialMainDown = fal
 for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification, NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
     NSWorkspace.shared.notificationCenter.addObserver(forName:name, object:nil, queue:.main) { _ in
         specialMainDown = false; specialDictateDown = false
-        if name == NSWorkspace.willSleepNotification { app.wakeSleeping = true }
+        if name == NSWorkspace.willSleepNotification { app.wakeSleeping = true; app.streamPlayer.sleep() }
         if name == NSWorkspace.didWakeNotification { app.wakeSleeping = false }
         if name == NSWorkspace.sessionDidResignActiveNotification { app.wakeInactive = true }
         if name == NSWorkspace.sessionDidBecomeActiveNotification { app.wakeInactive = false }
