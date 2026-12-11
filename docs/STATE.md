@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-11 (permissions fix on branch `claude/project-thread-0giin0`, built on the resume-agent branch; not installed yet).
+Updated by whichever session changes it. Last updated: 2026-12-11 (spoken watch announcement on branch `claude/project-thread-qcrog1`, built on the resume-agent branch; not installed yet. The Mac runs df9c652 of `claude/project-thread-7r2omq`, matched by atticus.py's checksum).
 
 ## Installed on his Mac
 
@@ -188,3 +188,19 @@ build's own permissions (screen, a real ScreenCaptureKit read, mic, speech, acce
 start from this one (or from main once it is merged). Tests: `tests/test_signing.py`.
 Test file: `Fix F.R.I.D.A.Y Screen Permission.command` (project files, screen-permission/): installs, clears the stale
 grants (`tccutil reset All com.atticus.app`), reopens setup for her clicks, then reinstalls once more to prove the grant survives.
+
+## Window watches say "Boss, your <task> is done." (branch `claude/project-thread-qcrog1`, not merged, not yet installed)
+Built on `claude/project-thread-7r2omq` (so it carries the resume agent, "Done, boss", the tool fix and the permissions fix).
+Evidence (her log.jsonl, 2026-12-11 00:20-00:24 UTC): "let me know when Claude finishes" started
+`--watch "Claude" "Build two background agents" gone "Running a command" "Tell the user Claude has finished..."`. It fired at
+00:24:46 and showed the notification; the follow-up then ran as a whole AI ask (12 s) whose reply ("Boss, Claude has finished...")
+went to the detached watcher's /dev/null. Nothing was ever spoken.
+Fix: `watch()` queues its ending as a spoken line with `announce_later()` (`announcements/<hex>.json`); `Agents.tick()` picks it up
+(`spoken_lines`, taken by rename) and `pump_ping` emits `{"event":"say"}` only once the box is free; Swift's AgentPanels hands it to
+the same `app.announce` as "Done, boss" (waits while she talks, listens or hears an answer; not in a meeting/share, where the
+notification is enough). Lines older than 30 min (`ANNOUNCE_FRESH`) and unreadable or unwritable lines go to `tasks-problems.log`.
+New `--name "<task>"` on `--watch` (the AI is told to add 2-5 words) gives "Boss, your resume agent build is done."; without it,
+"Boss, <title words> in <app> is done." Giving up (3 hours, unreadable window) is said too. A follow-up that only tells her
+(`TELL_ONLY`: tell/notify/let ... know/say/announce) is no longer run. The Watch line of the system prompt was rewritten 2 characters
+shorter, because the prompt is at its 11,200 budget. Tests: `tests/test_watch_announce.py`.
+Test file: `Test F.R.I.D.A.Y Watch Announce.command` (project files, watch-announce/).
