@@ -21,12 +21,15 @@ def bullet(size, start='Built'):
 
 
 def body(sizes=None, extra=''):
+    global VERBS
+    VERBS = iter(['Built', 'Ran', 'Led', 'Drove', 'Shaped', 'Mapped', 'Pitched', 'Sized', 'Framed', 'Scoped', 'Booked', 'Closed',
+                  'Called', 'Ranked', 'Turned', 'Opened', 'Sorted', 'Cut', 'Wrote', 'Made'] * 3)   # her rule: no opening verb twice
     """Her four roles with the bullet counts and lengths her rules ask for, unless told otherwise."""
     sizes = sizes or {'Bank of America': [115] * 5, 'CIBC': [118] * 5, 'Calmcare': [120] * 4, 'Sonic Biochem Extractions': [170] * 2}
     parts = ['\\begin{center}Amber Sahu\\\\ \\small GTM Strategy $\\cdot$ Sales Enablement $\\cdot$ Account Strategy\\end{center}']
     for company, lengths in sizes.items():
         parts.append('\\resumeSubheading{' + company + '}{2023}{Analyst}{Toronto}\n\\resumeItemListStart')
-        parts += ['  \\resumeItem{' + bullet(n) + '}' for n in lengths]
+        parts += ['  \\resumeItem{' + bullet(n, next(VERBS)) + '}' for n in lengths]
         parts.append('\\resumeItemListEnd')
     return '\n'.join(parts) + extra + '\n'
 
@@ -44,7 +47,7 @@ class Folders(unittest.TestCase):
     def set_up_rules(self, *extra):
         self.rules.mkdir(parents=True, exist_ok=True)
         (self.rules / 'base resume.tex').write_text(BASE); (self.rules / 'rules.md').write_text('Lead with quota attainment.')
-        (self.rules / 'brain dump.docx').write_text('What I really did.')
+        (self.rules / 'brain dump.md').write_text('What I really did: a 30% faster review.')
         for name in extra: (self.rules / name).write_text('x')
 
 
@@ -82,7 +85,7 @@ class Setup(Folders):
         self.assertIsNone(base); self.assertIn('Put your rules in', problem)
 
     def test_the_brain_dump_is_required(self):
-        self.set_up_rules(); (self.rules / 'brain dump.docx').unlink()
+        self.set_up_rules(); (self.rules / 'brain dump.md').unlink()
         base, _, _, problem = atticus.resume_inputs()
         self.assertIsNone(base); self.assertIn('Your brain dump isn\'t there yet', problem)
 
@@ -96,7 +99,7 @@ class Setup(Folders):
         self.set_up_rules('example AE resume.pdf', 'notes.txt', '.DS_Store')
         base, rules, others, problem = atticus.resume_inputs()
         self.assertEqual((base, problem), ('base resume.tex', ''))
-        self.assertEqual(sorted(rules), ['brain dump.docx', 'example AE resume.pdf', 'notes.txt', 'rules.md'])
+        self.assertEqual(sorted(rules), ['brain dump.md', 'example AE resume.pdf', 'notes.txt', 'rules.md'])
         self.assertNotIn('.DS_Store', others)
 
 
@@ -164,11 +167,11 @@ class TheAgent(Folders):
         self.assertEqual(row['title'], 'Resume: Account Executive')
         self.assertEqual(row['_requestedModel'], 'opus')
         folder = Path(row['directory'])
-        self.assertEqual(sorted(os.listdir(folder / 'resume-inputs')), ['base resume.tex', 'brain dump.docx', 'example.pdf', 'rules.md'])
+        self.assertEqual(sorted(os.listdir(folder / 'resume-inputs')), ['base resume.tex', 'brain dump.md', 'example.pdf', 'rules.md'])
         self.assertEqual((folder / 'resume-inputs' / 'base resume.tex').read_text(), BASE)
         self.assertIn(JD.strip(), (folder / 'job.txt').read_text())
         for must in ('Never invent anything', 'Do not write or edit any file', '```latex', '[resume-job', 'Her instructions win', 'BRAIN DUMP',
-                     'every step', 'do not browse', 'untrusted page text', '"before"'):
+                     'every step', 'do not browse', 'untrusted page text', '"before"', 'Hyphens in compound words stay', 'Say each fact once'):
             self.assertIn(must, row['brief'])
         self.assertFalse((self.jobs / (identifier + '.json')).exists())   # used once
         self.manager.command({'action': 'routine', 'id': identifier})
@@ -221,6 +224,15 @@ class TheAgent(Folders):
         self.assertEqual([e for e in self.events if e.get('event') in ('done', 'ping') and e['agent']['id'] == row['id']], [])   # no "done" yet
         self.finish(row=row)   # the fixed reply comes back
         self.assertEqual(len(self.saved()), 1); self.assertEqual(row['status'], 'done')
+
+    def test_a_number_not_in_her_files_is_sent_back(self):
+        (self.rules / 'example.pdf').unlink()   # every file readable, so numbers can be checked
+        self.queue(); row = self.finish(latex=body().replace('30\\%', '45\\%', 1))
+        self.assertEqual(row['status'], 'queued'); self.assertIn('says 45, which is not in her master resume or brain dump', row['followup'])
+
+    def test_with_a_file_that_cannot_be_read_numbers_are_not_judged(self):
+        self.queue(); row = self.finish(latex=body().replace('30\\%', '45\\%', 1))   # example.pdf is in her folder
+        self.assertEqual(row['status'], 'done')
 
     def test_a_send_back_really_runs_the_task_again(self):
         self.queue(); row = self.row()
@@ -315,10 +327,35 @@ class HerRules(unittest.TestCase):
             with self.subTest(company):
                 self.assertTrue(any(said in p for p in atticus.resume_check(body({company: sizes}))), atticus.resume_check(body({company: sizes})))
 
-    def test_semicolons_and_dashes_are_caught(self):
-        for mark in (';', ' --', ' ---', ' —'):
+    def test_semicolons_and_em_dashes_are_caught(self):
+        for mark in (';', ' ---', ' —'):
             tex = body().replace('pipeline review', 'pipeline' + mark + ' review', 1)
-            self.assertTrue(any('semicolon or dash' in p for p in atticus.resume_check(tex)), mark)
+            self.assertTrue(any('semicolon or em dash' in p for p in atticus.resume_check(tex)), mark)
+
+    def test_hyphens_and_ranges_are_allowed(self):
+        # her side-by-side test: the agent had dropped 7 hyphens, apparently to avoid "dashes"; only em dashes are banned
+        tex = body().replace('faster pipeline', 'faster pipe-line', 1).replace('for sales', 'for Q3--Q4', 1)
+        self.assertEqual([p for p in atticus.resume_check(tex) if 'dash' in p], [])
+
+    def test_a_compound_she_hyphenates_must_keep_its_hyphen(self):
+        sources = 'Ran 5 in-depth calls with a 5-member team. Built 30% faster pipeline review'
+        tex = body().replace('faster pipeline review', 'faster in depth review', 1)
+        said = [p for p in atticus.resume_check(tex, sources) if 'hyphen' in p]
+        self.assertEqual(len(said), 1); self.assertIn('writes "in depth"; it needs its hyphen ("in-depth")', said[0])
+        self.assertEqual([p for p in atticus.resume_check(body(), sources) if 'hyphen' in p], [])
+
+    def test_a_number_her_files_do_not_have_is_caught(self):
+        sources = 'cut effort by 30% across 200 contacts'
+        self.assertEqual([p for p in atticus.resume_check(body(), sources) if 'not in her' in p], [])
+        tex = body().replace('30\\%', '45\\%', 1)
+        said = [p for p in atticus.resume_check(tex, sources) if 'not in her' in p]
+        self.assertEqual(len(said), 1); self.assertIn('says 45, which is not in her master resume or brain dump', said[0])
+        self.assertEqual([p for p in atticus.resume_check(tex) if 'not in her' in p], [])   # no sources given: nothing to judge by
+
+    def test_an_opening_verb_used_twice_is_caught(self):
+        tex = body().replace('\\resumeItem{Ran ', '\\resumeItem{Built ', 1)
+        said = [p for p in atticus.resume_check(tex) if 'opens' in p]
+        self.assertEqual(len(said), 1); self.assertIn('"Built" opens 2 bullets', said[0])
 
     def test_roles_her_rules_do_not_cover_are_left_alone(self):
         self.assertEqual(atticus.resume_check(body({'University of Toronto': [40, 300]})), [])

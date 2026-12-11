@@ -156,6 +156,10 @@ Agent 1 is the resume agent; agent 2 is not named yet.
   her other master bullets measure 110-120 with this counter), plus no semicolons or dashes; misses go back to the agent as a
   queued follow-up (like a retry) up to `RESUME_FIXES` = 2 times, then it saves anyway and says what still breaks. Steps 1, 2
   and 7 are saved as "<name> - fit report.md"; the spoken line includes "Fit went from A to B".
+- Her side-by-side test (2026-12-11, her Claude project vs the agent): the agent told the better story; the project was cleaner on
+  mechanics. So `resume_check` also sends back: dropped hyphens in compounds her files hyphenate, an opening verb used twice,
+  and any number not in her master or brain dump (skipped if a Word/PDF input can't be read). Only semicolons and em dashes
+  are banned now (the agent had been dropping hyphens). Her resume, rules and brain dump never go in this public repo.
 - Output folder: `~/Desktop/Agent resumes` (her choice, 2026-12-11); inputs stay in `~/Documents/F.R.I.D.A.Y Resumes/My rules`.
   macOS asks once before Atticus may write on the Desktop; a refusal is a spoken failure naming Files and Folders.
 - Tests: `tests/test_announce.py`, `tests/test_resume_agent.py`, live case in `tests/test_agent_tools_live.py`.
