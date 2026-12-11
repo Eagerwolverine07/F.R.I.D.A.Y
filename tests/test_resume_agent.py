@@ -54,11 +54,12 @@ class Folders(unittest.TestCase):
 class TheAsk(unittest.TestCase):
     def test_her_words_start_it(self):
         for said in ('tailor my resume for this role', 'friday tailor my resume', 'customize my CV for this job',
+                     'Can you run the resume tailoring agent on this job description?',   # her words on 2026-12-11
                      'can you tailor the resume to this posting', 'rewrite my résumé for this'):
             self.assertTrue(atticus.RESUME_ASK.search(said), said)
 
     def test_other_resume_talk_does_not(self):
-        for said in ("what's on my resume", 'send my resume to Dana', 'open my resume', 'tailor this email'):
+        for said in ("what's on my resume", 'send my resume to Dana', 'open my resume', 'tailor this email', 'resume the music', 'resume my agent'):
             self.assertFalse(atticus.RESUME_ASK.search(said), said)
 
     def test_it_is_checked_before_the_ai(self):
@@ -176,6 +177,24 @@ class TheAgent(Folders):
         self.assertFalse((self.jobs / (identifier + '.json')).exists())   # used once
         self.manager.command({'action': 'routine', 'id': identifier})
         self.row()   # a second read of the queue starts nothing new
+
+    def test_it_runs_as_a_read_only_resume_agent(self):
+        self.queue(); row = self.row()
+        self.assertEqual(row['destination'], 'resume')
+        self.assertIn('Read tool', row['brief']); self.assertIn('no way to run commands', row['brief'])
+
+    def test_a_resume_agent_gets_only_reading_tools_and_high_effort(self):
+        seen = {}
+        def spy(args, **kw):
+            seen['args'] = args; raise OSError('stop here')
+        for destination, tools, effort in (('resume', 'Read,Glob,Grep', 'high'), ('', None, 'low')):
+            with tempfile.TemporaryDirectory() as folder, patch.object(atticus.subprocess, 'Popen', side_effect=spy), \
+                 patch.dict(os.environ, {'ATTICUS_CLAUDE': '/bin/true'}), patch.object(atticus, 'user_agent_tools', return_value=[]):
+                with self.assertRaises(OSError): atticus.start_claude('opus', agent={'id': 'ab' * 16, 'directory': folder, 'destination': destination})
+            args = seen['args']
+            self.assertEqual(args[args.index('--effort') + 1], effort)
+            if tools: self.assertEqual(args[args.index('--tools') + 1], tools)
+            else: self.assertIn('Bash', args[args.index('--tools') + 1])
 
     def test_her_model_setting_can_change_it(self):
         self.prefs['resumeModel'] = 'sonnet'; self.queue()

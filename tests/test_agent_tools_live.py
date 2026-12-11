@@ -20,7 +20,7 @@ sys.argv = [helper]; spec.loader.exec_module(a)
 folder = os.path.join(a.DIR, 'agents', 'ab' * 16); os.makedirs(folder)
 for name, text in json.loads(os.environ.get('LIVE_SEED') or '{}').items():   # files the task finds in its own folder
     os.makedirs(os.path.dirname(os.path.join(folder, name)), exist_ok=True); open(os.path.join(folder, name), 'w').write(text)
-p = a.start_claude('haiku', agent={'id': 'ab' * 16, 'directory': folder})
+p = a.start_claude('haiku', agent={'id': 'ab' * 16, 'directory': folder, 'destination': os.environ.get('LIVE_DESTINATION', '')})
 p.stdin.write(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': 'go'}}) + '\n'); p.stdin.flush()
 seen = {'denied': [], 'results': [], 'final': ''}
 deadline = time.time() + 120
@@ -92,13 +92,21 @@ class RealClaudeProgram(unittest.TestCase):
         base = '\\documentclass{article}\n\\begin{document}\nAmber, sales.\n\\resumeItem{Ran discovery}\n\\end{document}\n'
         folder_of = lambda conf: os.path.join(conf, 'agents', 'ab' * 16)
         final = '[resume-job {"company": "Acme", "role": "AE"}]\n```latex\n' + base + '```'
-        seen, conf = self.run_task('', MOCK_TOOL='Read', MOCK_FINAL=final, LIVE_SEED=json.dumps({'resume-inputs/base resume.tex': base}),
+        seen, conf = self.run_task('', LIVE_DESTINATION='resume', MOCK_TOOL='Read', MOCK_FINAL=final, LIVE_SEED=json.dumps({'resume-inputs/base resume.tex': base}),
                                    MOCK_INPUT=json.dumps({'file_path': '__FOLDER__/resume-inputs/base resume.tex'}))
         self.assertEqual(seen['denied'], [], seen)
         self.assertIn('Amber, sales.', ' '.join(seen['results']), seen)
         self.assertFalse(os.path.exists(os.path.join(conf, 'answers')) and any(n.endswith('.q') for n in os.listdir(os.path.join(conf, 'answers'))), 'something asked')
         path, problem = a_deliver({'directory': folder_of(conf), 'resumeJob': {'title': 'AE | Acme'}}, seen['final'])
         self.assertEqual(problem, ''); self.assertEqual(Path(path).read_text(), base)
+
+    def test_the_resume_agent_has_no_command_tool_so_it_never_asks(self):
+        # her run on 2026-12-11: the agent used Bash for `cat` and for counting characters, and each one stopped for her yes
+        seen, conf = self.run_task('', LIVE_DESTINATION='resume', MOCK_TOOL='Bash', MOCK_INPUT=json.dumps({'command': 'cat job.txt', 'description': 'read'}),
+                                   MOCK_FINAL='no tools needed')
+        self.assertEqual(seen['results'], [], seen)   # Bash was never offered to it, so it never ran or asked
+        self.assertEqual(seen['final'], 'no tools needed', seen)
+        self.assertFalse(os.path.exists(os.path.join(conf, 'answers')) and any(n.endswith('.q') for n in os.listdir(os.path.join(conf, 'answers'))), 'something asked')
 
 
 def a_deliver(row, reply):

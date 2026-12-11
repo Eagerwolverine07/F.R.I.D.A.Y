@@ -160,6 +160,10 @@ Agent 1 is the resume agent; agent 2 is not named yet.
   mechanics. So `resume_check` also sends back: dropped hyphens in compounds her files hyphenate, an opening verb used twice,
   and any number not in her master or brain dump (skipped if a Word/PDF input can't be read). Only semicolons and em dashes
   are banned now (the agent had been dropping hyphens). Her resume, rules and brain dump never go in this public repo.
+- No asks (2026-12-11, her logs): the quick-path run asked 3 times (Bash `cat` of its inputs, python to count characters); her
+  "run the resume tailoring agent on this job description" missed `RESUME_ASK`, so a general agent ran it and asked 10 times.
+  Now resume agents run with `destination: 'resume'`: tools Read,Glob,Grep only (no Bash, so nothing can ask) at effort high,
+  and `RESUME_ASK` also matches "resume tailoring". Live test proves the real `claude` is never offered Bash.
 - Output folder: `~/Desktop/Agent resumes` (her choice, 2026-12-11); inputs stay in `~/Documents/F.R.I.D.A.Y Resumes/My rules`.
   macOS asks once before Atticus may write on the Desktop; a refusal is a spoken failure naming Files and Folders.
 - Tests: `tests/test_announce.py`, `tests/test_resume_agent.py`, live case in `tests/test_agent_tools_live.py`.
