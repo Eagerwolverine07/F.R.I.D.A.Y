@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-11 (Claude-thread watches follow the ticking timer, branch `claude/project-thread-qcrog1`, not yet installed; the Mac runs 5946a16 of that branch, which passed `Test F.R.I.D.A.Y Watch Announce.command` at 16:40 local).
+Updated by whichever session changes it. Last updated: 2026-12-12 (voice wake-up fix, branch `claude/project-thread-ysgs2o`, built on `claude/project-thread-qcrog1`, not yet installed; the Mac still runs 5946a16 of `claude/project-thread-qcrog1`, which passed `Test F.R.I.D.A.Y Watch Announce.command` at 16:40 local on 2026-12-11).
 
 ## Installed on his Mac
 
@@ -214,3 +214,17 @@ Test file: `Test F.R.I.D.A.Y Watch Announce.command` (project files, watch-annou
   `Ns`/`Nm Ns`/`Nm` whose value changed since the last reading; done = 3 readings in a row (about 15 s) with none, after it was seen
   working, or 12 readings (1 minute) if it never was. Her readings are the test fixture (`tests/fixtures/claude_window_readings.json`).
   Limit: it reads whichever thread the Claude window is showing.
+
+## Voice wake-up stayed off behind a setup window (branch `claude/project-thread-ysgs2o`, not merged, not yet installed)
+
+Reported 2026-12-11 about 8:50 PM local: "suddenly voice wakeup is not working". Evidence in app.err: at every launch since
+10 Dec the launch-time Claude check (`atticus.py --check`) failed and the setup window opened by itself; she usually closed it
+within seconds. After the 16:41 install it stayed open, and `wakeTick` waited on `onboarding.win != nil`, so the log reads
+"Wake word: waits (onboarding)" from 16:41:25 on with no "listening" after it. Not a microphone permission loss (that reason
+never appears) and not a crash (same app process all evening).
+
+Fix: setup holds the wake word only while its window is in front (`holdsListening`, key window); a setup window that opened by
+itself closes once the check passes; the launch check asks twice, 30 s apart, before opening setup, and writes each failure to
+app.err ("Setup check failed at launch: need=... text=..."). Why the check fails at launch is not known yet: the next app.err
+lines and section 3 of the test file will show it. Test file: `Test F.R.I.D.A.Y Wake Word.command`
+(report `friday-wake-word-test.txt`); `tests/test_wake_setup.py` (native checks build Swift on the Mac).
