@@ -2297,7 +2297,7 @@ final class App: NSObject, WKScriptMessageHandler {
             ("meeting", meeting.running), ("busy", busy), ("talking", engine.isRunning), ("dictating", dictating), ("typing", composing),
             ("shortcut", shortcutDown || dictateShortcutDown), ("box", panel.isVisible && !handsFree),
             ("speaking", voice?.isRunning == true || studioPending || drawing.voice?.isRunning == true), ("sound", cueSound?.isPlaying == true || Date() < cueEnds),
-            ("onboarding", onboarding.win != nil), ("mic permission", AVCaptureDevice.authorizationStatus(for: .audio) != .authorized),
+            ("onboarding", onboarding.holdsListening), ("mic permission", AVCaptureDevice.authorizationStatus(for: .audio) != .authorized),
             ("speech permission", SFSpeechRecognizer.authorizationStatus() != .authorized)]
         let why = waits.first { $0.1 }?.0 ?? ""
         // F.R.I.D.A.Y voice mode: the next turn of a conversation needs no wake word (the listen itself checks speech permission)
@@ -5372,6 +5372,10 @@ final class RoutineWake {
 final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     var win: NSWindow?, web: WKWebView?, timer: Timer?
     var checkingPlan = false, setupShown = false
+    var automatic = false   // it opened by itself over a failed sign-in check, not because she asked for setup
+    // Setup holds the wake word only while she is in it, its window in front. On 11 Dec a setup window that opened by itself
+    // at launch sat behind her other windows and kept voice wake-up off for four hours, with nothing on screen saying why.
+    var holdsListening: Bool { win?.isKeyWindow == true }
     var screenInitiallyGranted = false, screenGrantedDuringSetup = false
     let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_"
     let permissionHelp = PermissionHelp()
@@ -5379,7 +5383,9 @@ final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     func open(automatic: Bool = false) {
         if automatic && setupShown { return }
         setupShown = true   // closing setup is a choice; repeated failed asks must not reopen it
+        if !automatic { self.automatic = false }   // once she asks for setup herself, it is hers to close
         guard win == nil else { win?.makeKeyAndOrderFront(nil); return }
+        self.automatic = automatic
         screenInitiallyGranted = CGPreflightScreenCaptureAccess(); screenGrantedDuringSetup = false
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 640),
                          styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -5446,6 +5452,12 @@ final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
         checkingPlan = true
         Onboarding.plan { [weak self] c in
             self?.checkingPlan = false
+            // A window that opened by itself over a sign-in problem has no job once the problem is gone, so it closes itself
+            // rather than wait, forgotten behind other windows, for her to notice it.
+            if self?.automatic == true, c["ok"] as? Bool == true {
+                NSLog("Setup: the Claude check passes now, so the setup window that opened by itself closes")
+                self?.win?.close(); return
+            }
             self?.call("ob.plan", c)
         }
     }
@@ -5667,7 +5679,7 @@ final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
         walkTimer?.invalidate(); walkTimer = nil   // closing setup cancels Enable All: no more Settings panes open later
         if !walk.isEmpty { walk = []; Atticus.settings.send("walk", "") }
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "ob")
-        web = nil; win = nil
+        web = nil; win = nil; automatic = false
     }
 }
 
@@ -9184,7 +9196,17 @@ let controlRoom = ControlRoom()
 let routineWake = RoutineWake()
 let onboarding = Onboarding()
 if !UserDefaults.standard.bool(forKey: "onboarded") { DispatchQueue.main.async { onboarding.open() } }
-else { Onboarding.plan { c in if c["ok"] as? Bool != true { onboarding.open(automatic: true) } } }   // set up once, but Claude signed out since
+else { checkSignInAtLaunch(again: true) }   // set up once, but Claude signed out since?
+// One failed check right after an install is often just a slow start (every launch on 10-11 Dec opened setup), so it is asked
+// again 30 s later before setup opens, and each failure goes to app.err so the cause is on record instead of guessed.
+func checkSignInAtLaunch(again: Bool) {
+    Onboarding.plan { c in
+        guard c["ok"] as? Bool != true else { return }
+        NSLog("Setup check failed at launch: need=%@ text=%@", c["need"] as? String ?? "", c["text"] as? String ?? "")
+        if again { DispatchQueue.main.asyncAfter(deadline: .now() + 30) { checkSignInAtLaunch(again: false) } }
+        else { onboarding.open(automatic: true) }
+    }
+}
 // An idea only while the user is at the Mac and nothing else wants them: no call, sharing, full-screen app, setup, or Atticus in use.
 let launched = Date()
 func checkIdea() {
