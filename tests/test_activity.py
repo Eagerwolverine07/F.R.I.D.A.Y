@@ -71,7 +71,8 @@ class Reading(unittest.TestCase):
 
     def test_it_is_one_part_of_the_control_room_reading(self):
         a.activity('approval', 'Send this?', answer='y')
-        with mock.patch.object(a, 'control_cached', return_value=None), mock.patch.object(a, 'control_markets', return_value={}):   # no network in tests
+        with mock.patch.object(a, 'control_cached', return_value=None), mock.patch.object(a, 'control_markets', return_value={}), \
+             mock.patch.object(a, 'background_refresh_soon', return_value=False):   # no network in tests
             self.assertEqual(a.control_state()['activity']['items'][0]['text'], 'Allowed: Send this?')
 
     def test_every_answer_to_an_allow_card_is_recorded(self):

@@ -10,6 +10,7 @@ spec = importlib.util.spec_from_file_location('atticus_cc', ROOT / 'atticus.py')
 a = importlib.util.module_from_spec(spec); sys.argv = ['atticus.py']; spec.loader.exec_module(a)
 PAGE = (ROOT / 'ui' / 'control.html').read_text()
 REAL_REFRESH_SOON = a.markets_refresh_soon
+REAL_BACKGROUND_SOON = a.background_refresh_soon
 SWIFT = (ROOT / 'Atticus.swift').read_text()
 
 
@@ -20,6 +21,7 @@ class Scratch(unittest.TestCase):
             p.start(); self.addCleanup(p.stop)
         self.addCleanup(a.TURN.clear)
         p = mock.patch.object(a, 'markets_refresh_soon', return_value=False); p.start(); self.addCleanup(p.stop)   # no real background fetch from a test
+        p = mock.patch.object(a, 'background_refresh_soon', return_value=False); p.start(); self.addCleanup(p.stop)   # nor weather, music or calendar
 
     def write(self, *rows):
         with open(a.tasks_path(), 'a') as f: f.writelines(json.dumps(r) + '\n' for r in rows)
@@ -38,6 +40,7 @@ class MarketTests(Scratch):
         p = mock.patch.object(a, 'news_quote', side_effect=self.quote); p.start(); self.addCleanup(p.stop)
         self.popen = mock.patch.object(a.subprocess, 'Popen').start(); self.addCleanup(mock.patch.stopall)
         p = mock.patch.object(a, 'markets_refresh_soon', REAL_REFRESH_SOON); p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(a, 'background_refresh_soon', REAL_BACKGROUND_SOON); p.start(); self.addCleanup(p.stop)
 
     def age(self, name, secs):
         path = os.path.join(self.dir.name, name); t = time.time() - secs; os.utime(path, (t, t))
@@ -168,7 +171,9 @@ class CalendarTests(Scratch):
 
 class TodayTests(Scratch):
     def today(self, now, cal=(), when=(9, 0)):
-        with mock.patch.object(a, 'control_calendar', return_value=list(cal)), mock.patch.object(a, 'briefing_time', return_value=when):
+        # the Today panel reads the calendar file the background fetch keeps, never the helper itself
+        with mock.patch.object(a, 'control_background', side_effect=lambda name: (list(cal), 1) if name == 'calendar' else (None, None)), \
+             mock.patch.object(a, 'briefing_time', return_value=when):
             return a.control_today(now)
 
     def test_in_time_order_with_done_next_later(self):
@@ -200,7 +205,6 @@ class TodayTests(Scratch):
         rows = self.today(now, cal=cal, when=None)
         self.assertEqual(len(rows), 5)
         self.assertEqual([r['state'] for r in rows], ['done', 'done', 'next', 'later', 'later'])   # the last two that happened, then what's coming
-        os.remove(os.path.join(self.dir.name, 'control-calendar.json'))   # the calendar is cached for 2 minutes
         self.assertEqual(self.today(now, cal=[], when=None), [])
 
 
@@ -446,7 +450,10 @@ class PageTests(unittest.TestCase):
         self.assertIn('NO PRICES YET', o['tape']); self.assertEqual(o['marketsAt'], 'OFFLINE'); self.assertEqual(o['statusText'], 'ALL SYSTEMS NOMINAL')
         self.assertEqual(o['asks'], ''); self.assertEqual(o['running'], '')
         o = self.run_page([['update', {'problems': 2}]])
-        self.assertIn('2 recording problems today', o['feed']); self.assertEqual(o['statusText'], '2 THINGS NEED A LOOK')
+        self.assertIn('2 problems in the last day', o['feed']); self.assertEqual(o['statusText'], '2 THINGS NEED A LOOK')
+        self.assertNotIn('recording', o['feed'])   # 12 Dec: "recording problems" read as if something were being recorded
+        o = self.run_page([['update', {'problems': 1, 'problemLast': 'Control Room could not read music: <b>boom</b>'}]])
+        self.assertIn('Control Room could not read music: &lt;b&gt;boom&lt;/b&gt;', o['feed']); self.assertIn('1 problem in the last day', o['feed'])
 
     def test_words_are_shown_never_run(self):
         bad = '<img src=x onerror=alert(1)>'
@@ -589,9 +596,9 @@ class WholeScreenTests(Scratch):
         p = mock.patch.object(a, 'control_system', return_value={'cpu': 11}); p.start(); self.addCleanup(p.stop)
 
     def test_a_failing_music_reading_leaves_every_other_panel_standing(self):
-        with mock.patch.object(a, 'control_music', side_effect=OSError('Spotify went away')):
+        with mock.patch.object(a, 'control_music_now', side_effect=OSError('Spotify went away')):
             state = a.control_state()
-        self.assertIsNone(state['music'])   # Now Playing goes quiet
+        self.assertNotIn('music', state)   # Now Playing goes quiet
         for panel in ('system', 'tasks', 'feed', 'today', 'paths', 'transcript'): self.assertIn(panel, state)   # the rest still shows
 
     def test_any_panel_can_fail_and_the_rest_still_show(self):
@@ -677,7 +684,7 @@ class DeadlineTests(Scratch):
 
     def test_a_stall_inside_a_cached_reading_still_gives_up(self):
         """4-5 Dec: the stopwatch fired inside the cached markets reading and was swallowed there as an ordinary failure."""
-        with mock.patch.object(a, 'CONTROL_DEADLINE', 1), mock.patch.object(a, 'control_weather', side_effect=lambda: time.sleep(30)):
+        with mock.patch.object(a, 'CONTROL_DEADLINE', 1), mock.patch.object(a, 'control_weather_now', lambda: a.control_cached('weather', 0, lambda: time.sleep(30))):
             start = time.time(); state = a.control_state_timed(); took = time.time() - start
         self.assertLess(took, 5); self.assertTrue(state['slow'])
         self.assertNotIn('feed', state)   # stopped there, not carried on with no stopwatch at all

@@ -3838,6 +3838,16 @@ def control_problems(now=None):
     return count
 
 
+def control_problem_last(now=None):
+    """The newest problem of the last day, in her words on the panel, so "something went wrong" says what."""
+    now = time.time() if now is None else now
+    for line in reversed(task_problems(50)):
+        try: at = time.mktime(time.strptime(line[:19], '%Y-%m-%d %H:%M:%S'))
+        except (ValueError, OverflowError): continue
+        return line[20:][:160] if now - at < 86400 else ''
+    return ''
+
+
 # ---- F.R.I.D.A.Y Command Center: markets, the live feed, today, ask paths ----
 MARKET_GROUPS = [('EXCHANGES', [('S&P 500', '^GSPC'), ('NASDAQ', '^IXIC'), ('DOW', '^DJI'), ('FTSE 100', '^FTSE'), ('DAX', '^GDAXI'), ('NIKKEI 225', '^N225')]),
                  ('STOCKS', [('AAPL', 'AAPL'), ('NVDA', 'NVDA'), ('MSFT', 'MSFT'), ('AMZN', 'AMZN'), ('GOOGL', 'GOOGL'), ('TSLA', 'TSLA'), ('META', 'META')]),
@@ -3865,59 +3875,135 @@ def control_markets_fetch():
 def control_markets():
     """The markets panel, read from its cache file only. The 25 lookups take 6 to 8 s on this Mac, longer than the window's
     5-second refresh, and the window waits for every reading, so they piled up; now they run in a process of their own."""
-    path = os.path.join(DIR, 'control-markets.json')
+    return control_background('markets')[0]   # the last good prices, with their own time; the page says how old they are
+
+
+def markets_refresh_soon(): return background_refresh_soon('markets')
+
+
+def markets_refresh(): return background_refresh('markets')
+
+
+# Every reading that goes online or waits on a helper is fetched in a process of its own, never inside the 5-second refresh.
+# 11 Dec: weather and Spotify were still fetched inline; when the Wi-Fi dropped, Spotify's handshake hung for 10-15 s, the
+# whole reading gave up after 20 s and every refresh wrote another "problem", so the Control Room filled with them.
+MUSIC_SECS, MUSIC_STALE_SECS = 8, 30
+BACKGROUND_FAILED_SECS = 60   # after a failed try, wait this long: an offline Mac must not start a fetch every few seconds
+
+
+def background_spec(name):
+    """name: (fetch, fresh for secs, start at most every secs, deadline secs, what a missing answer means, is that a problem).
+    Looked up at call time so a test can swap any part."""
+    return {'markets': (control_markets_fetch, MARKETS_SECS, MARKETS_RETRY_SECS, MARKETS_FETCH_DEADLINE, 'Offline: kept the last prices.', False),
+            'weather': (control_weather, 900, 120, 30, 'Offline: kept the last weather.', False),
+            'music': (control_music, MUSIC_SECS, MUSIC_SECS, 15, 'No answer: kept the last song.', False),
+            'calendar': (control_calendar, 120, 120, 20, 'The calendar helper gave no answer: kept the last events.', True)}[name]
+
+
+def background_last(name):
+    try:
+        with open(os.path.join(DIR, f'control-{name}.last')) as f: last = json.load(f)
+        return last if isinstance(last, dict) else {}
+    except (OSError, ValueError): return {}
+
+
+def control_background(name):
+    """A reading's last good value from its cache file, starting a background fetch when it is stale. Local files only."""
+    _, fresh_secs, *_ = background_spec(name)
+    path = os.path.join(DIR, f'control-{name}.json')
     try:
         with open(path) as f: value = json.load(f)
-        fresh = time.time() - os.path.getmtime(path) < MARKETS_SECS
-    except (OSError, ValueError): value, fresh = None, False
-    if not fresh: markets_refresh_soon()
-    return value   # the last good prices, with their own time; the page says how old they are
+        age = time.time() - os.path.getmtime(path)
+    except (OSError, ValueError): value, age = None, None
+    if age is None or age >= fresh_secs: background_refresh_soon(name)
+    return value, age
 
 
-def markets_refresh_soon():
-    """Start one background fetch and return at once, never waiting for it. At most one start every 2 minutes, which also keeps
-    an offline Mac from trying all 25 lookups on every refresh."""
-    tried = os.path.join(DIR, 'control-markets.try')
+def background_refresh_soon(name):
+    """Start one background fetch and return at once, never waiting for it. Starts are spaced out (2 minutes for markets),
+    and further after a failure, which also keeps an offline Mac from trying again on every refresh."""
+    _, _, retry_secs, *_ = background_spec(name)
+    tried = os.path.join(DIR, f'control-{name}.try')
+    last = background_last(name)
+    if last.get('result') not in (None, 'ok'): retry_secs = max(retry_secs, BACKGROUND_FAILED_SECS)
     try:
-        if time.time() - os.path.getmtime(tried) < MARKETS_RETRY_SECS: return False
+        if time.time() - os.path.getmtime(tried) < retry_secs: return False
     except OSError: pass
     try:
         Path(tried).touch()
-        subprocess.Popen(['/bin/sh', ME, '--markets-refresh'], start_new_session=True, env={**os.environ, 'ATTICUS_DIR': DIR},
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(['/bin/sh', ME] + (['--markets-refresh'] if name == 'markets' else ['--control-refresh', name]), start_new_session=True,
+                         env={**os.environ, 'ATTICUS_DIR': DIR}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True
     except OSError as error:
-        task_problem(f'Control Room could not start the markets fetch: {type(error).__name__}: {error}')   # never silently
+        task_problem(f'Control Room could not start the {name} fetch: {type(error).__name__}: {error}')   # never silently
         return False
 
 
-def markets_refresh():
-    """The background fetch itself: writes control-markets.json, or leaves the last good prices alone. Only one runs at a time."""
-    lock = os.path.join(DIR, 'control-markets.lock')
+def passing_trouble(error):
+    """The network or a busy service, which fixes itself: the panel shows the reading's age, so it is not written down as a problem."""
+    import ssl, socket, http.client
+    if isinstance(error, SpotifyError): return error.status == 429 or error.status >= 500
+    return isinstance(error, (urllib.error.URLError, ssl.SSLError, socket.timeout, ConnectionError, http.client.HTTPException))
+
+
+def background_refresh(name):
+    """The background fetch itself: writes control-<name>.json, or leaves the last good value alone. Only one runs at a time.
+    A real failure is written to tasks-problems.log once when it starts, not again on every try while it lasts."""
+    fetch, _, _, deadline, missing, missing_is_problem = background_spec(name)
+    lock = os.path.join(DIR, f'control-{name}.lock')
     try: os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
     except FileExistsError:
-        try: older = time.time() - os.path.getmtime(lock) > MARKETS_FETCH_DEADLINE * 2   # left by a fetch that was killed mid-way
+        try: older = time.time() - os.path.getmtime(lock) > deadline * 2   # left by a fetch that was killed mid-way
         except OSError: older = False
         if not older: return 'Already fetching.'
-        try: os.utime(lock)   # take it over; starts are already spaced 2 minutes apart, so two takers at once is not a real case
+        try: os.utime(lock)   # take it over; starts are already spaced apart, so two takers at once is not a real case
         except OSError: return 'Already fetching.'
-    def ran_out(sig, frame): raise TimeoutError(f'took longer than {MARKETS_FETCH_DEADLINE}s')
+    before_last = background_last(name).get('result')
+    ran_out_flag = []
+    def ran_out(sig, frame): ran_out_flag.append(1); raise TimeoutError(f'took longer than {deadline}s')
     timed = threading.current_thread() is threading.main_thread()
-    if timed: before = signal.signal(signal.SIGALRM, ran_out); signal.alarm(MARKETS_FETCH_DEADLINE)
-    started, result = time.time(), 'Failed.'
+    if timed: before = signal.signal(signal.SIGALRM, ran_out); signal.alarm(deadline)
+    started, result, why = time.time(), 'Failed.', ''
     try:
-        value = control_markets_fetch()
-        if value is None: result = 'Offline: kept the last prices.'   # normal when the Mac is offline; the page shows how old they are
-        else: private_json(os.path.join(DIR, 'control-markets.json'), value); result = 'ok'
+        value = fetch()
+        if value is None:
+            result = missing
+            if missing_is_problem and before_last != result: task_problem(f'Control Room could not read {name}: {missing}')
+        else: private_json(os.path.join(DIR, f'control-{name}.json'), value); result = 'ok'
     except Exception as error:
-        task_problem(f'Control Room could not read markets: {type(error).__name__}: {error}')   # never silently
+        why = f'{type(error).__name__}: {error}'[:300]
+        if not ran_out_flag and passing_trouble(error): result = missing   # offline or a busy service: shown by the reading's age
+        elif before_last != 'Failed.': task_problem(f'Control Room could not read {name}: {why}')   # never silently, but once per outage
     finally:
         if timed: signal.alarm(0); signal.signal(signal.SIGALRM, before)
-        try: private_json(os.path.join(DIR, 'control-markets.last'), {'at': time.time(), 'secs': round(time.time() - started, 1), 'result': result})
+        try: private_json(os.path.join(DIR, f'control-{name}.last'), {'at': time.time(), 'secs': round(time.time() - started, 1), 'result': result, **({'why': why} if why else {})})
         except OSError: pass   # the last run's outcome and length, so a log can say whether the background fetch is running at all
         try: os.remove(lock)
         except OSError: pass
     return result
+
+
+def control_weather_now():
+    return control_background('weather')[0]
+
+
+def control_music_now():
+    """Now Playing from the background fetch. The song's position is moved on by the file's age, and a song not heard
+    about for 30 s is dropped, so reopening the window never shows what played an hour ago."""
+    if not spotify_connected(): return {'connected': False}   # a local file: a disconnect shows at once
+    value, age = control_background('music')
+    if not isinstance(value, dict) or age is None or age > MUSIC_STALE_SECS: return {'connected': True}
+    if value.get('playing') and isinstance(value.get('at'), (int, float)) and isinstance(value.get('length'), (int, float)):
+        value = {**value, 'at': min(value['length'], value['at'] + round(age * 1000))}
+    return value
+
+
+def control_calendar_today(now=None):
+    """Today's events from the background fetch, and only today's: a file left from yesterday must not fill Today."""
+    day = datetime.fromtimestamp(time.time() if now is None else now)
+    midnight = day.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    rows = control_background('calendar')[0]
+    return [e for e in rows if isinstance(e, dict) and isinstance(e.get('start'), (int, float)) and midnight <= e['start'] < midnight + 86400] if isinstance(rows, list) else []
 
 
 def control_calendar(now=None):
@@ -3951,8 +4037,7 @@ def control_today(now=None, limit=5):
     now = time.time() if now is None else now
     day = datetime.fromtimestamp(now)
     midnight = day.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-    items = [{'at': e['start'], 'title': e['title'], 'kind': 'calendar'} for e in (control_cached('calendar', 120, control_calendar) or [])
-             if isinstance(e, dict) and isinstance(e.get('start'), (int, float))]
+    items = [{'at': e['start'], 'title': e['title'], 'kind': 'calendar'} for e in control_calendar_today(now)]
     tasks = task_fold(task_rows(), now)
     for t in tasks.values():
         if t['kind'] == 'timer' and isinstance(t.get('ends'), (int, float)) and t['ends'] >= midnight and t['status'] != 'cancelled':
@@ -4120,10 +4205,11 @@ def control_state():
         except ControlSlow: raise
         except Exception as error: task_problem(f'Control Room could not read {name}: {type(error).__name__}: {error}')
     part('system', control_system)
-    part('weather', lambda: control_cached('weather', 900, control_weather))
-    part('music', lambda: control_cached('music', 9, control_music))   # Spotify online at most every ~10 s
+    part('weather', control_weather_now)
+    part('music', control_music_now)
     part('tasks', control_tasks)
     part('problems', control_problems)
+    part('problemLast', control_problem_last)
     part('last', lambda: {k: r[-1].get(k) for k in ('at', 'route', 'outcome', 'words')} if (r := routes(limit=1)) else None)   # her latest ask and its path
     part('feed', control_feed)
     part('today', control_today)
@@ -4151,11 +4237,14 @@ def control_state_timed():
     try: before = signal.signal(signal.SIGALRM, ran_out)
     except ValueError: return control_state()
     signal.alarm(CONTROL_DEADLINE)
+    wall, awake = time.time(), time.monotonic()   # the monotonic clock stops while the Mac sleeps; the wall clock does not
     try:
         gathered = control_state()
     except ControlSlow:
         gathered = dict(control_state.partial or {}, slow=True)
-        task_problem(f'Control Room reading gave up after {CONTROL_DEADLINE}s; showed what it had: {sorted(gathered)}')
+        # 11 Dec 02:09: the Mac went to sleep mid-reading and the stopwatch ran out the moment it woke. That is not a problem.
+        if (time.time() - wall) - (time.monotonic() - awake) < 5:
+            task_problem(f'Control Room reading gave up after {CONTROL_DEADLINE}s; showed what it had: {sorted(gathered)}')
     finally:
         signal.alarm(0); signal.signal(signal.SIGALRM, before)
     return gathered
@@ -11448,6 +11537,9 @@ def main():
     if args == ['--markets-refresh']:   # the Control Room's markets prices, fetched away from its 5-second refresh
         print(markets_refresh()); sys.stdout.flush()
         return os._exit(0)   # lookups still stuck after the deadline must not keep this process alive
+    if args[:1] == ['--control-refresh'] and len(args) == 2 and args[1] in ('weather', 'music', 'calendar'):   # the same, for its other online readings
+        print(background_refresh(args[1])); sys.stdout.flush()
+        return os._exit(0)
     if args[:1] == ['--newsroom']:   # F.R.I.D.A.Y: the spoken briefing ("brief me", or the daily LaunchAgent)
         return print(newsroom_task() or 'No briefing.')
     if args[:1] == ['--timer-done'] and len(args) == 2:   # a timer's own shell, right after it went off

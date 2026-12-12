@@ -258,7 +258,8 @@ function feedRows(s) {
   const now = Date.now() / 1000
   const rows = (s.feed || []).map(f => { const [ic, tag, col] = FEED[f.status] || ['check', f.status.toUpperCase(), '--dim']
     return `<div class="item"><span class="ico" style="color:var(${col})">${ICON[ic]}</span><div><b>${esc(cap(f.title))}</b><span>${esc(f.sub)} · ${esc(ago(now - f.at))}</span></div><span class="tag" style="color:var(${col})">${esc(tag)}</span></div>` })
-  if (s.problems) rows.unshift(`<div class="item"><span class="ico" style="color:var(--rose)">${ICON.alert}</span><div><b>The task list missed something</b><span>${esc(s.problems)} recording ${s.problems === 1 ? 'problem' : 'problems'} today</span></div><span class="tag" style="color:var(--rose)">CHECK</span></div>`)
+  // says what went wrong, not only how often: "recording problems" read as if something were being recorded
+  if (s.problems) rows.unshift(`<div class="item"><span class="ico" style="color:var(--rose)">${ICON.alert}</span><div><b>${s.problemLast ? esc(cap(s.problemLast)) : 'Something went wrong'}</b><span>${esc(s.problems)} ${s.problems === 1 ? 'problem' : 'problems'} in the last day · in Activity</span></div><span class="tag" style="color:var(--rose)">CHECK</span></div>`)
   return rows.length ? rows.slice(0, 4).join('') : '<p class="empty">Nothing yet today.</p>'
 }
 function todayRows(s) {

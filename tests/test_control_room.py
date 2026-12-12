@@ -22,7 +22,8 @@ class StateTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.patches = [mock.patch.object(a, 'DIR', self.dir), mock.patch.object(a, 'NEWS_DIR', os.path.join(self.dir, 'newsroom')),
-                        mock.patch.object(a, 'markets_refresh_soon', return_value=False)]   # no real background fetch from a test
+                        mock.patch.object(a, 'markets_refresh_soon', return_value=False),
+                        mock.patch.object(a, 'background_refresh_soon', return_value=False)]   # no real background fetch from a test
         for p in self.patches: p.start()
 
     def tearDown(self):
@@ -110,7 +111,10 @@ class WiringTests(unittest.TestCase):
         room = SWIFT[SWIFT.index('final class ControlRoom'):SWIFT.index('let app = App()')]
         for piece in ('windowDidChangeOcclusionState', 'windowDidMiniaturize', 'p.qualityOfService = .background', 'withTimeInterval: 5,'):
             self.assertIn(piece, room)
-        self.assertIn("control_cached('music', 9,", open(os.path.join(ROOT, 'atticus.py')).read())
+        source = open(os.path.join(ROOT, 'atticus.py')).read()
+        reading = source[source.index('def control_state():'):source.index('def control_state_timed():')]
+        for online in ('control_music)', 'control_weather)', 'control_calendar)', 'spotify_api', 'weather_data'):   # nothing online inside the 5-second refresh
+            self.assertNotIn(online, reading)
 
     def test_full_screen_and_close_by_voice(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(a, 'DIR', d), mock.patch.object(a.subprocess, 'run') as run:
