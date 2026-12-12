@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-12 (voice wake-up fix, branch `claude/project-thread-ysgs2o`, built on `claude/project-thread-qcrog1`, not yet installed; the Mac still runs 5946a16 of `claude/project-thread-qcrog1`, which passed `Test F.R.I.D.A.Y Watch Announce.command` at 16:40 local on 2026-12-11).
+Updated by whichever session changes it. Last updated: 2026-12-12 (Control Room problems fix, branch `claude/project-thread-rv9vje`, built on `claude/project-thread-ysgs2o`, not yet installed. The Mac runs 78166ba of `claude/project-thread-ysgs2o`: installed by `Test F.R.I.D.A.Y Wake Word.command` at 21:05 local on 2026-12-11, matched by atticus.py's checksum; that test's wake-word check failed).
 
 ## Installed on his Mac
 
@@ -12,6 +12,17 @@ she chose to merge `friday-apple-hearing` into this branch (Apple speech is the 
 Deepgram hearing. Reinstalled at 1694ff4 on 2026-12-10; all 23 checks passed, Deepgram listening confirmed gone.
 At Amber's request the whole branch was then merged to main (e1f7b41), so main and the Mac now match: main no
 longer has Deepgram hearing.
+
+## Control Room problems fix (branch `claude/project-thread-rv9vje`, not merged, not yet installed)
+
+Evidence (12 Dec): the panel said "5 recording problems today". tasks-problems.log held three Spotify "handshake timed out"
+lines in 30 s and a 20 s give-up while the Wi-Fi was down (Deepgram curl 28 in app.err at the same minute), and a give-up
+9 s after the Mac woke from sleep (app.err "waits (asleep)" 02:02, "listening" 02:09). Spotify and the weather were still
+fetched inside the 5-second refresh, and the calendar helper too (it gave no answer silently, so Today showed yesterday's
+events). Now weather, music and calendar are fetched like markets: a detached `--control-refresh <name>` per stale reading,
+outcome in `control-<name>.last`. A passing network error is kept there, not in the problems log; a real failure is written
+once per outage; a sleep mid-reading is not a stall; Today only shows today's events; the panel names the newest problem.
+Test file: `Test F.R.I.D.A.Y Control Room Problems.command`.
 
 ## Merged to main
 
