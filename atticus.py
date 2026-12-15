@@ -6354,8 +6354,12 @@ RESUME_JOBS = os.path.join(DIR, 'resume-jobs')
 # "tailor my resume for this role", and also "run the resume tailoring agent on this job description" (her words on 2026-12-11,
 # which the old pattern missed, so a general agent did it and asked her for permission ten times). "Tailor" must be there:
 # "resume" alone can mean "carry on".
-RESUME_ASK = re.compile(r"\b(?:tailor|customi[sz]e|adapt|rewrite|tweak|redo|fit)\b(?:\s+\w+){0,2}?\s+(?:resume|résumé|cv)\b|"
-                        r"\b(?:resume|résumé|cv)[\s-]+tailor", re.I)
+# Apple's speech hears "tailor" as "Taylor" (her ask on 2026-12-15 went to a general agent because of it), and once heard
+# "resume" as "Zoom app"; tailoring anything to a job description or role is this agent too.
+TAILOR = r"(?:tailor|taylor|tailer)\w*"
+RESUME_ASK = re.compile(rf"\b(?:{TAILOR}|customi[sz]e|adapt|rewrite|tweak|redo|fit)\b(?:\s+\w+){{0,2}}?\s+(?:resume|résumé|cv)\b|"
+                        rf"\b(?:resume|résumé|cv)[\s-]+{TAILOR}|"
+                        rf"\b{TAILOR}\b.{{0,40}}\b(?:job description|job posting|posting|this (?:role|job|position)|jd)\b", re.I)
 RESUME_MIN_JD = 300   # less than this is a sign-in wall or a search page, not a job description
 RESUME_MAX_JD = 40000
 RESUME_MAX_INPUTS = 25 * 1024 * 1024

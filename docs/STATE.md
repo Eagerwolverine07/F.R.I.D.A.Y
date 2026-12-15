@@ -167,6 +167,9 @@ Agent 1 is the resume agent; agent 2 is not named yet.
 - One step, Sonnet (2026-12-11, her choice): her text files (.tex/.md/.txt) and the job description go into the agent's first
   message whole (`resume_brief(..., files)`), so it answers in one step instead of opening files (her Opus run: 8 steps, about
   $0.55 API-equivalent on her plan). Word/PDF inputs are still opened with Read. Model default `sonnet` (pref `resumeModel`).
+- Hearing (2026-12-15, routes.jsonl): Apple speech wrote "Taylor my resume", so the ask missed `RESUME_ASK` and a general agent
+  did it (no scores, no checks, reused an old Box resume). `RESUME_ASK` now takes "taylor/tailer" and "tailor ... job
+  description/posting/this role" (Dec 12: "resume" was heard as "Zoom app"). Her Mac was on df9c652, before the Sonnet/one-step commit.
 - Output folder: `~/Desktop/Agent resumes` (her choice, 2026-12-11); inputs stay in `~/Documents/F.R.I.D.A.Y Resumes/My rules`.
   macOS asks once before Atticus may write on the Desktop; a refusal is a spoken failure naming Files and Folders.
 - Tests: `tests/test_announce.py`, `tests/test_resume_agent.py`, live case in `tests/test_agent_tools_live.py`.
