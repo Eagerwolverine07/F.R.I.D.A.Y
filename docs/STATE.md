@@ -24,7 +24,7 @@ vs 1.7 s for instant ones) confirmed calendar adds in 35-55 words, mostly housek
 shorter". Instant replies were already short. Fix: the voice-mode prompt now asks for one sentence after a done task (same length
 as before, so the prompt budget holds), and `for_the_ear()` drops those housekeeping sentences from a voice-mode task that ran and
 worked, before it is said, logged and remembered. Failures, plain answers and typed asks are untouched. On her six logged calendar
-confirmations: 41 words on average down to 20. Tests: tests/test_short_replies.py. Test file: `Test F.R.I.D.A.Y Short Replies.command`
+confirmations: 41 words on average down to 21. Tests: tests/test_short_replies.py. Test file: `Test F.R.I.D.A.Y Short Replies.command`
 (project files, short-replies/), which installs this branch, so it also keeps everything in the combined update.
 
 ## Installed on his Mac

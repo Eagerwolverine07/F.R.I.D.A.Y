@@ -50,7 +50,7 @@ class ForTheEarTests(unittest.TestCase):
             with self.subTest(heard=heard[:50]):
                 self.assertEqual(atticus.for_the_ear(heard), expected)
                 self.assertNotIn('@', atticus.for_the_ear(heard))   # an email address is never read aloud
-        # across her log these went from 41 words on average to 22
+        # across her log these went from 41 words on average to 21
         before, after = sum(words(h) for h, _ in HER_LOG), sum(words(atticus.for_the_ear(h)) for h, _ in HER_LOG)
         self.assertLessEqual(after, before * 0.6, (before, after))
 
