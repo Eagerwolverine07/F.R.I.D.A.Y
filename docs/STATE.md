@@ -16,6 +16,17 @@ Installed 2026-12-17 14:36 local (4c257ec): sections 1-4 of the report all passe
 "listening" 24 s after launch). The window was closed during section 5, so the report stops there, but control-*.last show
 calendar, weather, markets and music all read "ok" in the background at 14:38-14:39 and tasks-problems.log got no new line.
 
+## Shorter spoken replies to short tasks (branch `claude/project-thread-v44xg3`, on top of bxrleg, not merged, not yet installed)
+
+Amber (2026-12-17): "it speaks longer for even short tasks". Evidence from log.jsonl: answers that went through the AI (median 9 s,
+vs 1.7 s for instant ones) confirmed calendar adds in 35-55 words, mostly housekeeping read aloud: the length the AI picked
+("I set it to one hour since you didn't give a length"), her email address, "I read the times as Eastern", "tell me if you want it
+shorter". Instant replies were already short. Fix: the voice-mode prompt now asks for one sentence after a done task (same length
+as before, so the prompt budget holds), and `for_the_ear()` drops those housekeeping sentences from a voice-mode task that ran and
+worked, before it is said, logged and remembered. Failures, plain answers and typed asks are untouched. On her six logged calendar
+confirmations: 41 words on average down to 20. Tests: tests/test_short_replies.py. Test file: `Test F.R.I.D.A.Y Short Replies.command`
+(project files, short-replies/), which installs this branch, so it also keeps everything in the combined update.
+
 ## Installed on his Mac
 
 Main (identical to branch `claude/project-thread-xf0sio`; all of Phase 2 merged 2026-12-10 at Amber's request, merge 4fc3f8c). The Mac runs f4ede38, which has the same code as that merge. Before that, main ( failure kinds and retries merged 2026-12-10; installed by

@@ -576,7 +576,7 @@ After failure, correction or a repeated ask, end [tip <exact words the user can 
 
 # F.R.I.D.A.Y voice mode (on by default): spoken asks become a back-and-forth, so replies are written for the ear
 VOICE_MODE = """
-Voice mode: replies are read aloud and the user answers by voice. Talk like a warm friend in natural spoken sentences; no Markdown, lists, links or emoji; say numbers and symbols as spoken. Answer first in 1-2 short sentences; a looked-up fact in one, like Siri, with no sources or sites. Long material: gist, then offer more. No filler or praise. At most one short follow-up question, only if it helps. Tagged replies and drawings keep their rules."""
+Voice mode: replies are read aloud and the user answers by voice. Talk like a warm friend; no Markdown, lists, links or emoji; say numbers and symbols as spoken. A done task: one short sentence of what changed; skip defaults you picked, accounts, time zones and how you checked. Else answer first in 1-2 short sentences; a looked-up fact in one, no sources. Long material: gist, then offer more. No filler or praise; at most one short question. Tagged replies and drawings keep their rules."""
 
 # F.R.I.D.A.Y's character (always on). Built from conversation-design practice: a few stable traits, wit only after the job is done,
 # never flattery. Focus mode strips it to plain answers; the user switches with "focus mode" / "back to normal".
@@ -10271,6 +10271,41 @@ def draw(data):
         if os.path.exists(receipt): os.unlink(receipt)
 
 
+# Voice mode, a task that worked: her log showed confirmations of 35-55 words read aloud for "add this to my calendar",
+# most of it housekeeping (the length the AI picked, which account, the time zone, "tell me if you want it longer").
+# The prompt asks for one sentence, but the model does not always listen, so these sentences come off before she hears them.
+# Failures and questions never come here: what went wrong, and real answers, are kept whole.
+EAR_SENTENCE = re.compile(r"(?<=[.!?])[ \t]+(?=[A-Z\"“‘'])")
+EAR_EXTRA = re.compile(r"\b(?:since|because|as) (?:you|the chat|it|your ask) (?:didn['’]t|did not|haven['’]t|never) (?:give|gave|say|said|mention|specify|name|set|pick|include)"
+                       r"|^(?:so |and )?(?:just )?(?:tell me|let me know|say the word|say so)\b.*\bif\b"
+                       r"|\bI (?:read|took|assumed|treated|set) (?:the |your )?(?:times?|dates?|zone|it|that|them) (?:as|to) (?:Eastern|Pacific|Central|your|local|UTC|GMT)", re.I)
+EAR_CLAUSE = re.compile(r",? (?:and |so )?(?:it['’]s |it is )?(?:saved |confirmed |now )?(?:on|in|to) (?:your )?[\w.+-]+@[\w-]+\.[\w.]+(?: calendar)?(?=[,.!?]|$)"
+                        r"|,? and it['’]s (?:confirmed|saved|showing) (?:in|on) your (?:Google |Gmail |Apple )?calendar(?=[,.!?]|$)", re.I)
+
+
+def for_the_ear(reply):
+    """A done task's reply as she should hear it: the result, without the housekeeping around it.
+    Line breaks stay (a list is still a list); an untouched reply comes back exactly as written; never empty."""
+    lines, first = [], True
+    for line in reply.strip().split('\n'):
+        kept = []
+        for sentence in EAR_SENTENCE.split(line):
+            if not sentence.strip(): kept.append(sentence); continue
+            if not first and EAR_EXTRA.search(sentence): continue   # the first sentence is the result itself: never dropped
+            first = False
+            trimmed = EAR_CLAUSE.sub('', sentence)
+            kept.append(trimmed.rstrip() + '.' if trimmed != sentence and trimmed.rstrip()[-1:] not in '.!?' else trimmed)
+        if kept or not line.strip(): lines.append(' '.join(kept))
+    shorter = re.sub(r'\n{3,}', '\n\n', '\n'.join(lines)).strip()
+    return shorter or reply
+
+
+def voice_reply(reply, did_action, worked):
+    """In voice mode, only a task that ran and worked is trimmed; typed asks, failures and plain answers are left as written."""
+    if not (did_action and worked and pref('voiceMode', True) and pref('input', 'voice') != 'type'): return reply
+    return for_the_ear(reply)
+
+
 def guide_reply(observations, reply):
     return 'Done. Steps are on screen.' if any(
         not row.get('error') and str(row.get('result', '')).startswith('Guide shown (') for row in observations) else reply
@@ -11902,6 +11937,7 @@ def main():
         if learned is True: learned_key, learned_say = plain(learned_task), learned_task
     if (fix or failed_shortcut and not failed_replay) and turns: report(turns[-1]['q'], '', (), 0, 'the user said it was wrong')   # the answer is the user's own content (screen, mail, files), not why it failed
     failed = failed_action_reply(reply, run.work)
+    if not replacement: reply = voice_reply(reply, run.work, run.ok and not failed)   # before it is logged, remembered and said, so all three match
     final_ran = list(failed_replay.get('output', ())) + run.ran if failed_replay else run.ran
     if not run.ok or failed: report(task, reply, final_ran, time.time() - t, 'error' if not run.ok else 'could not do it')
     if not run.ok: report_worker_failure(client(), model, getattr(run, 'why', '') or 'other', getattr(run, 'error', ''))
