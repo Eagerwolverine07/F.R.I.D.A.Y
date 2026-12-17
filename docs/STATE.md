@@ -1,8 +1,8 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-17 (Phase 3 step 2, Bundled updates, on `claude/project-thread-l1uj6i`, not yet installed; step 1 Manners installed and passing).
+Updated by whichever session changes it. Last updated: 2026-12-17 (Phase 3 steps 1-2, Manners and Bundled updates, on `claude/project-thread-l1uj6i`, installed at f75de36 and passing).
 
-## Phase 3, step 2: Bundled updates (same branch `claude/project-thread-l1uj6i`, not merged, not yet installed)
+## Phase 3, step 2: Bundled updates (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-17 and passed)
 
 When `pump_ping` lets lines out, two or more lines, or one held back by a call, meeting, sharing, away or full screen (not merely
 "talking to F.R.I.D.A.Y"), become one `say` line from `bundle_line()`: "While you were on your call, boss: <parts>" or
@@ -12,6 +12,8 @@ empty announce). A single line with nothing held is unchanged. Quiet mode still 
 `tests/test_manners.py` (9 of 9 mutations caught). Test file: `Test F.R.I.D.A.Y Bundled Updates.command` (project files,
 bundled/): it also bundles her real past "Done, boss" lines from `agents/*/state.json` and checks every word survives, and says
 one two-part test line out loud.
+Installed 2026-12-17 17:30 local (f75de36): every check passed (346 tests on the Mac; all 8 of her past lines kept word for word;
+the two test lines said as one).
 
 ## Phase 3, step 1: Manners (branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-17 and passed) — newest, base new work here
 
