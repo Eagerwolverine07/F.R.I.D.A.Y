@@ -7995,6 +7995,29 @@ def speak_up_hold(box):
     return ''
 
 
+BUNDLE_MOST = 3   # more than this in one breath is a list nobody remembers: the rest are counted, and are in the Activity view
+BUNDLE_WHILE = (('on a call', 'on your call'), ('in a meeting', 'in your meeting'), ('sharing', 'sharing your screen'),
+                ('away', 'away'), ('in a full-screen app', 'in full screen'))
+
+
+def bundle_part(line):
+    """One line as a part of a bundle: its "Done, boss." or "Boss," opening goes, since the bundle says "boss" once."""
+    part = re.sub(r'^(?:done, boss\.\s*|boss,\s*)', '', ' '.join(str(line).split()), flags=re.I)
+    part = part or str(line).strip()
+    part = part[:1].upper() + part[1:]
+    return part if part.endswith(('.', '!', '?', '…')) else part + '.'
+
+
+def bundle_line(lines, why=''):
+    """Several held lines as one, e.g. While you were on your call, boss: Your resume is saved. Your build is done."""
+    parts = [bundle_part(l) for l in lines]
+    late = next((words for key, words in BUNDLE_WHILE if why.startswith(key)), '')
+    head = f'While you were {late}, boss:' if late else f'Boss, {len(parts)} updates:' if len(parts) > 1 else 'Boss:'
+    said = parts[:BUNDLE_MOST]
+    more = len(parts) - len(said)
+    return ' '.join([head, *said] + ([f'And {more} more in your Activity view.'] if more else []))
+
+
 def spoken_activity(said, line, why=''):
     """Every unasked line ends up here, said or not, so the Activity view shows what she said, held and dropped, and why."""
     activity('voice', ('Said: ' if said else 'Not said: ') + str(line), why=' '.join(str(why).split())[:120], said=bool(said))
@@ -8745,6 +8768,7 @@ class Agents:
             if len(self.held) > 200: self.held = dict(list(self.held.items())[-200:])
         if not agent_ping_ready(self.box): return
         quiet_mode = bool((self.pings or self.says) and friday_style().get('quiet'))
+        ready, chips = [], []   # lines to say now, and the finished tasks whose chips come up with them
         while self.pings:
             identifier = self.pings.pop(0)
             row = self.rows.get(identifier)
@@ -8755,12 +8779,29 @@ class Agents:
                 if line and (stale or quiet_mode):   # the chip still shows it; only the voice stays silent
                     reason = (self.held.pop(line, None) or [''])[0]
                     spoken_activity(False, line, 'quiet mode is on' if quiet_mode else f'too old after waiting ({reason})' if reason else 'too old')
-                elif line: self.waited(line)
-                self.emit({'event': 'ping', 'agent': {**row, 'announce': ''} if stale or quiet_mode else row})
+                    line = ''
+                if line: ready.append(line)
+                chips.append((row, line))
         while self.says:
             line, at = self.says.pop(0)
             if not line: continue
             if quiet_mode: self.held.pop(line, None); spoken_activity(False, line, 'quiet mode is on'); continue
+            ready.append(line)
+        # Bundling: two or more lines, or one held back by a call or a meeting, come out as one sentence that says why it is
+        # late ("While you were on your call: ..."), instead of a string of "Done, boss" lines the moment the call ends.
+        reasons = [self.held[l][0] for l in ready if l in self.held and self.held[l][0] != 'talking to F.R.I.D.A.Y']
+        if len(ready) > 1 or reasons:
+            bundle = bundle_line(ready, reasons[0] if reasons else '')
+            since = [self.held[l][1] for l in ready if l in self.held]
+            for l in ready: self.held.pop(l, None)
+            if reasons and since: self.held[bundle] = [reasons[0], min(since)]
+            for row, _ in chips: self.emit({'event': 'ping', 'agent': {**row, 'announce': ''}})   # chips come up; one voice line below
+            self.waited(bundle); self.emit({'event': 'say', 'line': bundle})
+            return
+        for row, line in chips:
+            if line: self.waited(line)
+            self.emit({'event': 'ping', 'agent': {**row, 'announce': line}})
+        for line in ready[len([1 for _, l in chips if l]):]:
             self.waited(line); self.emit({'event': 'say', 'line': line})
 
     def waited(self, line):

@@ -237,8 +237,9 @@ class ManagerSaysIt(unittest.TestCase):
     def test_with_the_box_free_it_is_said_on_the_next_tick(self):
         self.manager.command(self.FREE)
         atticus.announce_later('Boss, your download is done.'); atticus.announce_later('Boss, your backup is done.')
-        self.until(lambda: (self.manager.tick(), len(self.says()) == 2)[1])   # agents_service ticks every 0.15 s on her Mac
-        self.assertEqual(self.says(), ['Boss, your download is done.', 'Boss, your backup is done.'])
+        self.until(lambda: (self.manager.tick(), len(self.says()) >= 1)[1])   # agents_service ticks every 0.15 s on her Mac
+        self.until(lambda: (self.manager.tick(), ' '.join(self.says()).count('done') == 2)[1])   # one line each, or both in one bundle
+        for part in ('Your download is done.', 'Your backup is done.'): self.assertIn(part.lower(), ' '.join(self.says()).lower())
 
     def test_two_lines_are_said_in_the_order_they_were_queued(self):
         os.makedirs(atticus.announcements_dir(), exist_ok=True)
@@ -247,7 +248,7 @@ class ManagerSaysIt(unittest.TestCase):
                                ('8' * 32, 'Boss, your third is done.', now + 1)):
             Path(atticus.announcements_dir(), name + '.json').write_text(json.dumps({'line': line, 'at': at}))
         self.manager.tick(); self.manager.command(self.FREE)
-        self.assertEqual(self.says(), ['Boss, your first is done.', 'Boss, your second is done.', 'Boss, your third is done.'])
+        self.assertEqual(self.says(), ['Boss, 3 updates: Your first is done. Your second is done. Your third is done.'])   # one breath, in order
 
     def test_old_news_is_not_said_but_written_down(self):
         atticus.announce_later('Boss, your build is done.')

@@ -50,10 +50,11 @@ class HeldNotLost(unittest.TestCase):
         self.manager.tick()
         self.assertEqual(self.pings(), [])   # nothing during the call: not even the chip pops up
         self.manager.command(FREE)
-        self.assertEqual([p['announce'] for p in self.pings()], ['Done, boss. Finished the task.'])
-        self.manager.command({'action': 'said', 'line': 'Done, boss. Finished the task.'})
+        self.assertEqual([p['announce'] for p in self.pings()], [''])   # the chip comes up; the voice line says why it is late
+        self.assertEqual(self.says(), ['While you were on your call, boss: Finished the task.'])
+        self.manager.command({'action': 'said', 'line': 'While you were on your call, boss: Finished the task.'})
         [line] = voice_lines()
-        self.assertEqual(line['text'], 'Said: Done, boss. Finished the task.')
+        self.assertEqual(line['text'], 'Said: While you were on your call, boss: Finished the task.')
         self.assertIn('on a call (Zoom)', line['why'])   # the view says why it came late
 
     def test_a_watch_line_waits_for_the_call_too(self):
@@ -62,7 +63,7 @@ class HeldNotLost(unittest.TestCase):
         for _ in range(3): self.manager.tick()
         self.assertEqual(self.says(), [])
         self.manager.command(FREE)
-        self.assertEqual(self.says(), ['Boss, your build is done.'])
+        self.assertEqual(self.says(), ['While you were on your call, boss: Your build is done.'])
 
     def test_a_call_that_starts_again_holds_again(self):
         self.manager.command(FREE); self.manager.command(CALL)
@@ -130,6 +131,82 @@ class ActivityShowsIt(unittest.TestCase):
         page = (Path(__file__).resolve().parent.parent / 'ui' / 'control.html').read_text()
         self.assertIn("voice: 'SPOKEN'", page)
         self.assertIn("['voice', 'SPOKEN', c.voice]", page)
+
+
+class Bundled(unittest.TestCase):
+    """Phase 3 step 2: lines held through a call, or several at once, come out as one sentence that says why it is late."""
+    DONE = 'Done, boss. Saved Acme - Account Executive - Dec 17.tex in Agent resumes. Fit went from 62 to 88.'
+    FAILED = "Boss, Morning briefing didn't finish. Claude is signed out."
+    WATCH = 'Boss, your resume agent build is done.'
+
+    def test_every_part_is_kept_word_for_word(self):
+        line = atticus.bundle_line([self.DONE, self.FAILED, self.WATCH], 'on a call (Zoom)')
+        for part in ('Saved Acme - Account Executive - Dec 17.tex in Agent resumes. Fit went from 62 to 88.',
+                     "Morning briefing didn't finish. Claude is signed out.", 'Your resume agent build is done.'):
+            self.assertIn(part, line)
+        self.assertTrue(line.startswith('While you were on your call, boss: '))
+        self.assertEqual(line.lower().count('boss'), 1)   # said once, not once per part
+
+    def test_the_parts_keep_their_order(self):
+        line = atticus.bundle_line(['Boss, your first is done.', 'Boss, your second is done.'])
+        self.assertLess(line.index('first'), line.index('second'))
+
+    def test_each_reason_reads_as_plain_speech(self):
+        for why, words in (('on a call (Teams)', 'While you were on your call'), ('in a meeting', 'While you were in your meeting'),
+                           ('in a meeting or sharing the screen', 'While you were in your meeting'),
+                           ('sharing the screen', 'While you were sharing your screen'), ('away from the Mac', 'While you were away'),
+                           ('in a full-screen app', 'While you were in full screen')):
+            self.assertTrue(atticus.bundle_line([self.WATCH], why).startswith(words + ', boss: '), why)
+
+    def test_two_at_once_with_nothing_held_are_counted(self):
+        self.assertEqual(atticus.bundle_line([self.WATCH, 'Boss, your backup is done.']),
+                         'Boss, 2 updates: Your resume agent build is done. Your backup is done.')
+
+    def test_more_than_three_are_counted_not_read_out(self):
+        line = atticus.bundle_line([f'Boss, task {n} is done.' for n in range(1, 6)], 'away from the Mac')
+        self.assertIn('Task 3 is done.', line); self.assertNotIn('Task 4', line)
+        self.assertTrue(line.endswith('And 2 more in your Activity view.'))
+
+    def test_a_line_without_an_ending_gets_one(self):
+        self.assertEqual(atticus.bundle_part('Boss, your build is done'), 'Your build is done.')
+        self.assertEqual(atticus.bundle_part('Done, boss.'), 'Done, boss.')   # nothing left after the opening: kept whole
+
+
+class BundledByTheManager(unittest.TestCase):
+    setUp, until, prepare = fixture.AgentTests.setUp, fixture.AgentTests.until, fixture.AgentTests.prepare
+
+    def pings(self): return [e['agent'] for e in self.events if e.get('event') == 'ping']
+    def says(self): return [e['line'] for e in self.events if e.get('event') == 'say']
+
+    def test_a_finish_and_a_watch_held_by_a_call_come_out_as_one(self):
+        self.manager.command(CALL)
+        row = self.prepare('DONE fixture'); self.manager.start(row['id']); self.until(lambda: row['status'] == 'done')
+        atticus.announce_later('Boss, your build is done.'); self.manager.tick()
+        self.manager.command(FREE)
+        self.assertEqual(self.says(), ['While you were on your call, boss: Finished the task. Your build is done.'])
+        self.assertEqual([p['announce'] for p in self.pings()], [''])   # its chip still comes up, silently
+        self.manager.command({'action': 'said', 'line': self.says()[0]})
+        [line] = voice_lines()
+        self.assertIn('on a call (Zoom)', line['why'])
+
+    def test_waiting_only_while_she_talked_to_friday_is_not_called_late(self):
+        self.manager.command({**FREE, 'busy': True})
+        atticus.announce_later('Boss, your build is done.'); self.manager.tick()
+        self.manager.command(FREE)
+        self.assertEqual(self.says(), ['Boss, your build is done.'])   # unchanged: she only finished her own question
+
+    def test_one_line_with_nothing_held_is_unchanged(self):
+        self.manager.command(FREE)
+        row = self.prepare('DONE fixture'); self.manager.start(row['id']); self.until(lambda: len(self.pings()) == 1)
+        self.assertEqual(self.pings()[0]['announce'], 'Done, boss. Finished the task.')
+        self.assertEqual(self.says(), [])
+
+    def test_quiet_mode_still_wins_over_a_bundle(self):
+        self.manager.command(CALL)
+        atticus.announce_later('Boss, your build is done.'); atticus.announce_later('Boss, your backup is done.'); self.manager.tick()
+        atticus.set_style(quiet=True); self.manager.command(FREE)
+        self.assertEqual(self.says(), [])
+        self.assertEqual(len([l for l in voice_lines() if l['why'] == 'quiet mode is on']), 2)
 
 
 from tests import test_activity
