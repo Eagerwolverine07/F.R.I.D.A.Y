@@ -5,8 +5,8 @@ Updated by whichever session changes it. Last updated: 2026-12-17 (all unmerged 
 ## Combined update (branch `claude/project-thread-bxrleg`, not merged, not yet installed) — read this first
 
 On 2026-12-17 Amber asked which updates she had not installed. Every unmerged branch had its own test file, and each file installs
-its own branch, so running them one by one undid the one before. Evidence (Mac offline that day, so not checked by checksum): on
-2026-12-15 she ran `Test F.R.I.D.A.Y Resume Agent.command`, which installs `claude/project-thread-7r2omq` (d20df4a, "Taylor my
+its own branch, so running them one by one undid the one before. Evidence: the Mac runs d20df4a (atticus.py checksum, installed 2026-12-15 18:35
+local). On 2026-12-15 she ran `Test F.R.I.D.A.Y Resume Agent.command`, which installs `claude/project-thread-7r2omq` (d20df4a, "Taylor my
 resume"); that branch lacks the watch announcement and its timer follow-up (qcrog1), the wake-up fix (ysgs2o), the Control Room
 problems fix (rv9vje) and the day hello (ji0754). This branch merges rv9vje (which holds qcrog1 and ysgs2o), ji0754 and 7r2omq;
 only STATE.md conflicted. 0giin0 and fbj0fd add nothing but STATE notes. Python suite: 1525 tests, only the 2 known sandbox
