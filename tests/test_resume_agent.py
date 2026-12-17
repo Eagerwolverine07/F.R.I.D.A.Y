@@ -55,11 +55,14 @@ class TheAsk(unittest.TestCase):
     def test_her_words_start_it(self):
         for said in ('tailor my resume for this role', 'friday tailor my resume', 'customize my CV for this job',
                      'Can you run the resume tailoring agent on this job description?',   # her words on 2026-12-11
+                     'Uh, Can you see the job description on my screen? Taylor my resume according to it.',   # Apple's hearing, 2026-12-15
+                     'Can you tailor this job description to my Zoom app?',   # "resume" heard as "Zoom app", 2026-12-12
                      'can you tailor the resume to this posting', 'rewrite my résumé for this'):
             self.assertTrue(atticus.RESUME_ASK.search(said), said)
 
     def test_other_resume_talk_does_not(self):
-        for said in ("what's on my resume", 'send my resume to Dana', 'open my resume', 'tailor this email', 'resume the music', 'resume my agent'):
+        for said in ("what's on my resume", 'send my resume to Dana', 'open my resume', 'tailor this email', 'resume the music', 'resume my agent',
+                     'play Taylor Swift', 'who is Taylor Swift dating'):
             self.assertFalse(atticus.RESUME_ASK.search(said), said)
 
     def test_it_is_checked_before_the_ai(self):
