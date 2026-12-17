@@ -30,7 +30,7 @@ class Reading(unittest.TestCase):
         view = a.control_activity()
         kinds = [k for k, _ in self.kinds(view)]
         self.assertEqual(set(kinds), {'ask', 'task', 'approval', 'problem'})
-        self.assertEqual(view['counts'], {'ask': 1, 'task': 2, 'approval': 2, 'problem': 1})
+        self.assertEqual(view['counts'], {'ask': 1, 'task': 2, 'approval': 2, 'voice': 0, 'problem': 1})
         times = [i['t'] for i in view['items']]; self.assertEqual(times, sorted(times, reverse=True))
         texts = {i['text']: i for i in view['items']}
         self.assertEqual(texts['what time is it']['sub'], 'FAST · done')

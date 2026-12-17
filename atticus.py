@@ -4142,12 +4142,14 @@ def control_activity(now=None, limit=60):
                 'ok' if answer in ('y', 'task') else 'warn')
         elif r.get('kind') == 'action':
             add(r['at'], 'approval', f'Went ahead ({r.get("category", "action")}): {r.get("text", "")}', r.get('task', ''), 'ok')
+        elif r.get('kind') == 'voice':   # what she said without being asked, or held back and why
+            add(r['at'], 'voice', r.get('text', ''), r.get('why', ''), '' if r.get('said') else 'warn')
     for line in task_problems(200):
         try: at = time.mktime(time.strptime(line[:19], '%Y-%m-%d %H:%M:%S'))
         except (ValueError, OverflowError): continue
         add(at, 'problem', line[20:], '', 'bad')
     items.sort(key=lambda i: -i['t'])
-    counts = {k: sum(i['kind'] == k for i in items) for k in ('ask', 'task', 'approval', 'problem')}
+    counts = {k: sum(i['kind'] == k for i in items) for k in ('ask', 'task', 'approval', 'voice', 'problem')}
     return {'items': items[:limit], 'counts': counts, 'more': max(0, len(items) - limit), 'open': control_activity_request(now)}
 
 
@@ -7977,7 +7979,25 @@ def announce_line(row):
 
 
 def agent_ping_ready(box):   # the key pause and one-card-at-a-time wait live in Swift's tick, which rechecks every 0.1 s
-    return not any(box.get(k) for k in ('busy', 'typing', 'listening', 'quiet'))
+    return not any(box.get(k) for k in ('busy', 'typing', 'listening', 'quiet', 'hold'))
+
+
+# ---- Manners: one "may I speak now?" rule for every line she says without being asked ----
+# Swift knows what she is doing (a call, a meeting, sharing her screen, a full-screen app, away from the Mac) and sends it as
+# the box's "hold"; quiet mode is her own spoken setting in friday-style.json. Before this, "Done, boss" only waited while she
+# was talking to F.R.I.D.A.Y, so it could speak over a Zoom call, and quiet mode only silenced the morning hello.
+def speak_up_hold(box):
+    """Why an unasked line must wait right now, in words for the Activity view, or '' when she may speak."""
+    hold = box.get('hold')
+    if isinstance(hold, str) and hold.strip(): return ' '.join(hold.split())[:60]
+    if box.get('quiet'): return 'in a meeting or sharing the screen'
+    if any(box.get(k) for k in ('busy', 'typing', 'listening')): return 'talking to F.R.I.D.A.Y'
+    return ''
+
+
+def spoken_activity(said, line, why=''):
+    """Every unasked line ends up here, said or not, so the Activity view shows what she said, held and dropped, and why."""
+    activity('voice', ('Said: ' if said else 'Not said: ') + str(line), why=' '.join(str(why).split())[:120], said=bool(said))
 
 
 def agent_visible_text(text):
@@ -8202,6 +8222,8 @@ class Agents:
         try: self.named_stamp = os.stat(os.path.join(DIR, 'agents', 'named.json')).st_mtime_ns
         except OSError: self.named_stamp = 0
         self.says = []   # [line, at] from announce_later, said like a finish: only once the box is free
+        self.held = {}   # line -> [why it waited, since]: so the Activity view can say "waited 12 min, on a call"
+        self.spoken_why = {}   # line handed to Swift -> how long it waited, until Swift says it was really spoken
         self.box = {'busy': True}; self.pings = [r['id'] for r in self.rows.values() if r.get('status') == 'done' and not r.get('seen') and r.get('pinged') != r.get('ended')]
         for row in self.rows.values():
             if (row.get('question') or {}).get('need') == 'connector' or row.get('status') == 'needs-you' and row.get('ended'):   # it finished and only waits for the user: ask again
@@ -8710,18 +8732,43 @@ class Agents:
                 return
 
     def pump_ping(self):
+        why = speak_up_hold(self.box)
+        while self.says and time.time() - self.says[0][1] > ANNOUNCE_FRESH:   # old news is dropped while held too, and written down
+            line, at = self.says.pop(0)
+            reason = (self.held.pop(line, None) or [why])[0]
+            task_problem(f'Not said aloud, too old by the time she was free: {line}')
+            spoken_activity(False, line, f'too old after waiting ({reason})' if reason else 'too old')
+        if why:   # remember the first reason each waiting line was held, for the Activity view
+            waiting = [self.rows[i].get('announce') for i in self.pings if self.rows.get(i)] + [line for line, _ in self.says]
+            for line in waiting:
+                if line and line not in self.held: self.held[line] = [why, time.time()]
+            if len(self.held) > 200: self.held = dict(list(self.held.items())[-200:])
         if not agent_ping_ready(self.box): return
+        quiet_mode = bool((self.pings or self.says) and friday_style().get('quiet'))
         while self.pings:
             identifier = self.pings.pop(0)
             row = self.rows.get(identifier)
             if row and not row.get('seen') and row.get('pinged') != row.get('ended'):   # once per run (its end time), across restarts
                 row['pinged'] = row.get('ended'); self.save(row)
                 stale = time.time() - (row.get('ended') or 0) > ANNOUNCE_FRESH
-                self.emit({'event': 'ping', 'agent': {**row, 'announce': ''} if stale else row})
+                line = row.get('announce') or ''
+                if line and (stale or quiet_mode):   # the chip still shows it; only the voice stays silent
+                    reason = (self.held.pop(line, None) or [''])[0]
+                    spoken_activity(False, line, 'quiet mode is on' if quiet_mode else f'too old after waiting ({reason})' if reason else 'too old')
+                elif line: self.waited(line)
+                self.emit({'event': 'ping', 'agent': {**row, 'announce': ''} if stale or quiet_mode else row})
         while self.says:
             line, at = self.says.pop(0)
-            if time.time() - at > ANNOUNCE_FRESH: task_problem(f'Not said aloud, too old by the time she was free: {line}'); continue
-            if line: self.emit({'event': 'say', 'line': line})
+            if not line: continue
+            if quiet_mode: self.held.pop(line, None); spoken_activity(False, line, 'quiet mode is on'); continue
+            self.waited(line); self.emit({'event': 'say', 'line': line})
+
+    def waited(self, line):
+        """Handed to Swift to say: keep how long it waited, so 'said' (from Swift, once it is really spoken) can tell the view."""
+        reason, since = self.held.pop(line, None) or ['', 0]
+        minutes = round((time.time() - since) / 60) if since else 0
+        self.spoken_why[line] = f'waited {minutes} min ({reason})' if reason and minutes else f'waited ({reason})' if reason else ''
+        if len(self.spoken_why) > 50: self.spoken_why = dict(list(self.spoken_why.items())[-50:])
 
     def drain(self):
         if self.closed: return
@@ -8938,6 +8985,7 @@ class Agents:
             self.drain()
             self.voice_answers()
             self.spoken_lines()
+            if self.says: self.pump_ping()   # a line held through a long call must still expire, and be written down, while held
             now = time.monotonic()
             if now >= self.named_at:
                 self.named_at = now + 1
@@ -9070,8 +9118,13 @@ class Agents:
                     row.pop('keptWindow', None); self.save(row)
                 if tab: threading.Thread(target=show_tab, args=(tab,), daemon=True).start()
             elif action == 'box':
-                self.box = {k: data.get(k) for k in ('busy', 'typing', 'listening', 'quiet')}
+                self.box = {k: data.get(k) for k in ('busy', 'typing', 'listening', 'quiet', 'hold')}
                 self.pump_ping()
+            elif action in ('said', 'unsaid') and isinstance(data.get('line'), str) and data['line'].strip():
+                # Swift reports what really happened: a line can still be cut short there (she started talking, a call began)
+                why = self.spoken_why.pop(data['line'], '')
+                if action == 'unsaid': why = ' '.join(str(data.get('why') or 'she was busy').split())[:80]
+                spoken_activity(action == 'said', data['line'], why)
             elif action == 'notified' and identifier in self.rows:
                 self.rows[identifier].update(notified=True, pinged=self.rows[identifier].get('ended'))
                 self.pings = [i for i in self.pings if i != identifier]; self.save(self.rows[identifier])

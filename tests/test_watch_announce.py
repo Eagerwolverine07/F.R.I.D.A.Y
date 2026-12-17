@@ -282,7 +282,7 @@ class SwiftSpeaksIt(unittest.TestCase):
         handler = SWIFT[SWIFT.index('} else if kind == "say" {'):]
         handler = handler[:handler.index('} else if kind == "chats"')]
         self.assertIn('event["line"] as? String', handler)
-        self.assertIn('!quiet', handler)
+        self.assertRegex(handler, r'if quiet \{ send\(\["action":"unsaid"')
         self.assertIn('app.announce(line)', handler)   # the same wait-until-she-is-free speaker as "Done, boss"
 
     def test_the_say_branch_sits_in_the_event_chain_not_inside_the_agent_row_branch(self):

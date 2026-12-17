@@ -115,9 +115,12 @@ class MorningTests(Base):
 
     def test_app_greets_at_a_good_moment(self):
         check = SWIFT[SWIFT.index('func checkMorning()'):SWIFT.index('Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in checkMorning() }')]
-        for gate in ('(5..<17).contains(hour)', 'callAppsOnMic().isEmpty', '!fullScreen', '!agentsUI.quiet', 'meeting.panel == nil', '< 60', 'py(["--morning"])',
-                     'app.someoneThere()', '.hidSystemState'):
+        for gate in ('(5..<17).contains(hour)', 'speakUpHold().isEmpty', '< 60', 'py(["--morning"])', '.hidSystemState'):
             self.assertIn(gate, check)
+        # calls, meetings, sharing, away and full screen: the one manners rule every unasked line uses (tests/test_manners.py)
+        rule = SWIFT[SWIFT.index('func speakUpHold() -> String {'):SWIFT.index('func frontAppFullScreen()')]
+        for gate in ('callAppsOnMic()', 'frontAppFullScreen()', 'agentsUI.sharing', 'meeting.running', 'meeting.panel != nil', 'app.someoneThere()'):
+            self.assertIn(gate, rule)
         self.assertNotIn('.combinedSessionState', check)   # counts the system's own events in a wake with nobody there
         greet = SWIFT[SWIFT.index('func morning(_ text: String)'):SWIFT.index('func showBriefing()')]
         self.assertIn('speak(text)', greet); self.assertIn('handsFree = true', greet)

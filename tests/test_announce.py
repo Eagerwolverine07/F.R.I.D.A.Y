@@ -88,7 +88,7 @@ class SwiftSpeaksIt(unittest.TestCase):
         handler = SWIFT[SWIFT.index('} else if kind == "ping" {'):]
         handler = handler[:handler.index('} else if kind == "steered"')]
         self.assertIn('row["announce"] as? String', handler)
-        self.assertIn('!quiet', handler)
+        self.assertRegex(handler, r'if quiet \{ send\(\["action":"unsaid"')   # in a meeting or share it is written down, not spoken
         self.assertIn('app.announce(line)', handler)
 
     def test_announce_waits_while_she_is_talking_listening_or_hearing_an_answer(self):

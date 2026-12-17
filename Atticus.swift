@@ -3178,10 +3178,17 @@ final class App: NSObject, WKScriptMessageHandler {
     }
     // A background task ended: say so out loud. speak() cuts off whatever is playing, so wait until she is not talking,
     // listening or answering; after two minutes the chip and notification are enough and the line is dropped.
+    // Manners: atticus.py already held the line until the moment looked right, but a call can start in the second between,
+    // so the same "may I speak now?" check runs again here. What finally happens is reported back for the Activity view.
     func announce(_ line: String, until: Date = Date().addingTimeInterval(120)) {
         let occupied = busy || engine.isRunning || voice?.isRunning == true || studioPending || fillerPlayer.playing || drawing.voice?.isRunning == true
-        if occupied { if Date() < until { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.announce(line, until: until) } }; return }
-        speak(line)
+        let hold = speakUpHoldNow
+        if occupied || !hold.isEmpty {
+            if Date() < until { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.announce(line, until: until) } }
+            else { NSLog("Not said aloud (%@): %@", hold.isEmpty ? "busy" : hold, line); agentsUI.send(["action":"unsaid","line":line,"why":hold.isEmpty ? "she was busy for 2 minutes" : hold]) }
+            return
+        }
+        speak(line); agentsUI.send(["action":"said","line":line])
     }
     func linger(_ s: Double) -> Double { s * (["short": 0.5, "long": 2][Prefs.str("linger")] ?? 1) }
     func clearPointContext() {
@@ -4977,7 +4984,7 @@ final class AgentPanels: NSObject, WKScriptMessageHandler {
             if rows.values.contains(where:Self.lingers) { ensureShelf(preload:true) }
             js("shelf","list",sorted); js("view","list",sorted); js("view","named",named)
         } else if kind == "say" {   // a window watch ended ("Boss, your X is done."): atticus.py held it until the box was free
-            if let line = event["line"] as? String, !line.isEmpty, !quiet { app.announce(line) }   // in a meeting or share, the notification is enough
+            if let line = event["line"] as? String, !line.isEmpty { if quiet { send(["action":"unsaid","line":line,"why":"in a meeting or sharing the screen"]) } else { app.announce(line) } }   // in a meeting or share, the notification is enough
         } else if kind == "chats" {
             js("view","chats",event["chats"] as? [[String:Any]] ?? [])
         } else if kind == "named" {
@@ -5002,7 +5009,7 @@ final class AgentPanels: NSObject, WKScriptMessageHandler {
                 if quiet || row["routine"] != nil { notify(row); rows[id]?["notified"] = true; send(["action":"notified","id":id]) }
             } else if kind == "ping" {   // atticus.py holds it while the box is busy, typing, listening or quiet
                 // "Done, boss." (or why it failed): atticus.py writes the line and leaves it empty when it is old news
-                if let line = row["announce"] as? String, !line.isEmpty, !quiet { app.announce(line) }
+                if let line = row["announce"] as? String, !line.isEmpty { if quiet { send(["action":"unsaid","line":line,"why":"in a meeting or sharing the screen"]) } else { app.announce(line) } }
                 if row["status"] as? String == "done" {
                     if quiet { if row["notified"] as? Bool != true { notify(row); rows[id]?["notified"] = true; send(["action":"notified","id":id]) } }
                     else { expand(id) }
@@ -5246,9 +5253,10 @@ final class AgentPanels: NSObject, WKScriptMessageHandler {
         if inside { (shelf.contentView as? PointerView)?.here() }   // AppKit sends no mouseEntered to a window that stops ignoring the mouse under it
     }
     func tick() {
-        guard !rows.isEmpty else { shelf?.orderOut(nil); return }
-        let box: [String:Any] = ["action":"box","busy":app.busy,"typing":app.composing,"listening":app.engine.isRunning,"quiet":quiet]
+        // sent even with no task chips: a window watch's "Boss, your X is done." waits on the same box
+        let box: [String:Any] = ["action":"box","busy":app.busy,"typing":app.composing,"listening":app.engine.isRunning,"quiet":quiet,"hold":speakUpHoldNow]
         if lastBox?.isEqual(to:box) != true { lastBox = NSDictionary(dictionary:box); send(box) }
+        guard !rows.isEmpty else { shelf?.orderOut(nil); return }
         if let shelf {
             let hidden = quiet   // never hide in full screen: he works in full-screen apps on both displays
             if hidden || !hasChips {
@@ -9221,6 +9229,33 @@ func checkSignInAtLaunch(again: Bool) {
         else { onboarding.open(automatic: true) }
     }
 }
+// Manners: the one "may I speak now?" rule for everything F.R.I.D.A.Y says without being asked (task finishes, watch
+// endings, the day's hello). Empty: she may speak. Otherwise why not, in words that go to the Activity view. Before this,
+// only the hello checked calls and full screen; "Done, boss" waited only while she was talking to F.R.I.D.A.Y herself.
+func speakUpHold() -> String {
+    if meeting.running || meeting.panel != nil { return "in a meeting" }
+    if agentsUI.sharing { return "sharing the screen" }
+    if let call = callAppsOnMic().sorted().first { return "on a call (\(call))" }
+    if !app.someoneThere() { return "away from the Mac" }
+    if frontAppFullScreen() { return "in a full-screen app" }
+    return ""
+}
+// A full-screen app of someone else's (a film, a presentation). F.R.I.D.A.Y's own Control Room in full screen does not count:
+// she asks for it full screen, and it is where she watches F.R.I.D.A.Y's work.
+func frontAppFullScreen() -> Bool {
+    guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid() else { return false }
+    return (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []).contains { w in
+        w[kCGWindowOwnerPID as String] as? pid_t == front.processIdentifier && w[kCGWindowLayer as String] as? Int == 0 &&
+            NSScreen.screens.contains { (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }?.size == $0.frame.size }
+    }
+}
+// Read every 2 s, not on every 0.1 s tick: asking Core Audio and the window list ten times a second would cost for nothing.
+// Each change is written to app.err, so a line said late (or not at all) can be traced to what held it.
+var speakUpHoldNow = "", speakUpHoldLogged: String? = nil
+Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+    speakUpHoldNow = speakUpHold()
+    if speakUpHoldNow != speakUpHoldLogged { speakUpHoldLogged = speakUpHoldNow; NSLog("Manners: %@", speakUpHoldNow.isEmpty ? "may speak up" : "holding unasked lines (\(speakUpHoldNow))") }
+}
 // An idea only while the user is at the Mac and nothing else wants them: no call, sharing, full-screen app, setup, or Atticus in use.
 let launched = Date()
 func checkIdea() {
@@ -9247,16 +9282,10 @@ var morningChecking = false
 func checkMorning() {
     let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; let day = f.string(from: Date())
     let hour = Calendar.current.component(.hour, from: Date())
-    let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-    let fullScreen = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []).contains { w in
-        w[kCGWindowOwnerPID as String] as? pid_t == front && w[kCGWindowLayer as String] as? Int == 0 &&
-            NSScreen.screens.contains { (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }?.size == $0.frame.size }
-    }
     // hidSystemState: a real key or mouse touch in the last minute, not the system's own events during a wake nobody asked for
     guard !morningChecking, (5..<17).contains(hour), UserDefaults.standard.string(forKey: "fridayMorning") != day, !Prefs.bool("paused"),
-          app.someoneThere(), CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) < 60,
-          !app.panel.isVisible, !app.busy, !app.engine.isRunning, !app.dictating, onboarding.win == nil,
-          !agentsUI.quiet, meeting.panel == nil, callAppsOnMic().isEmpty, !fullScreen else { return }
+          speakUpHold().isEmpty, CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) < 60,
+          !app.panel.isVisible, !app.busy, !app.engine.isRunning, !app.dictating, onboarding.win == nil else { return }
     morningChecking = true
     let p = py(["--morning"]), out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
     p.terminationHandler = { done in
