@@ -1,6 +1,17 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-17 (Phase 3 step 1, Manners, branch `claude/project-thread-l1uj6i`, installed on the Mac at 0fd1ad0 and passing; see the first section).
+Updated by whichever session changes it. Last updated: 2026-12-17 (Phase 3 step 2, Bundled updates, on `claude/project-thread-l1uj6i`, not yet installed; step 1 Manners installed and passing).
+
+## Phase 3, step 2: Bundled updates (same branch `claude/project-thread-l1uj6i`, not merged, not yet installed)
+
+When `pump_ping` lets lines out, two or more lines, or one held back by a call, meeting, sharing, away or full screen (not merely
+"talking to F.R.I.D.A.Y"), become one `say` line from `bundle_line()`: "While you were on your call, boss: <parts>" or
+"Boss, 2 updates: <parts>". Each part keeps its words exactly (only its "Done, boss." / "Boss," opening goes); at most 3 are read
+(`BUNDLE_MOST`), the rest are "And N more in your Activity view." The finished tasks' chips still come up, silently (ping with an
+empty announce). A single line with nothing held is unchanged. Quiet mode still wins. No Swift change. Tests in
+`tests/test_manners.py` (9 of 9 mutations caught). Test file: `Test F.R.I.D.A.Y Bundled Updates.command` (project files,
+bundled/): it also bundles her real past "Done, boss" lines from `agents/*/state.json` and checks every word survives, and says
+one two-part test line out loud.
 
 ## Phase 3, step 1: Manners (branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-17 and passed) — newest, base new work here
 
