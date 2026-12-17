@@ -1,8 +1,8 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-17 (all unmerged work combined on branch `claude/project-thread-bxrleg`; see "Combined update" below).
+Updated by whichever session changes it. Last updated: 2026-12-17 (all unmerged work combined on branch `claude/project-thread-bxrleg` and installed on the Mac at 4c257ec, 14:36 local; see "Combined update" below).
 
-## Combined update (branch `claude/project-thread-bxrleg`, not merged, not yet installed) — read this first
+## Combined update (branch `claude/project-thread-bxrleg`, not merged, installed 2026-12-17) — read this first
 
 On 2026-12-17 Amber asked which updates she had not installed. Every unmerged branch had its own test file, and each file installs
 its own branch, so running them one by one undid the one before. Evidence: the Mac runs d20df4a (atticus.py checksum, installed 2026-12-15 18:35
@@ -12,6 +12,9 @@ problems fix (rv9vje) and the day hello (ji0754). This branch merges rv9vje (whi
 only STATE.md conflicted. 0giin0 and fbj0fd add nothing but STATE notes. Python suite: 1525 tests, only the 2 known sandbox
 failures. Test file: `Install F.R.I.D.A.Y Updates.command` (project files, all-updates/). From now on, base new work on this
 branch (or main once merged), never on one of the older branches, or the install drops the rest.
+Installed 2026-12-17 14:36 local (4c257ec): sections 1-4 of the report all passed (354 tests on the Mac; wake word
+"listening" 24 s after launch). The window was closed during section 5, so the report stops there, but control-*.last show
+calendar, weather, markets and music all read "ok" in the background at 14:38-14:39 and tasks-problems.log got no new line.
 
 ## Installed on his Mac
 
