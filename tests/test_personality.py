@@ -50,9 +50,38 @@ class MorningTests(Base):
         self.assertEqual(self.line(8), 'Good morning, boss. It’s 38 degrees and overcast. First up is Standup at 10 AM, then 1 more. Shall we start?')
 
     def test_once_a_day_and_only_in_the_morning(self):
-        self.assertEqual(self.line(4), ''); self.assertEqual(self.line(13), '')
+        self.assertEqual(self.line(4), ''); self.assertEqual(self.line(17), '')
         self.assertTrue(self.line(8)); self.assertEqual(self.line(9), '')   # already said today
-        self.assertTrue(self.line(15, force=True).startswith('Hello, boss.'))   # "good morning" asked for later
+        self.assertTrue(self.line(15, force=True).startswith('Good afternoon, boss.'))   # "good morning" asked for later
+        self.assertTrue(self.line(20, force=True).startswith('Hello, boss.'))
+
+    def test_her_late_start_still_gets_a_hello(self):
+        # Her first use is usually 11:30 to 2 (her log, Nov-Dec): a noon cutoff silently skipped most days
+        for hour in (12, 13, 14, 16):
+            os.path.exists(a.MORNING) and os.remove(a.MORNING)
+            self.assertTrue(self.line(hour).startswith('Good afternoon, boss.'), hour)
+
+    def test_working_out_the_words_does_not_spend_the_day(self):
+        # The app asks with mark=False, and only --morning-said counts it: a hello nobody heard must come back later
+        self.assertTrue(self.line(8, mark=False)); self.assertTrue(self.line(9, mark=False))
+        self.assertFalse(os.path.exists(a.MORNING))
+        a.morning_said(datetime(2026, 11, 27, 9, 6))
+        self.assertEqual(self.line(10, mark=False), '')
+        with open(a.MORNING) as f: self.assertGreater(json.load(f)['asked'], time.time() - 60)   # a "yes" now answers it
+
+    def test_command_line_morning_does_not_mark_and_said_does(self):
+        # the real script, as the app runs it: --morning only answers, --morning-said spends the day
+        import subprocess
+        script = os.path.join(os.path.dirname(__file__), '..', 'atticus.py')
+        env = {**os.environ, 'ATTICUS_DIR': self.dir}
+        with mock.patch.object(a, 'morning_line', return_value='Hi') as line, mock.patch.object(sys, 'argv', ['atticus.py', '--morning']), \
+                mock.patch('builtins.print'):
+            a.main()
+        self.assertEqual(line.call_args.kwargs, {'mark': False})
+        done = subprocess.run([sys.executable, script, '--morning-said'], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        with open(os.path.join(self.dir, 'friday-morning.json')) as f: data = json.load(f)
+        self.assertEqual(data['day'], datetime.now().strftime('%Y-%m-%d')); self.assertGreater(data['asked'], time.time() - 60)
 
     def test_quiet_mode_and_no_calendar_access(self):
         a.set_style(quiet=True); self.assertEqual(self.line(8), ''); a.set_style(quiet=False)
@@ -86,10 +115,39 @@ class MorningTests(Base):
 
     def test_app_greets_at_a_good_moment(self):
         check = SWIFT[SWIFT.index('func checkMorning()'):SWIFT.index('Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in checkMorning() }')]
-        for gate in ('(5..<12).contains(hour)', 'callAppsOnMic().isEmpty', '!fullScreen', '!agentsUI.quiet', 'meeting.panel == nil', '< 60', 'py(["--morning"])'):
+        for gate in ('(5..<17).contains(hour)', 'callAppsOnMic().isEmpty', '!fullScreen', '!agentsUI.quiet', 'meeting.panel == nil', '< 60', 'py(["--morning"])',
+                     'app.someoneThere()', '.hidSystemState'):
             self.assertIn(gate, check)
+        self.assertNotIn('.combinedSessionState', check)   # counts the system's own events in a wake with nobody there
         greet = SWIFT[SWIFT.index('func morning(_ text: String)'):SWIFT.index('func showBriefing()')]
         self.assertIn('speak(text)', greet); self.assertIn('handsFree = true', greet)
+        self.assertIn('someoneThere()', greet[:greet.index('show()')])
+        self.assertIn('return false', greet[:greet.index('show()')]); self.assertIn('return true', greet[greet.index('speak(text)'):])
+
+    def test_app_counts_the_day_only_once_said(self):
+        check = SWIFT[SWIFT.index('func checkMorning()'):SWIFT.index('Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in checkMorning() }')]
+        after = check[check.index('terminationHandler'):]
+        said = after.index('guard app.morning(text) else')
+        self.assertLess(said, after.index('py(["--morning-said"])'))
+        # the day is set before the hello only for an empty answer, never on the way to a hello that might not happen
+        marks = [i for i in range(len(after)) if after.startswith('UserDefaults.standard.set(day', i)]
+        self.assertEqual(len(marks), 2)
+        self.assertIn('if text.isEmpty', after[marks[0] - 60:marks[0]])
+        self.assertGreater(marks[1], said)
+        self.assertIn('terminationStatus', after); self.assertIn('NSLog("Morning hello: atticus.py --morning failed', after)
+
+    def test_someone_there_means_awake_unlocked_and_display_on(self):
+        there = SWIFT[SWIFT.index('func someoneThere() -> Bool'):SWIFT.index('func showBriefing()')]
+        for piece in ('wakeSleeping', 'wakeInactive', 'CGDisplayIsAsleep(CGMainDisplayID()) != 0', 'com.apple.loginwindow', 'CGSSessionScreenIsLocked'):
+            self.assertIn(piece, there)
+
+    def test_voice_never_plays_into_a_sleeping_display(self):
+        # 11 Dec 5:17 AM: AVAudioPlayerNode.play() threw "player did not see an IO cycle" and killed the app
+        begin = SWIFT[SWIFT.index('func begin() -> Bool'):SWIFT.index('func enqueue(_ pcm: Data)')]
+        self.assertLess(begin.index('CGDisplayIsAsleep(CGMainDisplayID()) != 0'), begin.index('node.play()'))
+        self.assertIn('return false', begin[begin.index('CGDisplayIsAsleep'):begin.index('node.play()')])
+        self.assertIn('app.wakeSleeping = true; app.streamPlayer.sleep()', SWIFT)
+        self.assertIn('func sleep() { silence(); if engine.isRunning { engine.stop() } }', SWIFT)
 
 
 if __name__ == '__main__':

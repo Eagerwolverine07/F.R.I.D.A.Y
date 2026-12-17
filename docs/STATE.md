@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-12 (Control Room problems fix, branch `claude/project-thread-rv9vje`, built on `claude/project-thread-ysgs2o`, not yet installed. The Mac runs 78166ba of `claude/project-thread-ysgs2o`: installed by `Test F.R.I.D.A.Y Wake Word.command` at 21:05 local on 2026-12-11, matched by atticus.py's checksum; that test's wake-word check failed).
+Updated by whichever session changes it. Last updated: 2026-12-17 (all unmerged work combined on branch `claude/project-thread-bxrleg`; see "Combined update" below).
 
 ## Installed on his Mac
 
@@ -239,3 +239,18 @@ itself closes once the check passes; the launch check asks twice, 30 s apart, be
 app.err ("Setup check failed at launch: need=... text=..."). Why the check fails at launch is not known yet: the next app.err
 lines and section 3 of the test file will show it. Test file: `Test F.R.I.D.A.Y Wake Word.command`
 (report `friday-wake-word-test.txt`); `tests/test_wake_setup.py` (native checks build Swift on the Mac).
+
+## Morning hello comes on her real mornings (branch `claude/project-thread-ji0754`, not merged, not yet installed)
+
+Built on `claude/project-thread-qcrog1` (so it carries everything above, signing fix included).
+Evidence (2026-12-11, her logs): her first use of the day in log.jsonl/routes.jsonl was before noon on only 5 of 22 days
+(usually 11:30 to 2 PM), so the 5-to-noon window skipped most days without a trace. On 11 Dec the hello fired at 5:17 AM in a
+wake with the screen locked (she had left at 3:16 AM); speaking it threw "player did not see an IO cycle" in
+`StreamPlayer.begin` and crashed the app (app.err), and the day was already spent because atticus.py marked it the moment the
+words were worked out. Dec 10 worked (11:31 AM, app.err shows it speaking).
+Fix: window is now 5 AM to 5 PM ("Good afternoon, boss." after noon; `MORNING_UNTIL`). `--morning` no longer marks the day;
+the app calls `--morning-said` only after `app.morning()` really speaks (it returns false when busy or nobody is there, and
+the 30 s timer tries again). `someoneThere()`: not asleep, session active, display awake, screen not locked. The activity
+check uses real key/mouse input (`.hidSystemState`). The voice player refuses to start with the display asleep (Mac voice
+instead) and stops its engine before sleep, so the 11 Dec crash cannot recur. A failing `--morning` is logged in app.err.
+Test file: `Test F.R.I.D.A.Y Morning Hello.command`.
