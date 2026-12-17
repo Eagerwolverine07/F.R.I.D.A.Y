@@ -1,6 +1,24 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-17 (all unmerged work combined on branch `claude/project-thread-bxrleg` and installed on the Mac at 4c257ec, 14:36 local; see "Combined update" below).
+Updated by whichever session changes it. Last updated: 2026-12-17 (Phase 3 step 1, Manners, on branch `claude/project-thread-l1uj6i`, not yet installed; see the first section).
+
+## Phase 3, step 1: Manners (branch `claude/project-thread-l1uj6i`, not merged, not yet installed) — newest, base new work here
+
+On 2026-12-17 Amber started roadmap v2 Phase 3, "She speaks up" (brief: Claude Doc "Phase 3 brief: She speaks up"; order:
+manners, bundled report-backs, calendar heads-ups, Overview panel, faster first words, talk over her). Built on
+`claude/project-thread-v44xg3` (short spoken replies), which her Mac ran at 20:39 UTC that day (atticus.py checksum), so this
+branch holds every earlier update too.
+Evidence: "Done, boss" and window-watch lines waited only while she was talking to F.R.I.D.A.Y (`announce` in Swift,
+`agent_ping_ready` in Python), so they could speak over a Zoom call; quiet mode only silenced the morning hello; a line Swift
+could not say within 2 minutes was dropped with no trace.
+Now: Swift's `speakUpHold()` (meeting, sharing, call app on the mic, away via `someoneThere()`, someone else's full-screen app;
+her own Control Room full screen does not count) is read every 2 s into `speakUpHoldNow`, logged to app.err on each change
+("Manners: ..."), and sent as the box's `hold` (now sent even with no task chips). atticus.py holds pings and watch lines while
+held; a held watch line older than 30 min (`ANNOUNCE_FRESH`) is dropped during the hold, not said when the call ends; quiet mode
+keeps the voice silent (the chip still shows). Swift reports `said` / `unsaid`; every unasked line lands in `activity.jsonl` as
+kind `voice` ("Said:"/"Not said:" + why, e.g. "waited 12 min (on a call (Zoom))"), shown under a new SPOKEN filter in the
+Activity view. The morning hello uses the same rule. Tests: `tests/test_manners.py` (13 of 13 mutations caught).
+Test file: `Test F.R.I.D.A.Y Manners.command` (project files, manners/); it says one test line out loud.
 
 ## Combined update (branch `claude/project-thread-bxrleg`, not merged, installed 2026-12-17) — read this first
 
