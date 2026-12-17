@@ -1,8 +1,8 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-17 (Phase 3 step 1, Manners, on branch `claude/project-thread-l1uj6i`, not yet installed; see the first section).
+Updated by whichever session changes it. Last updated: 2026-12-17 (Phase 3 step 1, Manners, branch `claude/project-thread-l1uj6i`, installed on the Mac at 0fd1ad0 and passing; see the first section).
 
-## Phase 3, step 1: Manners (branch `claude/project-thread-l1uj6i`, not merged, not yet installed) — newest, base new work here
+## Phase 3, step 1: Manners (branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-17 and passed) — newest, base new work here
 
 On 2026-12-17 Amber started roadmap v2 Phase 3, "She speaks up" (brief: Claude Doc "Phase 3 brief: She speaks up"; order:
 manners, bundled report-backs, calendar heads-ups, Overview panel, faster first words, talk over her). Built on
@@ -19,6 +19,8 @@ keeps the voice silent (the chip still shows). Swift reports `said` / `unsaid`; 
 kind `voice` ("Said:"/"Not said:" + why, e.g. "waited 12 min (on a call (Zoom))"), shown under a new SPOKEN filter in the
 Activity view. The morning hello uses the same rule. Tests: `tests/test_manners.py` (13 of 13 mutations caught).
 Test file: `Test F.R.I.D.A.Y Manners.command` (project files, manners/); it says one test line out loud.
+Installed 2026-12-17 16:37 local (0fd1ad0): every check passed (336 tests on the Mac, the real test line said and recorded under
+SPOKEN, Control Room reading 0.17 s). app.err then showed "Manners: holding unasked lines (in a full-screen app)" at 16:52.
 
 ## Combined update (branch `claude/project-thread-bxrleg`, not merged, installed 2026-12-17) — read this first
 
