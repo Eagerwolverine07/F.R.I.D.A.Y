@@ -2,6 +2,17 @@
 
 Updated by whichever session changes it. Last updated: 2026-12-17 (all unmerged work combined on branch `claude/project-thread-bxrleg`; see "Combined update" below).
 
+## Combined update (branch `claude/project-thread-bxrleg`, not merged, not yet installed) — read this first
+
+On 2026-12-17 Amber asked which updates she had not installed. Every unmerged branch had its own test file, and each file installs
+its own branch, so running them one by one undid the one before. Evidence (Mac offline that day, so not checked by checksum): on
+2026-12-15 she ran `Test F.R.I.D.A.Y Resume Agent.command`, which installs `claude/project-thread-7r2omq` (d20df4a, "Taylor my
+resume"); that branch lacks the watch announcement and its timer follow-up (qcrog1), the wake-up fix (ysgs2o), the Control Room
+problems fix (rv9vje) and the day hello (ji0754). This branch merges rv9vje (which holds qcrog1 and ysgs2o), ji0754 and 7r2omq;
+only STATE.md conflicted. 0giin0 and fbj0fd add nothing but STATE notes. Python suite: 1525 tests, only the 2 known sandbox
+failures. Test file: `Install F.R.I.D.A.Y Updates.command` (project files, all-updates/). From now on, base new work on this
+branch (or main once merged), never on one of the older branches, or the install drops the rest.
+
 ## Installed on his Mac
 
 Main (identical to branch `claude/project-thread-xf0sio`; all of Phase 2 merged 2026-12-10 at Amber's request, merge 4fc3f8c). The Mac runs f4ede38, which has the same code as that merge. Before that, main ( failure kinds and retries merged 2026-12-10; installed by
