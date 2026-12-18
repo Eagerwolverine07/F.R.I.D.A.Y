@@ -1,6 +1,20 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-17 (Phase 3 steps 1-2, Manners and Bundled updates, on `claude/project-thread-l1uj6i`, installed at f75de36 and passing).
+Updated by whichever session changes it. Last updated: 2026-12-18 (Phase 3 step 3, Calendar heads-ups, on `claude/project-thread-l1uj6i`, not yet installed; steps 1-2 installed and passing at f75de36).
+
+## Phase 3, step 3: Calendar heads-ups (same branch `claude/project-thread-l1uj6i`, not merged, not yet installed)
+
+About 10 minutes before each timed event (pref `headsUpMinutes`, default 10, 0 = off) she says "Boss, <title> starts in N
+minutes." The app's own agent manager (`Agents(headsups=True)` in `agents_service` only; tests and one-off managers never
+fetch) checks every 30 s (`calendar_headsups`), reading control-calendar.json, the Control Room's copy; it starts the background
+calendar read itself when the copy is 4+ min old, so heads-ups come with the Control Room closed, and says nothing from a copy
+older than 7 min (a moved or deleted event). `headsups_due()` skips all-day items and started events; each title+start is
+warned once (`calendar-headsups.json`, kept a day, survives restarts; a moved event is new). Already on a call or in a meeting:
+written to the Activity view, not said. Otherwise it goes through manners and bundling, with the event start as its expiry
+(says entries may be [line, at, until]); held past the start, it is dropped ("the event began while she waited").
+Tests: `tests/test_headsups.py` (incl. a whole day replayed every 30 s on a fake clock; 13 of 13 mutations caught). Test file:
+`Test F.R.I.D.A.Y Calendar Heads-ups.command` (project files, headsups/): replays her real calendar for today, and puts one
+pretend event in the calendar COPY (never her calendar) so she says one real heads-up, then rereads the calendar.
 
 ## Phase 3, step 2: Bundled updates (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-17 and passed)
 
