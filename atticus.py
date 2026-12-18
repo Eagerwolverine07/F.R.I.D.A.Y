@@ -8018,6 +8018,28 @@ def bundle_line(lines, why=''):
     return ' '.join([head, *said] + ([f'And {more} more in your Activity view.'] if more else []))
 
 
+HEADSUP_MINUTES = 10   # her choice in the Phase 3 brief (default); pref headsUpMinutes, 0 turns heads-ups off
+HEADSUP_CHECK_SECS = 30   # how often the agent manager looks; an event is warned about within half a minute of its moment
+HEADSUP_REFRESH_SECS = 240   # with the Control Room closed, the calendar is read in the background this often
+HEADSUP_STALE_SECS = 420   # older than this, the copy may not show a moved or deleted event: no heads-up from it
+
+
+def headsups_due(events, now, lead_secs, warned):
+    """[(key, line, start)] for timed events starting within lead_secs that were not warned about yet. key is the title and
+    start time, so an event moved to a new time is warned about again at its new time."""
+    due = []
+    for e in events if isinstance(events, list) else []:
+        if not isinstance(e, dict) or not isinstance(e.get('start'), (int, float)) or e.get('allDay'): continue
+        left = e['start'] - now
+        if not 0 < left <= lead_secs: continue
+        title = ' '.join(str(e.get('title') or 'Your event').split())[:60] or 'Your event'
+        key = f'{title}|{int(e["start"])}'
+        if key in warned: continue
+        n = max(1, round(left / 60))
+        due.append((key, f'Boss, {title} starts in {"a minute" if n == 1 else f"{n} minutes"}.', e['start']))
+    return sorted(due, key=lambda d: d[2])
+
+
 def spoken_activity(said, line, why=''):
     """Every unasked line ends up here, said or not, so the Activity view shows what she said, held and dropped, and why."""
     activity('voice', ('Said: ' if said else 'Not said: ') + str(line), why=' '.join(str(why).split())[:120], said=bool(said))
@@ -8233,7 +8255,7 @@ def failure_words(kind, detail):
 
 
 class Agents:
-    def __init__(self, emit=None, launch=None):
+    def __init__(self, emit=None, launch=None, headsups=False):
         self.emit = emit or (lambda event: print(json.dumps(event, ensure_ascii=False), flush=True))
         self.launch = launch or (lambda row: start_claude(row.get('_model') or agent_model(), row))
         self.rows = {r['id']: r for r in agent_history()}
@@ -8244,7 +8266,9 @@ class Agents:
         self.chats_stamp = 0; self.chats_at = 0
         try: self.named_stamp = os.stat(os.path.join(DIR, 'agents', 'named.json')).st_mtime_ns
         except OSError: self.named_stamp = 0
-        self.says = []   # [line, at] from announce_later, said like a finish: only once the box is free
+        self.says = []   # [line, at] or [line, at, until] (announce_later, heads-ups): said like a finish, only once the box is free
+        self.headsup_at = 0   # monotonic time of the next calendar heads-up check
+        self.headsups = headsups   # only the app's own manager reads the calendar; a test or a one-off manager never starts a fetch
         self.held = {}   # line -> [why it waited, since]: so the Activity view can say "waited 12 min, on a call"
         self.spoken_why = {}   # line handed to Swift -> how long it waited, until Swift says it was really spoken
         self.box = {'busy': True}; self.pings = [r['id'] for r in self.rows.values() if r.get('status') == 'done' and not r.get('seen') and r.get('pinged') != r.get('ended')]
@@ -8756,13 +8780,16 @@ class Agents:
 
     def pump_ping(self):
         why = speak_up_hold(self.box)
-        while self.says and time.time() - self.says[0][1] > ANNOUNCE_FRESH:   # old news is dropped while held too, and written down
-            line, at = self.says.pop(0)
+        now = time.time()
+        for said in [x for x in self.says if now - x[1] > ANNOUNCE_FRESH or len(x) > 2 and now > x[2]]:   # old news is dropped while held too, and written down
+            self.says.remove(said); line = said[0]
             reason = (self.held.pop(line, None) or [why])[0]
+            if len(said) > 2 and now > said[2]:   # a heads-up for an event that has begun is no use any more
+                spoken_activity(False, line, f'the event began while she waited ({reason})' if reason else 'the event began'); continue
             task_problem(f'Not said aloud, too old by the time she was free: {line}')
             spoken_activity(False, line, f'too old after waiting ({reason})' if reason else 'too old')
         if why:   # remember the first reason each waiting line was held, for the Activity view
-            waiting = [self.rows[i].get('announce') for i in self.pings if self.rows.get(i)] + [line for line, _ in self.says]
+            waiting = [self.rows[i].get('announce') for i in self.pings if self.rows.get(i)] + [said[0] for said in self.says]
             for line in waiting:
                 if line and line not in self.held: self.held[line] = [why, time.time()]
             if len(self.held) > 200: self.held = dict(list(self.held.items())[-200:])
@@ -8783,7 +8810,7 @@ class Agents:
                 if line: ready.append(line)
                 chips.append((row, line))
         while self.says:
-            line, at = self.says.pop(0)
+            line = self.says.pop(0)[0]
             if not line: continue
             if quiet_mode: self.held.pop(line, None); spoken_activity(False, line, 'quiet mode is on'); continue
             ready.append(line)
@@ -8803,6 +8830,38 @@ class Agents:
             self.emit({'event': 'ping', 'agent': {**row, 'announce': line}})
         for line in ready[len([1 for _, l in chips if l]):]:
             self.waited(line); self.emit({'event': 'say', 'line': line})
+
+    def calendar_headsups(self, now=None):
+        """Phase 3 step 3: about 10 minutes before each timed event, "Boss, X starts in 10 minutes." It reads the calendar the
+        Control Room already keeps (control-calendar.json), and starts that background read itself every few minutes, so
+        heads-ups come with the Control Room closed. Each event is warned about once, across restarts."""
+        minutes = pref('headsUpMinutes', HEADSUP_MINUTES)
+        if not isinstance(minutes, (int, float)) or minutes <= 0: return
+        now = time.time() if now is None else now
+        path = os.path.join(DIR, 'control-calendar.json')
+        try: age = now - os.path.getmtime(path)
+        except OSError: age = None
+        if age is None or age >= HEADSUP_REFRESH_SECS: background_refresh_soon('calendar')
+        if age is None or age > HEADSUP_STALE_SECS: return   # an old copy could warn about a moved or deleted event
+        try:
+            with open(path) as f: events = json.load(f)
+        except (OSError, ValueError): return
+        record = os.path.join(DIR, 'calendar-headsups.json')
+        try:
+            with open(record) as f: done = json.load(f)
+            done = done if isinstance(done, dict) else {}
+        except (OSError, ValueError): done = {}
+        warned = {k: v for k, v in done.items() if isinstance(v, (int, float)) and v > now - 86400}   # a day is enough to remember
+        due = headsups_due(events, now, minutes * 60, warned)
+        if not due: return
+        hold = speak_up_hold(self.box)
+        for key, line, start in due:
+            warned[key] = now
+            if hold.startswith(('on a call', 'in a meeting')):   # she is already in a call, most likely this very one
+                spoken_activity(False, line, f'already {hold}'); continue
+            self.says.append([line, now, start])
+        private_json(record, warned)
+        self.pump_ping()
 
     def waited(self, line):
         """Handed to Swift to say: keep how long it waited, so 'said' (from Swift, once it is really spoken) can tell the view."""
@@ -9027,6 +9086,10 @@ class Agents:
             self.voice_answers()
             self.spoken_lines()
             if self.says: self.pump_ping()   # a line held through a long call must still expire, and be written down, while held
+            if self.headsups and time.monotonic() >= self.headsup_at:
+                self.headsup_at = time.monotonic() + HEADSUP_CHECK_SECS
+                try: self.calendar_headsups()
+                except Exception as error: task_problem(f'Calendar heads-up check failed: {type(error).__name__}: {error}')   # never silently
             now = time.monotonic()
             if now >= self.named_at:
                 self.named_at = now + 1
@@ -9192,7 +9255,7 @@ class Agents:
 
 
 def agents_service():
-    manager = Agents(); atexit.register(manager.close)
+    manager = Agents(headsups=True); atexit.register(manager.close)
     signal.signal(signal.SIGTERM, lambda *_: (manager.close(), sys.exit(0)))
     def watch():
         while not manager.closed:
