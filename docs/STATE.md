@@ -16,7 +16,7 @@ Installed 2026-12-17 14:36 local (4c257ec): sections 1-4 of the report all passe
 "listening" 24 s after launch). The window was closed during section 5, so the report stops there, but control-*.last show
 calendar, weather, markets and music all read "ok" in the background at 14:38-14:39 and tasks-problems.log got no new line.
 
-## Shorter spoken replies to short tasks (branch `claude/project-thread-v44xg3`, on top of bxrleg, not merged, not yet installed)
+## Shorter spoken replies to short tasks (branch `claude/project-thread-v44xg3`, on top of bxrleg, not merged, installed 2026-12-17 15:38 local at 35b19ec, every check passed) — this is what the Mac runs
 
 Amber (2026-12-17): "it speaks longer for even short tasks". Evidence from log.jsonl: answers that went through the AI (median 9 s,
 vs 1.7 s for instant ones) confirmed calendar adds in 35-55 words, mostly housekeeping read aloud: the length the AI picked
