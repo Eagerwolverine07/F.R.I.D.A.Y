@@ -141,7 +141,7 @@ class FromTheManager(unittest.TestCase):
         self.assertEqual(self.says(), [])
         self.manager.headsups = True; self.manager.tick()
         self.assertEqual(self.says(), ['Boss, GKA Daily Call starts in 5 minutes.'])
-        self.assertIn('manager = Agents(headsups=True)', SOURCE)   # agents_service: the app's one manager
+        self.assertTrue('manager = Agents(headsups=True)' in SOURCE, 'agents_service must start heads-ups')   # not assertIn: it would print the whole file
 
     def test_a_failing_check_is_written_down(self):
         self.manager.command(FREE)
