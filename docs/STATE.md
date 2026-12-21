@@ -1,6 +1,17 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-18 (Phase 3 step 3, Calendar heads-ups, on `claude/project-thread-l1uj6i`, not yet installed; steps 1-2 installed and passing at f75de36).
+Updated by whichever session changes it. Last updated: 2026-12-21 (voice fix on `claude/project-thread-aq308r`, on top of `claude/project-thread-l1uj6i`, not yet installed; the Mac runs fc39ef2 = Phase 3 steps 1-2, confirmed by atticus.py checksum, so heads-ups (step 3) arrive with this install).
+
+## Voice fix: retry a timed-out sentence, log the Mac voice taking over (`claude/project-thread-aq308r`, not merged, not yet installed)
+
+21 Dec 1:11 PM local: every Deepgram sentence of one answer failed with curl 28, HTTP 000 (timed out, no reply; the key was not
+refused, no 401), so she heard Apple's voice. Only app.err knew why. Deepgram stayed switched on; the next answer would try it
+again. Same thing once before, 11 Dec 17:43. Fix (Atticus.swift only): a sentence that fails with no reply or a 5xx, before any of it
+played, is tried once more with a 5 s connect wait (3 s the first time). When the Mac voice does take over, or an answer is cut off
+partway, or the key is refused (Mac voice for an hour), a line goes to tasks-problems.log (at most one per 10 min, a refused key
+always), which the Control Room shows as its newest problem. Tests: `NetworkBlipTests` in `tests/test_deepgram.py` (12 of 12
+mutations caught). Test file: `Fix F.R.I.D.A.Y Voice.command` (project files, voice-fix/): first sends one real sentence to
+Deepgram with her saved key and says whether the key, the network or nothing is wrong, then installs and checks.
 
 ## Phase 3, step 3: Calendar heads-ups (same branch `claude/project-thread-l1uj6i`, not merged, not yet installed)
 
