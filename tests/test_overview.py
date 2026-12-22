@@ -259,7 +259,7 @@ const { chromium } = require('playwright')
 ;(async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1410, height: 880 } })
   await p.addInitScript(() => { window.webkit = { messageHandlers: { control: { postMessage: m => 0 } } } })
-  await p.goto('file://' + process.argv[1]); const before = await p.evaluate(() => control.overviewInfo())
+  await p.goto('file://' + process.argv[1]); const before = await p.evaluate(() => { control.update({}); return control.overviewInfo() })
   await p.evaluate(s => control.update(s), JSON.parse(process.argv[2]))
   process.stdout.write(JSON.stringify([before, await p.evaluate(() => control.overviewInfo())])); await b.close()
 })().catch(e => { console.error(e); process.exit(1) })
@@ -269,6 +269,8 @@ const { chromium } = require('playwright')
         self.assertEqual(out.returncode, 0, out.stderr)
         before, after = json.loads(out.stdout)
         self.assertIsNone(before['updated'])   # an empty page is never pictured as if it were her data
+        self.assertEqual(before['next'], 'Nothing else today.')   # 22 Dec on her Mac: Safari's blank lines read as "Nothing else today. ·  · "
+        self.assertEqual(before['running'], ['Nothing running.'])
         self.assertGreater(after['updated'], NOW - 60); self.assertEqual(after['window'], [1410, 880]); self.assertEqual(after['spills'], 0)
         self.assertEqual(after['running'], ['Tailor my resume for the Acme SDR role · Writing the summary', 'Reply to Kyle · Needs you',
                                             'Holding 2 lines · Why: on a call (Zoom)'])

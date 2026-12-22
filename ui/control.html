@@ -355,8 +355,9 @@ window.control = {
   overviewInfo() {   // for the test file's picture: where the panel is and exactly what it shows, line by line, as she sees it
     const ov = document.querySelector('section.ov'); if (!ov) return null
     const r = ov.getBoundingClientRect(), clip = e => e.scrollWidth > e.clientWidth + 1
+    const lines = e => e.innerText.split('\n').map(l => l.trim()).filter(Boolean).join(' · ')   // Safari adds blank lines around a paragraph; Chrome does not
     return { x: r.left, y: r.top, width: r.width, height: r.height, window: [innerWidth, innerHeight], updated: ovAt, note: $('ovNote').textContent,
-             running: [...$('ovRun').children].map(e => e.innerText.replace(/\n/g, ' · ')), next: $('ovNext').innerText.replace(/\n/g, ' · '),
+             running: [...$('ovRun').children].map(lines), next: lines($('ovNext')),
              health: [...$('ovHealth').querySelectorAll('span')].map(e => ({ name: e.previousElementSibling.textContent, text: e.textContent, tone: e.className, cut: clip(e) })),
              spills: [...ov.querySelectorAll('*')].filter(e => { const q = e.getBoundingClientRect(); return q.width && (q.right > r.right + 1 || q.bottom > r.bottom + 1) }).length }
   },
