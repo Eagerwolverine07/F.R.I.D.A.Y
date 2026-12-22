@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fix 1, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs 9c4400b = Phase 3 steps 1-4 with the voice fix, installed 22 Dec 13:32).
+Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fixes 1 and 2, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs 9c4400b = Phase 3 steps 1-4 with the voice fix, installed 22 Dec 13:32).
 
 ## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged, not yet installed): newest, base new work here
 
@@ -14,8 +14,14 @@ the day. `control_needs_look()` is the one list behind the pill (open problems, 
 pressing the pill opens exactly those rows, then the fixed ones as "Working again". If the list is missing the pill says
 "COULDN'T CHECK ITSELF". Gone: the Live Feed problem card, the Overview's "1 ISSUE" and its Problems line.
 Test file: `Test F.R.I.D.A.Y Red Pill.command` (project files, declutter/). 35 of 35 mutations caught.
-Causes found, fixes not yet agreed: double reply (the page got her answer but not the words, because its window was still closed, so
-the live copy never clears); `**` in the transcript (replies shown as raw text); "which voice are you using" has no instant answer.
+
+Fix 2, conversation (agreed 22 Dec): (a) a reply showed twice because "open the Control Room" opens the window halfway through, so
+the page got the answer but not the question, and the live copy only ended when the question matched. `liveDone()` now goes by
+time: transcript rows carry `at`. (b) `plain()` in ui/control.html strips Markdown marks from replies in the Transcript, but not
+inside backticks. (c) `quick_which_voice()` answers "which voice are you using" from the voice files via `voice_now()`, which the
+Overview's Voice line shares; quick_answer has turned "one" into "1" by then, and quick_voice trims a last "now".
+Test file: `Test F.R.I.D.A.Y Conversation Fixes.command` (project files, declutter/), covers fix 1 as well. 33 of 33 mutations caught.
+Still to agree: the repeated information, then the visual clutter.
 
 
 ## Phase 3, step 4: Overview panel (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-22 13:32)

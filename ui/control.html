@@ -185,6 +185,13 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 const mmss = ms => { const s = Math.round(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') }
 const hm = t => new Date(t * 1000).toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit', hour12:true})   // 9:01 PM
 const cap = s => String(s ?? '').replace(/^./, c => c.toUpperCase())
+// Her replies are written with Markdown marks (**bold**, `code`, # headings, [links](…)); the Transcript is plain words.
+// What sits between backticks is left exactly as written, so 2**3 or __init__ in code survives.
+const plain = s => String(s ?? '').split(/(`[^`\n]+`)/).map((part, i) => i % 2 ? part.slice(1, -1) : part
+  .replace(/^#{1,6}\s+/gm, '').replace(/!?\[([^\]\n]+)\]\((?:https?|mailto):[^)\s]*\)/g, '$1')
+  .replace(/\*\*(?=\S)([^\n]*?\S)\*\*/g, '$1').replace(/(^|[^\w_])__(?=\S)([^\n]*?\S)__(?![\w_])/gm, '$1$2')
+  .replace(/(^|[^\w*])\*(?=[^\s*])([^*\n]*[^\s*])\*(?![\w*])/gm, '$1$2')
+  .replace(/(^|\s)\*\*(?=\S)/g, '$1')).join('')   // an opening ** whose end has not streamed in yet
 const ago = s => s < 90 ? 'JUST NOW' : s < 3600 ? Math.round(s / 60) + ' MIN' : Math.round(s / 3600) + ' H'
 const ICON = {"news": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M7 8h10M7 12h10M7 16h6\"/></svg>", "timer": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"13\" r=\"8\"/><path d=\"M12 9v4l2 2M9 2h6\"/></svg>", "play": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M7 5l12 7-12 7z\"/></svg>", "target": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"4\"/></svg>", "alert": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3l10 18H2z\"/><path d=\"M12 10v5M12 18h.01\"/></svg>", "x": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M9 9l6 6M15 9l-6 6\"/></svg>", "check": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M8 12l3 3 5-6\"/></svg>", "bot": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"4\" y=\"8\" width=\"16\" height=\"12\" rx=\"3\"/><path d=\"M12 4v4M9 13h.01M15 13h.01M9 17h6\"/></svg>", "cal": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 10h18M8 3v4M16 3v4\"/></svg>"}
 function tick() {
@@ -327,8 +334,8 @@ window.control = {
     } else if (w === null) $('wchip').textContent = 'WEATHER OFFLINE'
     music(s.music || {})
     const t = s.transcript || []
-    if (live.heard && t.length && t[t.length - 1].you.trim() === live.heard.trim() && !live.streaming) control.live('reset', '')   // the finished turn is in the log now
-    $('talk').innerHTML = t.length ? t.map(r => `<p class="you">YOU › ${esc(r.you)}</p><p class="fri">» ${esc(r.friday)}</p>`).join('') : '<p class="empty">Nothing yet today.</p>'
+    if (t.length && liveDone(t[t.length - 1])) window.control.live('reset', '')   // the finished turn is in the log now
+    $('talk').innerHTML = t.length ? t.map(r => `<p class="you">YOU › ${esc(r.you)}</p><p class="fri">» ${esc(plain(r.friday))}</p>`).join('') : '<p class="empty">Nothing yet today.</p>'
     stick()
     $('agents').innerHTML = taskRows(s)
     const active = (s.tasks || []).filter(x => !ENDED.includes(x.status)), needs = active.filter(x => x.status === 'needs-you').length
@@ -349,16 +356,17 @@ window.control = {
   },
   live(kind, text) {   // the conversation as it happens: what you said, then her answer as it streams
     if (kind === 'reset') { live.heard = live.answer = ''; live.streaming = false }
+    if (text && (kind === 'heard' ? !live.heard || live.answer : !live.heard && !live.answer)) live.began = Date.now() / 1000   // a new turn starts here
     if (kind === 'heard') { live.heard = text; live.answer = ''; live.streaming = false }
     if (kind === 'answer') { live.answer = text; live.streaming = true; clearTimeout(live.done); live.done = setTimeout(() => { live.streaming = false }, 4000) }
-    $('live').innerHTML = (live.heard ? `<p class="you">YOU › ${esc(live.heard)}</p>` : '') + (live.answer ? `<p class="fri">» ${esc(live.answer)}</p>` : '')
+    $('live').innerHTML = (live.heard ? `<p class="you">YOU › ${esc(live.heard)}</p>` : '') + (live.answer ? `<p class="fri">» ${esc(plain(live.answer))}</p>` : '')
     stick()
   },
   overviewInfo() {   // for the test file's picture: where the panel is and exactly what it shows, line by line, as she sees it
     const ov = document.querySelector('section.ov'); if (!ov) return null
     const r = ov.getBoundingClientRect(), clip = e => e.scrollWidth > e.clientWidth + 1
     const lines = e => e.innerText.split('\n').map(l => l.trim()).filter(Boolean).join(' · ')   // Safari adds blank lines around a paragraph; Chrome does not
-    return { x: r.left, y: r.top, width: r.width, height: r.height, window: [innerWidth, innerHeight], updated: ovAt, pill: $('statusText').textContent,
+    return { x: r.left, y: r.top, width: r.width, height: r.height, window: [innerWidth, innerHeight], updated: ovAt, pill: $('statusText').textContent, talk: [...$('talkBox').querySelectorAll('p')].map(lines),
              running: [...$('ovRun').children].map(lines), next: lines($('ovNext')),
              health: [...$('ovHealth').querySelectorAll('span')].map(e => ({ name: e.previousElementSibling.textContent, text: e.textContent, tone: e.className, cut: clip(e) })),
              spills: [...ov.querySelectorAll('*')].filter(e => { const q = e.getBoundingClientRect(); return q.width && (q.right > r.right + 1 || q.bottom > r.bottom + 1) }).length }
@@ -385,7 +393,15 @@ $('talkBox').addEventListener('scroll', () => { if (pinning) { pinning = false; 
 if (window.ResizeObserver) new window.ResizeObserver(() => stick()).observe($('talkBox'))   // the box grew or shrank: still on the newest line
 // While F.R.I.D.A.Y speaks, bars of light flicker outward from the outer ring like a round audio meter; silent, they fold away.
 const wave = { amp: 0, target: 0, still: true, running: false, last: 0, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches }
-const live = { heard: '', answer: '', streaming: false, done: 0 }
+const live = { heard: '', answer: '', streaming: false, done: 0, began: 0 }
+// Is this logged turn the one still shown live? By time, not by its words: "open the Control Room" opens the window halfway through,
+// so the page gets her answer but never the question, and matching the question left that answer on screen twice (22 Dec).
+// The log keeps whole seconds and is written just before the answer arrives, hence the few seconds' grace when only the answer came.
+function liveDone(turn) {
+  if (live.streaming || !(live.heard || live.answer)) return false
+  if (live.heard) return turn.at >= Math.floor(live.began)
+  return turn.at >= live.began - 5 || plain(turn.friday).slice(0, 300) === plain(live.answer).trim().slice(0, 300)
+}
 const specBars = [...document.querySelectorAll('#spec line')].map((el, i) => {
   const a = i / 96 * Math.PI * 2 - Math.PI / 2
   return { el, c: Math.cos(a), s: Math.sin(a), seed: (i * 7919) % 97 / 97 }

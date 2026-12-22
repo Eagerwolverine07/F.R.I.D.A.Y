@@ -3650,7 +3650,7 @@ def quick_wiki(t):
     return first if 20 <= len(first) <= 400 else None
 
 
-QUICK_HINT = re.compile(r"\b(?:weather|forecast|rain|raining|snow|snowing|temperature|degrees|cold|hot|time|date|day is|timers?|alarms?|wake me|percent|plus|minus|"
+QUICK_HINT = re.compile(r"\b(?:text.to.speech|weather|forecast|rain|raining|snow|snowing|temperature|degrees|cold|hot|time|date|day is|timers?|alarms?|wake me|percent|plus|minus|"
                         r"times|divided|square root|power of|squared|cubed|how many|convert|dollars?|euros?|pounds?|yen|rupees?|battery|volume|louder|quieter|"
                         r"mute|unmute|brightness|brighter|dimmer|sunrise|sunset|sun|air quality|aqi|mean|define|definition|meaning|who is|who's|who was|"
                         r"what is|what's|whats|tell me about|track|left|longer|spotify|playing|song|phone|speaker|tv|hear|heard|brief|briefing|news|newsroom|headlines|world|stop|enough|quiet|shut|pause|music|tunes|jams|left off|recently played|control room|command center|hud|dashboard|full ?screen|fullscreen|maximi[sz]e|mode|normal|morning|voice|voices|eleven ?labs?|11 ?labs?|credits|kokoro|cocoro|deep ?gram|city|location|live in|where am i)\b|\d", re.I)
@@ -4259,6 +4259,25 @@ def app_log_latest(patterns, size=65536):
     return found
 
 
+def voice_now():
+    """(voice's name, service) she is set to speak with, in the app's own order; ('', '') is the Mac voice. Files only."""
+    def on(name):
+        try:
+            with open(os.path.join(DIR, name)) as f: data = json.load(f)
+            return data if isinstance(data, dict) and data.get('on') else None
+        except (OSError, ValueError): return None
+    if data := on('kokoro.json'): return str(data.get('voice') or '').split('_')[-1].title(), 'Kokoro'   # af_heart is Heart
+    if data := on('deepgram.json'): return str(data.get('name') or ''), 'Deepgram'
+    if data := on('elevenlabs.json'): return str(data.get('voice') or ''), 'ElevenLabs'
+    return '', ''
+
+
+def voice_refused(log, now):
+    """Deepgram turned her key away in the last hour and has not spoken since: the Mac voice is standing in."""
+    at = (log.get('Deepgram refused') or (None,))[0]
+    return at is not None and now - at < 3600 and file_time('deepgram-usage.json') <= at + 1
+
+
 def control_overview(now=None, state=None):
     """{'running': [...], 'holding': {...} or None, 'next': {...} or None, 'health': [{'name','text','tone'}]}."""
     now = time.time() if now is None else now
@@ -4289,19 +4308,12 @@ def control_overview(now=None, state=None):
     health, log = [], app_log_latest(('Wake word: ', 'Deepgram refused', 'Deepgram failed', 'Kokoro failed', 'ElevenLabs refused'))
     def add(name, text, tone=''): health.append({'name': name, 'text': str(text)[:70], 'tone': tone})
     def recent(key, secs): return key in log and log[key][0] is not None and now - log[key][0] < secs
-    def on(name):
-        try:
-            with open(os.path.join(DIR, name)) as f: data = json.load(f)
-            return data if isinstance(data, dict) and data.get('on') else None
-        except (OSError, ValueError): return None
-    voice = on('kokoro.json') and ('Kokoro', 'Kokoro failed') or on('deepgram.json') and ('Deepgram', 'Deepgram refused') or on('elevenlabs.json') and ('ElevenLabs', 'ElevenLabs refused')
-    if not voice: add('Voice', 'Mac voice')
+    name, service = voice_now()
+    if not service: add('Voice', 'Mac voice')
     else:
-        name = (on(voice[0].lower() + '.json') or on('elevenlabs.json') or {}).get('name') or (on(voice[0].lower() + '.json') or {}).get('voice') or ''
-        label = f'{name} ({voice[0]})' if name and name != voice[0] else voice[0]
-        if voice[0] == 'Deepgram' and recent('Deepgram refused', 3600) and file_time('deepgram-usage.json') <= log['Deepgram refused'][0] + 1: add('Voice', f'Mac voice for now: {voice[0]} refused', 'bad')
-        elif voice[0] == 'Deepgram' and recent('Deepgram failed', 600): add('Voice', f'{label}, failed in the last 10 min', 'warn')
-        elif voice[0] == 'Kokoro' and recent('Kokoro failed', 600): add('Voice', f'{label}, failed in the last 10 min', 'warn')
+        label = f'{name} ({service})' if name else service
+        if service == 'Deepgram' and voice_refused(log, now): add('Voice', f'Mac voice for now: {service} refused', 'bad')
+        elif service in ('Deepgram', 'Kokoro') and recent(f'{service} failed', 600): add('Voice', f'{label}, failed in the last 10 min', 'warn')
         else: add('Voice', label, 'ok')
     wake = log.get('Wake word: ')
     if not wake: add('Hearing', 'no word yet since the app started', 'warn')
@@ -4328,6 +4340,12 @@ def control_overview(now=None, state=None):
     chat = (paths.get('chat') or {}).get('avg')
     add('Asks today', f'{count}' + (f' · thinking answers take {chat} s' if chat is not None else ''))
     return {'running': running, 'holding': holding, 'next': upcoming, 'health': health}
+
+
+def log_time(text):
+    """A log row's "2026-12-22 13:34:02" as seconds since 1970; 0 when it has none."""
+    try: return time.mktime(time.strptime(str(text)[:19], '%Y-%m-%d %H:%M:%S'))
+    except (ValueError, OverflowError): return 0
 
 
 def control_state():
@@ -4358,7 +4376,7 @@ def control_state():
         state['briefing'] = clock(datetime.now().replace(hour=int(when.get('Hour', 9)), minute=int(when.get('Minute', 0))))
     except (OSError, ValueError, plistlib.InvalidFileException): state['briefing'] = ''
     turns = [r for r in read_rows(os.path.join(DIR, 'log.jsonl')) if isinstance(r.get('task'), str) and isinstance(r.get('reply'), str) and r['reply']][-10:]
-    state['transcript'] = [{'you': r['task'][:200], 'friday': r['reply'][:400]} for r in turns]
+    state['transcript'] = [{'you': r['task'][:200], 'friday': r['reply'][:400], 'at': log_time(r.get('at'))} for r in turns]
     return state
 
 
@@ -4756,12 +4774,34 @@ def quick_kokoro(t):
     return None
 
 
+VOICE_TAIL = r"(?: right(?: now)?| now| at the moment| today| currently)?"   # "now" is already trimmed off when quick_voice asks
+# "which one" arrives as "which 1": quick_answer has already turned number words into digits.
+VOICE_ASKED = re.compile(r"(?:(?:which|what)(?: (?:kind|type) of)? (?:deepgram |kokoro |elevenlabs )?(?:text to speech )?(?:voice |speech )?(?:voice|model|service|one|1)|what)"
+                         r" (?:are|do) (?:you|we) (?:using|use|speaking with|speaking in|speak with|speak in|have)(?: (?:for|as) (?:your|the|a) voice| to (?:speak|talk)(?: to me| with)?)?" + VOICE_TAIL +
+                         r"|(?:what|which)(?:'s| is|s)? your (?:current )?voice(?: model| service)?(?: called| name)?" + VOICE_TAIL +
+                         r"|(?:which|what|whose|who's|whos|who is)(?:'s| is)?(?: your)? voice is (?:this|that|it)|whose voice (?:is this|are you using|do you use|do you have)" + VOICE_TAIL)
+
+
+def quick_which_voice(t):
+    """"Which voice are you using?" On 22 Dec it went to the AI, which cannot see her settings and said it didn't know."""
+    t = re.sub(r"^(?:(?:no|actually|sorry|and|but|so|well)\s+)*(?:(?:i|i'm) (?:meant?|asking|said)(?: to ask)?\s+)?", '', t.replace('text-to-speech', 'text to speech'))
+    if not VOICE_ASKED.fullmatch(t) or not re.search(r'\bvoice|\b(?:deepgram|kokoro|elevenlabs|speak|speaking|speech|talk)\b', t): return None   # "which model are you using" alone is about the AI
+    name, service = voice_now()
+    if not service: return "I'm using the Mac's own voice, boss."
+    if service == 'Deepgram' and voice_refused(app_log_latest(('Deepgram refused',)), time.time()):
+        return f"I'm set to {name or 'a voice'}, from Deepgram, but Deepgram refused the key, so this is the Mac voice for now."
+    if service == 'Deepgram' and 'model' in t.split(): return f"I'm using Deepgram's Aura 2 model{f', with the {name} voice' if name else ''}, boss."
+    return f"I'm using {name}, from {service}, boss." if name else f"I'm using a {service} voice, boss."
+
+
 def quick_voice(t):
     """Voice engine by voice: Deepgram, Kokoro or ElevenLabs, pick a voice, list voices, credits left, back to the Mac voice."""
     t = re.sub(r"^(?:(?:ok|okay|hey|friday|please|can you|could you)\s+)+|(?:\s+(?:please|now|friday))+$", '', t).strip()
     t = re.sub(r'\beleven ?labs?\b|\b11 ?labs?\b|\beleven laps\b', 'elevenlabs', t)
     t = re.sub(r'\b(?:cocoro|kokora|coco ?ro|kokoro\'s|kakoro)\b', 'kokoro', t)
     t = re.sub(r"\b(?:deep ?gram(?:'s|s)?|deep graham|deep grams?|d gram)\b", 'deepgram', t)
+    t = t.replace(',', '').replace('’', "'")
+    if said := quick_which_voice(t): return said
     if re.fullmatch(r"(?:use|switch to|go back to|back to)(?: the)? (?:mac|ava|normal|built in|built-in|old) voice", t):
         if kokoro_settings().get('on'): private_json(KOKORO, {**kokoro_settings(), 'on': False})
         if deepgram_settings().get('on'): private_json(DEEPGRAM, {**deepgram_settings(), 'on': False})

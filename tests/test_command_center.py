@@ -327,17 +327,18 @@ const buttons = { '[data-say]': ['say', 'brief me'], '[data-music]': ['music', '
 const document = stub({ getElementById: el, querySelectorAll: sel => buttons[sel] ? [stub({ dataset: { [buttons[sel][0]]: buttons[sel][1] }, addEventListener: (e, f) => clickers.push(f), classList: stub({ toggle: () => {} }) })] : [] })
 const window = stub({ matchMedia: () => ({ matches: false }), webkit: { messageHandlers: { control: { postMessage: m => posted.push(m) } } } })
 const FIXED = Number(process.argv[4] || 0)   // the page reads the clock; pin it so "10 min ago" cannot drift to 11 during a long test run
+let skew = 0, quiet = () => {}
 class FakeDate extends Date {
   constructor(...a) { if (a.length === 0 && FIXED) super(FIXED); else super(...a) }
-  static now() { return FIXED || Date.now() }
+  static now() { return (FIXED || Date.now()) + skew }
 }
-const ctx = { document, window, matchMedia: window.matchMedia, setInterval: () => 0, setTimeout: () => 0, clearTimeout: () => 0, requestAnimationFrame: () => 0, console, Date: FakeDate, Math, JSON, String, Number }
+const ctx = { document, window, matchMedia: window.matchMedia, setInterval: () => 0, setTimeout: f => { quiet = f; return 0 }, clearTimeout: () => 0, requestAnimationFrame: () => 0, console, Date: FakeDate, Math, JSON, String, Number }
 el('seek').addEventListener = (e, f) => { if (e === 'click') ctx.__seek = f }
 el('approvals').addEventListener = (e, f) => { if (e === 'click') ctx.__approvals = f }
 ctx.globalThis = ctx
 vm.createContext(ctx)
 vm.runInContext(process.argv[1], ctx)
-for (const [name, ...args] of JSON.parse(process.argv[2])) ctx.window.control[name](...args)
+for (const [name, ...args] of JSON.parse(process.argv[2])) { if (name === 'quiet') quiet(); else if (name === 'wait') skew += args[0] * 1000; else ctx.window.control[name](...args) }
 const before = { playLabel: elements.playBtn ? String(elements.playBtn.__aria) : '', progWidth: elements.prog ? String(elements.prog.style.width) : '', on: elements.playBtn ? elements.playBtn.__on === true : null }
 clickers.forEach(f => f())
 if (ctx.__seek) ctx.__seek({ clientX: 50 })   // a quarter along a 200-wide strip
@@ -440,6 +441,45 @@ class PageTests(unittest.TestCase):
         o = self.run_page([['update', STATE], ['live', 'heard', 'what time is it'], ['live', 'answer', "It's nine."], ['mode', 'talk']])
         self.assertIn('what time is it', o['live']); self.assertIn("It's nine.", o['live']); self.assertEqual(o['mode'], 'SPEAKING')
         self.assertIn('Hi, boss.', o['talk'])   # the earlier turns stay in the transcript above the words in flight
+
+    ON_SCREEN = staticmethod(lambda o, words: (o['talk'] + o['live']).count(words))
+
+    def test_a_reply_is_never_shown_twice(self):
+        """22 Dec: "Open control room in full screen" opened the window halfway, so the page got the answer but never the question."""
+        turn = {'you': 'Open control room in full screen.', 'friday': 'Going full screen.', 'at': int(NOW) - 1}
+        logged = {**STATE, 'transcript': [turn]}
+        say = ['live', 'answer', 'Going full screen.']
+        quiet = ['quiet']   # the 4 seconds after the last of the answer, when it counts as finished
+        o = self.run_page([say, quiet, ['update', logged]]); self.assertEqual(self.ON_SCREEN(o, 'Going full screen.'), 1)
+        o = self.run_page([['update', logged], say, ['update', logged], quiet, ['update', logged]]); self.assertEqual(self.ON_SCREEN(o, 'Going full screen.'), 1)
+        # the log holds the whole reply, the page only the end of it: known by its time
+        o = self.run_page([['live', 'answer', 'screen.'], quiet, ['update', logged]]); self.assertEqual(o['live'], '')
+        # sent again long after it was logged: known by its words, whatever Markdown it carries
+        old = {**STATE, 'transcript': [{**turn, 'friday': '**Going** full screen.', 'at': NOW - 60}]}
+        o = self.run_page([say, quiet, ['update', old]]); self.assertEqual(self.ON_SCREEN(o, 'Going full screen.</p>'), 1)
+        # the question reached the page but was logged in other words (a hearing fix): still one turn
+        o = self.run_page([['live', 'heard', 'open controlled room'], say, quiet, ['update', {**STATE, 'transcript': [{**turn, 'at': int(NOW)}]}]])
+        self.assertEqual(o['live'], '')
+
+    def test_a_turn_still_going_stays(self):
+        last = {**STATE, 'transcript': [{'you': 'what time is it', 'friday': "It's nine.", 'at': int(NOW) - 30}]}
+        # the same question again: the earlier turn in the log is not this one
+        o = self.run_page([['live', 'heard', 'what time is it'], ['quiet'], ['update', last]]); self.assertIn('what time is it', o['live'])
+        o = self.run_page([['live', 'heard', 'what time is it'], ['live', 'answer', "It's nine."], ['quiet'], ['update', last]]); self.assertIn("It's nine.", o['live'])
+        o = self.run_page([['live', 'answer', 'Something new'], ['quiet'], ['update', last]]); self.assertIn('Something new', o['live'])   # not logged yet
+        now = {**STATE, 'transcript': [{'you': 'x', 'friday': 'Half of', 'at': NOW + 1}]}
+        o = self.run_page([['live', 'heard', 'x'], ['live', 'answer', 'Half of'], ['update', now]]); self.assertIn('Half of', o['live'])   # still streaming
+        o = self.run_page([['live', 'heard', 'one'], ['live', 'answer', '1'], ['wait', 60], ['live', 'heard', 'two'], ['quiet'], ['update', {**STATE, 'transcript': [{'you': 'one', 'friday': '1', 'at': NOW + 5}]}]])
+        self.assertIn('two', o['live'])   # a new question starts its own turn: the last one's log line does not end it
+
+    def test_the_transcript_is_plain_words(self):
+        def shown(text): return self.run_page([['update', {**STATE, 'transcript': [{'you': 'q', 'friday': text, 'at': 1}]}]])['talk'].split('» ')[1].split('</p>')[0]
+        for text, plain in (('The playground is set to **Aura 2**, with *Thalia*.', 'The playground is set to Aura 2, with Thalia.'), ('# Plan\n## Two', 'Plan\nTwo'),
+                            ('Run `2**3**2` or `__init__`', 'Run 2**3**2 or __init__'), ('See [the docs](https://x.y/z) and __this__', 'See the docs and this'),
+                            ('2 * 3 * 4 and snake_case_name and a*b*c', '2 * 3 * 4 and snake_case_name and a*b*c'), ('**One** and **two**', 'One and two'),
+                            ('***Both***', 'Both'), ('*note: 2 * 3', '*note: 2 * 3'), ('**<b>x</b>**', '&lt;b&gt;x&lt;/b&gt;')):
+            self.assertEqual(shown(text), plain, text)
+        self.assertIn('» set to Aura', self.run_page([['live', 'answer', 'set to **Aura']])['live'])   # half streamed: no stray stars either
 
     def test_twelve_hour_clock(self):
         o = self.run_page([])

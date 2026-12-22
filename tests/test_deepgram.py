@@ -215,5 +215,47 @@ class NetworkBlipTests(unittest.TestCase):
             self.assertIn(piece, body)
 
 
+class WhichVoiceTests(unittest.TestCase):
+    """22 Dec: "No, I meant which one are you using for your voice?" went to the AI, which said it didn't know."""
+    def setUp(self):
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); self.dir = d.name
+        for name, value in (('DIR', self.dir), ('DEEPGRAM', self.dir + '/deepgram.json'), ('KOKORO', self.dir + '/kokoro.json'), ('ELEVEN', self.dir + '/elevenlabs.json')):
+            p = mock.patch.object(a, name, value); p.start(); self.addCleanup(p.stop)
+        self.put('deepgram.json', {'on': True, 'voice': 'aura-2-pandora-en', 'name': 'Pandora'})
+
+    def put(self, name, value):
+        with open(os.path.join(self.dir, name), 'w') as f: f.write(value if isinstance(value, str) else json.dumps(value))
+
+    def ask(self, words):   # the same road her words take: cleaned, then every instant answer in order
+        t = a.plain(words)
+        return a.quick_answer(t) if a.quick_hint(t) else None
+
+    def test_her_own_words(self):
+        self.assertEqual(self.ask('No, I meant which one are you using for your voice?'), "I'm using Pandora, from Deepgram, boss.")
+        for q in ('What deep gram model are we using?', 'Which text-to-speech model are you using?'):
+            self.assertEqual(self.ask(q), "I'm using Deepgram's Aura 2 model, with the Pandora voice, boss.")
+
+    def test_other_ways_to_ask(self):
+        for q in ('Which voice are you using?', 'What voice are you using right now?', 'What’s your voice called?', 'What voice do you use?', 'Whose voice is this?',
+                  'What are you using for your voice?', 'What is your voice?', 'Friday, what voice do you have?'):
+            self.assertEqual(self.ask(q), "I'm using Pandora, from Deepgram, boss.", q)
+
+    def test_other_questions_are_left_alone(self):
+        for q in ('which model are you using', 'what are you using', 'which one are you using', 'what voices do you have', 'use the luna voice',
+                  'what voice is best for a podcast', 'how do I use my voice to dictate', 'what are you'):
+            self.assertIsNone(a.quick_which_voice(q), q)
+
+    def test_it_follows_the_voice_that_is_on(self):
+        self.put('kokoro.json', {'on': True, 'voice': 'bf_emma'}); self.assertEqual(self.ask('which voice are you using'), "I'm using Emma, from Kokoro, boss.")
+        self.put('kokoro.json', {'on': False}); self.put('deepgram.json', {'on': False, 'name': 'Pandora'})
+        self.put('elevenlabs.json', {'on': True, 'voice': 'Sarah'}); self.assertEqual(self.ask('which voice are you using'), "I'm using Sarah, from ElevenLabs, boss.")
+        self.put('elevenlabs.json', '{broken'); self.assertEqual(self.ask('which voice are you using'), "I'm using the Mac's own voice, boss.")
+
+    def test_a_refused_key_is_said(self):
+        self.put('app.err', time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time() - 600)) + '.1 Atticus[1:1] Deepgram refused (HTTP 401): Mac voice for an hour\n')
+        self.assertIn('this is the Mac voice for now', self.ask('which voice are you using'))
+        self.put('deepgram-usage.json', {'total': 1}); self.assertEqual(self.ask('which voice are you using'), "I'm using Pandora, from Deepgram, boss.")
+
+
 if __name__ == '__main__':
     unittest.main()

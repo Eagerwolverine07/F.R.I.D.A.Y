@@ -96,6 +96,11 @@ class StateTests(Scratch):
         self.assertEqual((last['route'], last['outcome'], last['words']), ('fast', 'completed', 'what time is it'))
         self.assertRegex(last['at'], r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$')
 
+    def test_each_turn_says_when_it_was_logged(self):   # the page ends the live copy by this time
+        a.log_turn('hello', 'Hi, boss.', time.time(), model='instant', path='instant', attempt_usd=[]); a.TURN.clear()
+        [turn] = self.quiet_state()['transcript']
+        self.assertLess(abs(turn['at'] - time.time()), 5); self.assertEqual(a.log_time('garbage'), 0); self.assertEqual(a.log_time(None), 0)
+
     def test_a_failing_part_leaves_the_rest_and_is_written_down(self):
         with mock.patch.object(a, 'control_tasks', side_effect=RuntimeError('boom')):
             state = self.quiet_state()

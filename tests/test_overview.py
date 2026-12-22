@@ -214,7 +214,8 @@ class ReportedByTheManager(unittest.TestCase):
 @unittest.skipUnless(test_activity.has_playwright(), 'needs node playwright')
 class OnHerScreen(unittest.TestCase):
     """The real page at her window size, with a full Overview: it spans two columns, nothing spills, nothing scrolls."""
-    STATE = {'tasks': [{'kind': 'agent', 'title': 'tailor my resume for the Acme SDR role', 'status': 'running', 'step': 'Writing the summary'}],
+    STATE = {'transcript': [{'you': 'hi', 'friday': 'Set to **Aura 2**.', 'at': 1}],
+             'tasks': [{'kind': 'agent', 'title': 'tailor my resume for the Acme SDR role', 'status': 'running', 'step': 'Writing the summary'}],
              'overview': {'running': [{'title': 'tailor my resume for the Acme SDR role', 'step': 'Writing the summary', 'status': 'running'},
                                       {'title': 'reply to Kyle', 'step': 'Ready for your yes', 'status': 'needs-you'}],
                           'holding': {'why': 'on a call (Zoom)', 'count': 2, 'line': 'x'},
@@ -283,6 +284,7 @@ const { chromium } = require('playwright')
         self.assertTrue(after['next'].startswith('Amber Sahu - Jr SDR Interview · At '))
         self.assertEqual(after['health'][0], {'name': 'VOICE', 'text': 'Pandora (Deepgram)', 'tone': 'ok', 'cut': False})
         self.assertEqual(len(after['health']), 7); self.assertEqual(after['pill'], '1 THING NEEDS A LOOK')
+        self.assertEqual(after['talk'], ['YOU › hi', '» Set to Aura 2.'])   # the transcript as she sees it, for the Mac test file
         self.assertGreater(after['width'], 600); self.assertGreater(after['height'], 100)
 
 
