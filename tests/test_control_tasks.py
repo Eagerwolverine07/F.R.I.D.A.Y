@@ -71,7 +71,7 @@ class PanelDataTests(Scratch):
         old = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(NOW - 2 * 86400))
         with open(os.path.join(self.dir.name, 'tasks-problems.log'), 'w') as f: f.write(f'{old} old problem\nnot a dated line\n')
         a.task_problem('Could not record task.started for x')
-        self.assertEqual(a.control_problems(), 1)
+        self.assertEqual([r['line'] for r in a.problem_rows()], ['Could not record task.started for x'])
 
 
 class StateTests(Scratch):
@@ -88,7 +88,7 @@ class StateTests(Scratch):
             state = self.quiet_state()
         self.assertEqual([(t['title'], t['step']) for t in state['tasks']], [('News briefing', 'Gathering the news')])
         self.assertNotIn('agents', state); self.assertNotIn('timers', state)
-        self.assertEqual((state['problems'], state['last'], state['reading']), (0, None, False))
+        self.assertEqual((state['needsLook'], state['last'], state['reading']), ([], None, False))
 
     def test_latest_ask_and_its_path(self):
         a.begin_turn('what time is it'); a.log_turn('what time is it', "It's 9.", time.time(), model='instant', path='instant', attempt_usd=[]); a.TURN.clear()
@@ -99,9 +99,8 @@ class StateTests(Scratch):
     def test_a_failing_part_leaves_the_rest_and_is_written_down(self):
         with mock.patch.object(a, 'control_tasks', side_effect=RuntimeError('boom')):
             state = self.quiet_state()
-        self.assertNotIn('tasks', state); self.assertIn('transcript', state); self.assertIn('problems', state)
+        self.assertNotIn('tasks', state); self.assertIn('transcript', state); self.assertEqual(len(state['needsLook']), 1)   # and the pill says so in the same reading
         self.assertIn('Control Room could not read tasks: RuntimeError: boom', a.task_problems()[-1])
-        self.assertEqual(self.quiet_state()['problems'], 1)   # and the panel then says so
 
     def test_the_real_command(self):
         a.task_event('task.created', 'agent-x', kind='agent', title='Inbox triage'); a.task_event('task.started', 'agent-x', progress='Reading mail')

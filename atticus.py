@@ -3827,25 +3827,68 @@ def control_tasks(now=None, limit=8):
     return rows[:limit]
 
 
-def control_problems(now=None):
-    """How many things the task list could not record in the last day (0 when all is well)."""
-    now = time.time() if now is None else now
-    count = 0
-    for line in task_problems(50):
-        try: at = time.mktime(time.strptime(line[:19], '%Y-%m-%d %H:%M:%S'))
-        except (ValueError, OverflowError): continue
-        count += now - at < 86400
-    return count
+READING_PROBLEM = re.compile(r'Control Room could not (?:read|start the) (\w+)(?: fetch)?: ')
+# Checks that run over and over and write a line each time they fail: once the lines stop, the check is working again.
+REPEATING_PROBLEMS = (('Control Room reading gave up', 'reading', 60), ('Calendar heads-up check failed', 'heads-ups', 120))
+BACKGROUND_READINGS = ('markets', 'weather', 'music', 'calendar', 'system')
 
 
-def control_problem_last(now=None):
-    """The newest problem of the last day, in her words on the panel, so "something went wrong" says what."""
+def file_time(name):
+    try: return os.path.getmtime(os.path.join(DIR, name))
+    except OSError: return 0
+
+
+def problem_rows(now=None, limit=200):
+    """Every problem of the last day, oldest first: {'at', 'line', 'key', 'open'}. On 22 Dec the panel was red over three
+    readings that had long recovered, so 'open' means broken now, as far as her files can tell. What leaves no sign of working
+    again (a spoken line that was dropped, a refusal) stays open for the day rather than being quietly called fixed."""
     now = time.time() if now is None else now
-    for line in reversed(task_problems(50)):
+    rows, lasts = [], {}
+    for line in task_problems(limit):
         try: at = time.mktime(time.strptime(line[:19], '%Y-%m-%d %H:%M:%S'))
         except (ValueError, OverflowError): continue
-        return line[20:][:160] if now - at < 86400 else ''
-    return ''
+        if now - at >= 86400: continue
+        text = line[20:]; key, still = text, True
+        reading = READING_PROBLEM.match(text)
+        if reading:
+            key = reading[1]
+            if key in BACKGROUND_READINGS:   # fetched in the background: its last run says whether it works
+                if key not in lasts: lasts[key] = background_last(key)
+                last = lasts[key]
+                # the log keeps whole seconds, so a success must be a full second later to count as after the failure
+                still = not (last.get('result') == 'ok' and isinstance(last.get('at'), (int, float)) and last['at'] > at + 1)
+                if key == 'music' and not spotify_connected(): still = False   # disconnected since: it will never be read again
+            else: still = now - at < 30   # read on every refresh: a broken one writes a new line every 5 seconds
+        elif text.startswith('Voice: Deepgram'):
+            key, still = 'voice', file_time('deepgram-usage.json') <= at + 1   # the app writes that file only when a sentence really came back
+        else:
+            for start, name, quiet_for in REPEATING_PROBLEMS:
+                if text.startswith(start): key, still = name, now - at < quiet_for
+        rows.append({'at': at, 'line': text, 'key': key, 'open': still})
+    return rows
+
+
+def control_needs_look(now=None, state=None):
+    """What the red pill counts, one row per thing that is broken now, newest first: open problems, tasks that failed in the last
+    half hour, and red health lines. The pill opens exactly these rows, so its number and its details can never disagree."""
+    now = time.time() if now is None else now
+    state = state or {}
+    found = {}
+    for r in problem_rows(now):
+        if r['open']: found[r['key']] = {'t': r['at'], 'kind': 'problem', 'text': r['line'][:160], 'sub': ''}   # the newest line for each thing
+    for name in BACKGROUND_READINGS:   # an outage is written down once, when it starts: one that outlives the day's log is still an outage
+        last = background_last(name)
+        if name in found or last.get('result') != 'Failed.' or (name == 'music' and not spotify_connected()): continue
+        found[name] = {'t': last.get('at'), 'kind': 'problem', 'text': f'Control Room could not read {name}: {last.get("why") or "it failed"}'[:160], 'sub': ''}
+    for h in (state.get('overview') or {}).get('health') or []:
+        key = h['name'].lower()
+        if h.get('tone') == 'bad' and key not in found: found[key] = {'t': now, 'kind': 'problem', 'text': f'{h["name"]}: {h["text"]}', 'sub': ''}
+    rows = list(found.values()) + [{'t': t.get('at'), 'kind': 'task', 'text': f'Failed: {t["title"]}', 'sub': t.get('why') or ''}
+                                   for t in state.get('tasks') or [] if t.get('status') == 'failed']
+    for r in rows:
+        if not isinstance(r['t'], (int, float)): r['t'] = now
+        r['at'] = time.strftime('%H:%M', time.localtime(r['t']))
+    return sorted(rows, key=lambda r: -r['t'])
 
 
 # ---- F.R.I.D.A.Y Command Center: markets, the live feed, today, ask paths ----
@@ -4115,9 +4158,9 @@ def control_activity(now=None, limit=60):
     ahead, and every problem, newest first. Local files only, read from their ends: it runs inside the 5-second refresh."""
     now = time.time() if now is None else now
     since, items = now - 86400, []
-    def add(at, kind, text, sub='', tone=''):
+    def add(at, kind, text, sub='', tone='', **more):
         if at and since <= at <= now + 60: items.append({'t': at, 'at': time.strftime('%H:%M', time.localtime(at)), 'kind': kind,
-                                                       'text': str(text)[:140], 'sub': str(sub)[:160], 'tone': tone})
+                                                       'text': str(text)[:140], 'sub': str(sub)[:160], 'tone': tone, **more})
     for r in routes(limit=300, now=now):
         try: at = time.mktime(time.strptime(r.get('at') or '', '%Y-%m-%d %H:%M:%S'))
         except (ValueError, OverflowError): continue
@@ -4145,13 +4188,11 @@ def control_activity(now=None, limit=60):
             add(r['at'], 'approval', f'Went ahead ({r.get("category", "action")}): {r.get("text", "")}', r.get('task', ''), 'ok')
         elif r.get('kind') == 'voice':   # what she said without being asked, or held back and why
             add(r['at'], 'voice', r.get('text', ''), r.get('why', ''), '' if r.get('said') else 'warn')
-    for line in task_problems(200):
-        try: at = time.mktime(time.strptime(line[:19], '%Y-%m-%d %H:%M:%S'))
-        except (ValueError, OverflowError): continue
-        add(at, 'problem', line[20:], '', 'bad')
+    for r in problem_rows(now):   # one that fixed itself stays on the record, but no longer in red
+        add(r['at'], 'problem', r['line'], '' if r['open'] else 'Working again', 'bad' if r['open'] else '', open=r['open'])
     items.sort(key=lambda i: -i['t'])
     counts = {k: sum(i['kind'] == k for i in items) for k in ('ask', 'task', 'approval', 'voice', 'problem')}
-    return {'items': items[:limit], 'counts': counts, 'more': max(0, len(items) - limit), 'open': control_activity_request(now)}
+    return {'items': items[:limit], 'counts': counts, 'fixed': sum(i['kind'] == 'problem' and not i['open'] for i in items), 'more': max(0, len(items) - limit), 'open': control_activity_request(now)}
 
 
 def control_activity_request(now):
@@ -4258,7 +4299,7 @@ def control_overview(now=None, state=None):
     else:
         name = (on(voice[0].lower() + '.json') or on('elevenlabs.json') or {}).get('name') or (on(voice[0].lower() + '.json') or {}).get('voice') or ''
         label = f'{name} ({voice[0]})' if name and name != voice[0] else voice[0]
-        if voice[0] == 'Deepgram' and recent('Deepgram refused', 3600): add('Voice', f'Mac voice for now: {voice[0]} refused', 'bad')
+        if voice[0] == 'Deepgram' and recent('Deepgram refused', 3600) and file_time('deepgram-usage.json') <= log['Deepgram refused'][0] + 1: add('Voice', f'Mac voice for now: {voice[0]} refused', 'bad')
         elif voice[0] == 'Deepgram' and recent('Deepgram failed', 600): add('Voice', f'{label}, failed in the last 10 min', 'warn')
         elif voice[0] == 'Kokoro' and recent('Kokoro failed', 600): add('Voice', f'{label}, failed in the last 10 min', 'warn')
         else: add('Voice', label, 'ok')
@@ -4286,8 +4327,6 @@ def control_overview(now=None, state=None):
     count = sum((paths.get(k) or {}).get('count') or 0 for k in ('fast', 'chat', 'agent'))
     chat = (paths.get('chat') or {}).get('avg')
     add('Asks today', f'{count}' + (f' · thinking answers take {chat} s' if chat is not None else ''))
-    problems = state.get('problems') or 0
-    add('Problems', f'{problems} in the last day' if problems else 'none in the last day', 'bad' if problems else 'ok')
     return {'running': running, 'holding': holding, 'next': upcoming, 'health': health}
 
 
@@ -4303,8 +4342,6 @@ def control_state():
     part('weather', control_weather_now)
     part('music', control_music_now)
     part('tasks', control_tasks)
-    part('problems', control_problems)
-    part('problemLast', control_problem_last)
     part('last', lambda: {k: r[-1].get(k) for k in ('at', 'route', 'outcome', 'words')} if (r := routes(limit=1)) else None)   # her latest ask and its path
     part('feed', control_feed)
     part('today', control_today)
@@ -4313,6 +4350,7 @@ def control_state():
     part('approvals', control_approvals)
     part('activity', control_activity)
     part('overview', lambda: control_overview(state=state))
+    part('needsLook', lambda: control_needs_look(state=state))   # last, so it also sees a reading that failed just now
     state['reading'] = os.path.exists(os.path.join(NEWS_DIR, 'speaking.pid'))   # the briefing being read aloud (playback, not a job)
     plist = os.path.expanduser(f'~/Library/LaunchAgents/{NEWS_AGENT}.plist')
     try:

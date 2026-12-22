@@ -200,13 +200,12 @@ class NetworkBlipTests(unittest.TestCase):
         self.assertIn('guard force || Date().timeIntervalSince(voiceProblemAt) > 600 else { return }', body)   # once per 10 minutes
         self.assertIn('h.seekToEndOfFile()', body)   # added to, never overwritten
         self.assertIn('.posixPermissions: 0o600', body)
-        # a line in exactly that shape is what the Control Room shows as "the newest problem"
+        # a line in exactly that shape is what the Control Room's red pill opens
         line = 'Voice: Deepgram timed out (slow or no internet), so the Mac voice spoke instead.'
         d = tempfile.mkdtemp()
         with mock.patch.object(a, 'DIR', d):
             with open(os.path.join(d, 'tasks-problems.log'), 'w') as f: f.write(time.strftime('%Y-%m-%d %H:%M:%S') + ' ' + line + '\n')
-            self.assertEqual(a.control_problem_last(), line)
-            self.assertEqual(a.control_problems(), 1)
+            self.assertEqual([r['text'] for r in a.control_needs_look()], [line])
 
     def test_plain_words_for_each_failure(self):
         start = SWIFT.index('    static func deepgramWhy('); body = SWIFT[start:SWIFT.index('\n    }\n', start)]

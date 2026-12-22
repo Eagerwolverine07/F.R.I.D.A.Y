@@ -122,6 +122,12 @@ class Health(Scratch):
         put('app.err', stamp(60) + 'Wake word: waits (asleep)\n')
         self.assertEqual(self.health()['Hearing'], ('paused: asleep', ''))   # asleep is normal, not a fault
 
+    def test_a_refusal_followed_by_a_spoken_sentence_is_over(self):
+        put('deepgram.json', {'on': True, 'name': 'Pandora'}); put('app.err', stamp(600) + 'Deepgram refused (HTTP 401): Mac voice for an hour\n')
+        usage = put('deepgram-usage.json', {'total': 1}, age=700); self.addCleanup(usage.unlink)
+        self.assertEqual(self.health()['Voice'][1], 'bad')
+        put('deepgram-usage.json', {'total': 2}, age=500); self.assertEqual(self.health()['Voice'], ('Pandora (Deepgram)', 'ok'))
+
     def test_speaking_up(self):
         put('speak-up.json', {'hold': '', 'waiting': 0, 'line': ''})
         self.assertEqual(self.health()['Speaking up'], ('free to speak up', 'ok'))
@@ -142,20 +148,19 @@ class Health(Scratch):
         self.assertEqual(self.health()['Calendar'], ('last read failed: Failed.', 'bad'))
 
     def test_mac_asks_and_problems(self):
-        h = self.health(system={'cpu': 12, 'memory': 71, 'battery': 88}, problems=2,
+        h = self.health(system={'cpu': 12, 'memory': 71, 'battery': 88},
                         paths={'fast': {'count': 5}, 'chat': {'count': 3, 'avg': 4.2}, 'agent': {'count': 1}})
         self.assertEqual(h['Mac'], ('CPU 12% · memory 71% · battery 88%', ''))
         self.assertEqual(h['Asks today'], ('9 · thinking answers take 4.2 s', ''))
-        self.assertEqual(h['Problems'], ('2 in the last day', 'bad'))
+        self.assertNotIn('Problems', h)   # the red pill at the top is the one place that counts them
         self.assertEqual(self.health(system={'cpu': 1, 'memory': 93, 'battery': 50})['Mac'][1], 'warn')
         self.assertEqual(self.health(system={'cpu': 1, 'memory': 50, 'battery': 9})['Mac'][1], 'warn')
         self.assertNotIn('Mac', self.health())   # no reading yet: no line rather than zeros
-        self.assertEqual(self.health()['Problems'], ('none in the last day', 'ok'))
 
     def test_every_line_is_short(self):
         put('control-calendar.last', {'result': 'x' * 400})
         put('app.err', stamp(60) + 'Wake word: waits (' + 'y' * 400 + ')\n')
-        self.assertTrue(all(len(h['text']) <= 70 for h in atticus.control_overview(NOW, {'problems': 10 ** 9})['health']))
+        self.assertTrue(all(len(h['text']) <= 70 for h in atticus.control_overview(NOW, {})['health']))
 
 
 class TheRefreshStaysLocal(Scratch):
@@ -167,7 +172,7 @@ class TheRefreshStaysLocal(Scratch):
         with mock.patch.object(atticus.subprocess, 'run', side_effect=boom), mock.patch.object(atticus.subprocess, 'Popen', side_effect=boom), \
              mock.patch.object(atticus.subprocess, 'check_output', side_effect=boom), mock.patch.object(atticus.urllib.request, 'urlopen', side_effect=boom):
             start = time.perf_counter()
-            for _ in range(10): atticus.control_overview(NOW, {'tasks': [], 'problems': 0})
+            for _ in range(10): atticus.control_overview(NOW, {'tasks': []})
             took = (time.perf_counter() - start) / 10
         self.assertLess(took, 0.1, f'the Overview added {took:.3f} s to each refresh')
 
@@ -218,7 +223,8 @@ class OnHerScreen(unittest.TestCase):
                               ('Voice', 'Pandora (Deepgram)', 'ok'), ('Hearing', 'listening for "Friday"', 'ok'),
                               ('Speaking up', 'holding back: on a call (Zoom)', ''), ('Calendar', 'read 2 min ago', 'ok'),
                               ('Mac', 'CPU 12% · memory 71% · battery 88%', ''), ('Asks today', '14 · thinking answers take 6.2 s', ''),
-                              ('Problems', '1 in the last day', 'bad'), ('Odd', '<b>not markup</b>', ''))]}}
+                              ('Odd', '<b>not markup</b>', ''))]},
+             'needsLook': [{'t': NOW, 'at': '12:00', 'kind': 'problem', 'text': 'x', 'sub': ''}]}
     SHOT = os.environ.get('OVERVIEW_SHOT', '')
 
     def test_fits_and_reads(self):
@@ -245,8 +251,8 @@ const { chromium } = require('playwright')
                              capture_output=True, text=True, timeout=90, env={**os.environ, 'NODE_PATH': test_activity.NODE_PATH})
         self.assertEqual(out.returncode, 0, out.stderr)
         o = json.loads(out.stdout)
-        for words in ('OVERVIEW', '1 ISSUE', 'RUNNING NOW', 'Writing the summary', 'Needs you', 'Holding 2 lines', 'COMING NEXT',
-                      'Amber Sahu - Jr SDR Interview', 'heads-up at', 'HEALTH', 'Pandora (Deepgram)', 'listening for "Friday"', '1 in the last day', '<b>not markup</b>'):
+        for words in ('OVERVIEW', 'RUNNING NOW', 'Writing the summary', 'Needs you', 'Holding 2 lines', 'COMING NEXT',
+                      'Amber Sahu - Jr SDR Interview', 'heads-up at', 'HEALTH', 'Pandora (Deepgram)', 'listening for "Friday"', '<b>not markup</b>'):
             self.assertIn(words, o['text'])
         self.assertGreater(o['width'], o['np'] * 1.8)   # two of the row's columns, next to Now Playing's one
         self.assertEqual(o['cut'], o['lines'])   # a long line ends in "…" inside its column instead of running into the next
@@ -274,7 +280,7 @@ const { chromium } = require('playwright')
                                             'Holding 2 lines · Why: on a call (Zoom)'])
         self.assertTrue(after['next'].startswith('Amber Sahu - Jr SDR Interview · At '))
         self.assertEqual(after['health'][0], {'name': 'VOICE', 'text': 'Pandora (Deepgram)', 'tone': 'ok', 'cut': False})
-        self.assertEqual(len(after['health']), 8); self.assertEqual(after['note'], '1 ISSUE')
+        self.assertEqual(len(after['health']), 7); self.assertEqual(after['pill'], '1 THING NEEDS A LOOK')
         self.assertGreater(after['width'], 600); self.assertGreater(after['height'], 100)
 
 

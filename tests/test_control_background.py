@@ -158,20 +158,96 @@ class SleepTests(Scratch):
         self.assertTrue(state['slow']); self.assertIn('gave up after 1s', self.problems()[-1])
 
 
-class ProblemTextTests(Scratch):
-    def test_the_newest_problem_of_the_last_day_is_named(self):
-        now = time.time()
-        stamp = lambda secs: time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now - secs))
-        with open(self.path('tasks-problems.log'), 'w') as f: f.write(f'{stamp(90000)} old one\n{stamp(60)} Control Room could not read music: boom\n')
-        self.assertEqual(a.control_problem_last(now), 'Control Room could not read music: boom')
-        with open(self.path('tasks-problems.log'), 'w') as f: f.write(f'{stamp(90000)} old one\n')
-        self.assertEqual(a.control_problem_last(now), '')
+class NeedsALook(Scratch):
+    """The red pill: only what is broken now. 22 Dec: three readings that had recovered hours before still showed as 3 problems."""
+    def setUp(self):
+        super().setUp(); self.now = float(int(time.time()))
+        spotify = mock.patch.object(a, 'spotify_connected', return_value=True); self.spotify = spotify.start(); self.addCleanup(spotify.stop)
 
-    def test_the_window_gets_it_with_the_count(self):
+    def log(self, *rows):
+        with open(self.path('tasks-problems.log'), 'w') as f:
+            for secs, text in rows: f.write(time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(self.now - secs)) + ' ' + text + '\n')
+
+    def last(self, name, secs, result='ok', **more):
+        with open(self.path(f'control-{name}.last'), 'w') as f: json.dump({'at': self.now - secs, 'result': result, **more}, f)
+
+    def look(self, **state): return [r['text'] for r in a.control_needs_look(self.now, state)]
+
+    def test_her_22_december_log_is_all_well(self):
+        self.log((61000, 'Control Room could not read music: TimeoutError: took longer than 15s'),
+                 (60960, 'Control Room could not read markets: TimeoutError: took longer than 45s'),
+                 (3000, 'Control Room could not read calendar: The calendar helper gave no answer: kept the last events.'))
+        for name in ('music', 'markets', 'calendar'): self.last(name, 60)
+        self.assertEqual(self.look(), [])
+        d = a.control_activity(self.now)
+        self.assertEqual([(i['sub'], i['tone'], i['open']) for i in d['items']], [('Working again', '', False)] * 3)   # still on the record
+        self.assertEqual((d['fixed'], d['counts']['problem']), (3, 3))
+
+    def test_a_reading_still_failing_stays(self):
+        line = 'Control Room could not read calendar: no answer'
+        self.log((600, line)); self.last('calendar', 10, 'The calendar helper gave no answer: kept the last events.')
+        self.assertEqual(self.look(), [line])
+        self.last('calendar', 700)   # the last success was before the failure
+        self.assertEqual(self.look(), [line])
+        self.last('calendar', 599.5)   # the same second: cannot be told apart, so not called fixed
+        self.assertEqual(self.look(), [line])
+        os.remove(self.path('control-calendar.last'))
+        self.assertEqual(self.look(), [line])
+        d = a.control_activity(self.now)
+        self.assertEqual((d['items'][0]['tone'], d['items'][0]['open'], d['fixed']), ('bad', True, 0))
+
+    def test_failing_again_after_a_recovery_counts_once(self):
+        self.log((900, 'Control Room could not read markets: one'), (100, 'Control Room could not read markets: two')); self.last('markets', 100, 'Failed.')
+        self.assertEqual(self.look(), ['Control Room could not read markets: two'])
+
+    def test_a_fetch_that_could_not_start(self):
+        self.log((100, 'Control Room could not start the weather fetch: OSError: x'))
+        self.assertEqual(len(self.look()), 1); self.last('weather', 50); self.assertEqual(self.look(), [])
+
+    def test_an_outage_longer_than_the_days_log(self):
+        self.log((90000, 'Control Room could not read markets: boom')); self.last('markets', 30, 'Failed.', why='boom')
+        self.assertEqual(self.look(), ['Control Room could not read markets: boom'])
+        self.last('markets', 30, 'Offline: kept the last prices.'); self.assertEqual(self.look(), [])   # offline is not a fault
+
+    def test_a_disconnected_spotify_is_not_a_fault(self):
+        self.log((100, 'Control Room could not read music: boom')); self.last('music', 100, 'Failed.')
+        self.assertEqual(len(self.look()), 1)
+        self.spotify.return_value = False; self.assertEqual(self.look(), [])
+
+    def test_parts_read_on_every_refresh(self):
+        self.log((40, 'Control Room could not read tasks: boom')); self.assertEqual(self.look(), [])
+        self.log(*[(s, 'Control Room could not read tasks: boom') for s in (20, 15, 10, 5)]); self.assertEqual(len(self.look()), 1)
+
+    def test_checks_that_repeat(self):
+        for text, broken, fine in (('Control Room reading gave up after 20s; showed what it had: []', 50, 70), ('Calendar heads-up check failed: x', 110, 130)):
+            self.log((broken, text)); self.assertEqual(self.look(), [text])
+            self.log((fine, text)); self.assertEqual(self.look(), [])
+
+    def test_the_voice_is_fixed_once_deepgram_speaks_again(self):
+        line = 'Voice: Deepgram timed out (slow or no internet), so the Mac voice spoke instead.'
+        self.log((600, line)); self.assertEqual(self.look(), [line])
+        with open(self.path('deepgram-usage.json'), 'w') as f: f.write('{}')
+        os.utime(self.path('deepgram-usage.json'), (self.now - 700,) * 2); self.assertEqual(self.look(), [line])
+        os.utime(self.path('deepgram-usage.json'), (self.now - 500,) * 2); self.assertEqual(self.look(), [])
+
+    def test_what_cannot_be_rechecked_stays_for_the_day(self):
+        self.log((90000, 'old one'), (80000, 'Not said aloud, too old by the time she was free: x'), (70000, 'Restricted buy refused: y'))
+        self.assertEqual(self.look(), ['Restricted buy refused: y', 'Not said aloud, too old by the time she was free: x'])   # newest first
+
+    def test_failed_tasks_and_red_health_lines_count_too(self):
+        state = {'tasks': [{'title': 'Laptop research', 'status': 'failed', 'why': 'Blocked.', 'at': self.now - 5}, {'title': 'fine', 'status': 'done', 'at': self.now}],
+                 'overview': {'health': [{'name': 'Voice', 'text': 'Mac voice for now: Deepgram refused', 'tone': 'bad'}, {'name': 'Mac', 'text': 'x', 'tone': 'warn'}]}}
+        rows = a.control_needs_look(self.now, state)
+        self.assertEqual([(r['kind'], r['text'], r['sub']) for r in rows], [('problem', 'Voice: Mac voice for now: Deepgram refused', ''), ('task', 'Failed: Laptop research', 'Blocked.')])
+        self.log((60, 'Voice: Deepgram refused the key (HTTP 401)'))
+        self.assertEqual(self.look(**state), ['Failed: Laptop research', 'Voice: Deepgram refused the key (HTTP 401)'])   # one fault, one row
+
+    def test_the_window_gets_it(self):
         a.task_problem('Control Room could not read calendar: no answer')
-        with mock.patch.object(a, 'control_system', return_value={}), mock.patch.object(a, 'spotify_connected', return_value=False):
+        with mock.patch.object(a, 'control_system', return_value={}), mock.patch.object(a, 'control_feed', side_effect=RuntimeError('boom')):
             state = a.control_state()
-        self.assertEqual((state['problems'], state['problemLast']), (1, 'Control Room could not read calendar: no answer'))
+        self.assertEqual({r['text'] for r in state['needsLook']}, {'Control Room could not read calendar: no answer', 'Control Room could not read feed: RuntimeError: boom'})
+        self.assertNotIn('problems', state)
 
 
 if __name__ == '__main__':

@@ -293,7 +293,7 @@ class StateTests(Scratch):
 
     def test_every_panel_is_in_the_state(self):
         s = self.state()
-        for key in ('system', 'weather', 'music', 'tasks', 'problems', 'last', 'feed', 'today', 'paths', 'markets', 'approvals', 'reading', 'transcript'):
+        for key in ('system', 'weather', 'music', 'tasks', 'needsLook', 'last', 'feed', 'today', 'paths', 'markets', 'approvals', 'reading', 'transcript'):
             self.assertIn(key, s)
 
     def test_each_new_part_can_fail_alone(self):
@@ -343,8 +343,8 @@ clickers.forEach(f => f())
 if (ctx.__seek) ctx.__seek({ clientX: 50 })   // a quarter along a 200-wide strip
 const read = (id, key) => elements[id] ? String(elements[id][key]) : ''
 const out = {}
-for (const id of ['approvals', 'limits', 'waitingN', 'agents', 'running', 'feed', 'today', 'ovRun', 'ovNext', 'ovHealth', 'ovNote', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'mchip', 'song', 'artist'])
-  out[id] = read(id, ['waitingN', 'running', 'marketsAt', 'statusText', 'mode', 'ampm', 'ovNote', 'song', 'artist'].includes(id) ? 'textContent' : 'innerHTML')
+for (const id of ['approvals', 'limits', 'waitingN', 'agents', 'running', 'feed', 'today', 'ovRun', 'ovNext', 'ovHealth', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'mchip', 'song', 'artist'])
+  out[id] = read(id, ['waitingN', 'running', 'marketsAt', 'statusText', 'mode', 'ampm', 'song', 'artist'].includes(id) ? 'textContent' : 'innerHTML')
 out.clockText = elements.clock ? String(elements.clock.firstChild.textContent) : ''
 out.art = elements.art && elements.art.__src !== undefined ? String(elements.art.__src) : ''
 out.playLabel = before.playLabel; out.playLabelAfterClick = elements.playBtn ? String(elements.playBtn.__aria) : ''
@@ -375,10 +375,10 @@ STATE = {
     'overview': {'running': [{'title': 'reply to Kyle', 'step': 'Ready for your yes', 'status': 'needs-you'}],
                  'holding': {'why': 'on a call (Zoom)', 'count': 2, 'line': 'Boss, 2 updates'},
                  'next': {'title': 'GKA Daily Call', 'start': NOW + 1800, 'headsUp': NOW + 1200, 'said': False},
-                 'health': [{'name': 'Voice', 'text': 'Pandora (Deepgram)', 'tone': 'ok'}, {'name': 'Problems', 'text': '1 in the last day', 'tone': 'bad'}]},
+                 'health': [{'name': 'Voice', 'text': 'Pandora (Deepgram)', 'tone': 'ok'}, {'name': 'Calendar', 'text': 'not read', 'tone': 'bad'}]},
     'markets': {'groups': [{'label': 'STOCKS', 'items': [{'name': 'AAPL', 'price': 284.12, 'pct': 0.66}, {'name': 'TSLA', 'price': 402.33, 'pct': -1.87}]},
                            {'label': 'CURRENCIES', 'items': [{'name': 'EUR/USD', 'price': 1.1642, 'pct': None}]}], 'at': NOW - 60},
-    'problems': 0, 'reading': False,
+    'needsLook': [{'t': NOW, 'at': '12:00', 'kind': 'task', 'text': 'Failed: Laptop research', 'sub': ''}], 'reading': False,
 }
 
 
@@ -429,8 +429,7 @@ class PageTests(unittest.TestCase):
         for piece in ('Team sync', 'DONE', 'Pasta timer', 'IN 8 MIN', 'Daily briefing', 'NOT RUN'): self.assertIn(piece, o['today'])
         for piece in ('Reply to Kyle', 'Needs you', 'Holding 2 lines', 'Why: on a call (Zoom)'): self.assertIn(piece, o['ovRun'])
         self.assertIn('GKA Daily Call', o['ovNext']); self.assertIn('heads-up at', o['ovNext'])
-        for piece in ('VOICE', 'Pandora (Deepgram)', 'class="ok"', 'PROBLEMS', 'class="bad"'): self.assertIn(piece, o['ovHealth'])
-        self.assertEqual(o['ovNote'], '1 ISSUE')
+        for piece in ('VOICE', 'Pandora (Deepgram)', 'class="ok"', 'CALENDAR', 'class="bad"'): self.assertIn(piece, o['ovHealth'])
         self.assertIn('<span class="up">▲ 0.66%</span>', o['tape']); self.assertIn('<span class="down">▼ 1.87%</span>', o['tape'])
         self.assertIn('1.1642', o['tape']); self.assertEqual(o['tape'].count('AAPL'), 2)   # twice: the strip loops without a gap
         self.assertTrue(o['marketsAt'].startswith('UPDATED '))
@@ -451,16 +450,16 @@ class PageTests(unittest.TestCase):
         self.assertIn('data-say="show my briefing"', PAGE); self.assertNotIn('QUICK COMMANDS', PAGE)
 
     def test_empty_offline_and_all_well(self):
-        o = self.run_page([['update', {}]])
+        o = self.run_page([['update', {'needsLook': []}]])
         self.assertIn('Nothing running.', o['agents']); self.assertIn('Nothing yet today.', o['feed']); self.assertIn('Nothing scheduled.', o['today'])
         self.assertIn('NO PRICES YET', o['tape']); self.assertEqual(o['marketsAt'], 'OFFLINE'); self.assertEqual(o['statusText'], 'ALL SYSTEMS NOMINAL')
-        self.assertEqual(o['ovNote'], ''); self.assertEqual(o['running'], '')
+        self.assertEqual(o['running'], '')
         self.assertIn('Nothing running.', o['ovRun']); self.assertIn('Nothing else today.', o['ovNext']); self.assertEqual(o['ovHealth'], '')   # an older helper with no overview: the page still draws
-        o = self.run_page([['update', {'problems': 2}]])
-        self.assertIn('2 problems in the last day', o['feed']); self.assertEqual(o['statusText'], '2 THINGS NEED A LOOK')
-        self.assertNotIn('recording', o['feed'])   # 12 Dec: "recording problems" read as if something were being recorded
-        o = self.run_page([['update', {'problems': 1, 'problemLast': 'Control Room could not read music: <b>boom</b>'}]])
-        self.assertIn('Control Room could not read music: &lt;b&gt;boom&lt;/b&gt;', o['feed']); self.assertIn('1 problem in the last day', o['feed'])
+        row = {'t': NOW, 'at': '12:00', 'kind': 'problem', 'text': 'x', 'sub': ''}
+        o = self.run_page([['update', {'needsLook': [row, row]}]])
+        self.assertEqual(o['statusText'], '2 THINGS NEED A LOOK'); self.assertIn('Nothing yet today.', o['feed'])   # the pill only, not the feed as well
+        self.assertEqual(self.run_page([['update', {}]])['statusText'], 'COULD NOT CHECK FOR PROBLEMS')   # a check that failed never reads as all well
+        self.assertNotIn('ALL SYSTEMS NOMINAL</span>', PAGE)   # nor does a page still waiting for its first reading
 
     def test_words_are_shown_never_run(self):
         bad = '<img src=x onerror=alert(1)>'
