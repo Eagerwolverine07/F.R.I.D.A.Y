@@ -404,6 +404,11 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
             var row = note.userInfo as? [String: Any] ?? [:]
             let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
             row["at"] = f.string(from: Date()); row["chosen"] = Prefs.str("speechModel")
+            // the app stopped waiting (10 s at least): that is Whisper failing too, though no pass threw
+            if row["engine"] as? String == "whisper", row["ok"] as? Bool == false, row["wait"] as? Double ?? 0 >= 9.5 {
+                failedAt = Date()
+                trouble("Hearing: Whisper took too long to finish, so Apple listens for the next 10 minutes.")
+            }
             guard let data = try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]) else { return }
             append(String(decoding: data, as: UTF8.self), to: folder + "/hearing.jsonl")
         }
@@ -589,7 +594,10 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         var r = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/inference")!)
         r.httpMethod = "POST"; r.timeoutInterval = 20   // a hung server must count as a failure, not leave her waiting
         r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        let sent = Date()
         let (data, resp) = try await URLSession.shared.upload(for: r, from: body)
+        // how long each pass really takes on this Mac, in app.err, so a slow one can be explained afterwards
+        NSLog("Hearing: Whisper pass took %.1f s for %.1f s of audio", Date().timeIntervalSince(sent), Double(pcm.count) / 16000)
         lock.withLock { touch() }
         guard (resp as? HTTPURLResponse)?.statusCode == 200, let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw Failed(String(decoding: data.prefix(200), as: UTF8.self))
@@ -4367,7 +4375,7 @@ final class App: NSObject, WKScriptMessageHandler {
             }
         }
         if whisperListen {   // Whisper: one last pass over the audio no final pass has taken; the wait grows with the audio left
-            let id = listenID, wait = min(15, 4 + 0.15 * (whisperAudio.seconds + whisperQueued))
+            let id = listenID, wait = min(20, 10 + 0.15 * (whisperAudio.seconds + whisperQueued))
             whisperFlush = { [weak self] in
                 guard let self, self.listenID == id else { return }
                 self.whisperFinal(id) { [weak self] ok in once(ok && self?.speechFailed == false) }

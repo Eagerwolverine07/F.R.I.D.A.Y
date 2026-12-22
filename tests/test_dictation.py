@@ -398,7 +398,7 @@ print("single delivery fallback ok")
         self.assertIn('await prev?.value', tick)   # final passes stay in order
         stop = source[source.index('    func stop()', source.index('final class App')):source.index('    func applyReplacement(')]
         self.assertIn('engine.stop { inputs?.finishAll(); whisperFlush?() }', stop)
-        self.assertIn('min(15, 4 + 0.15 * (whisperAudio.seconds + whisperQueued))', stop)
+        self.assertIn('min(20, 10 + 0.15 * (whisperAudio.seconds + whisperQueued))', stop)
         self.assertLess(stop.index('if whisperListen'), stop.index('Finalizing can hang'))
 
     def test_whisper_release_keeps_recording_before_draining_and_finalizing(self):

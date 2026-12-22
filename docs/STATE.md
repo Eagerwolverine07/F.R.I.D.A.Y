@@ -12,6 +12,10 @@ left out). Wake word and Meeting Copilot stay Apple. Files: `whisper-trial/Start
 Hearing.command` in the project files. Review on 29 Dec: compare hearing.jsonl with routes.jsonl from 3 to 22 Dec (about 20 of 80 asks
 had a wrong word), then she decides: keep or go back.
 
+First run 22 Dec 18:39 (23b6685): all passed but one stale Mac-only test harness (no `streamPlayer`); Whisper timed at 1.7 s. 18:42, first
+real ask: "Couldn't confirm your words" (hearing.jsonl: 12.6 s of audio, gave up after 6.5 s, words right). Fixed: the wait is now 10 to
+20 s, giving up counts as a Whisper failure, and app.err logs each pass's time. Same .command file installs it.
+
 ## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; all four fixes and the glass look installed 2026-12-22 18:33, all checks passed)
 
 Amber's list of 22 Dec: repeated information, visual clutter, things that look broken. Each fix is agreed with Amber before it is made.

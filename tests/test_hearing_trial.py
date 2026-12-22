@@ -82,6 +82,17 @@ say("whisper", "tailor my resume\\nfor this role"); Prefs.model = "speech"; say(
         self.assertEqual(rows[0]['words'], 'tailor my resume\nfor this role')
         self.assertEqual((root / 'hearing.jsonl').stat().st_mode & 0o777, 0o600)
 
+    def test_giving_up_on_whisper_counts_as_a_failure_but_other_misses_do_not(self):
+        self.scratch()
+        run_swift(self, engine() + '''
+let keep = Whisper.keepRecord()
+func say(_ engine: String, _ ok: Bool, _ wait: Double) { NotificationCenter.default.post(name: Notification.Name("FridayHeard"), object: nil, userInfo: ["engine": engine, "seconds": 2.0, "wait": wait, "ok": ok, "words": ""]) }
+say("apple", false, 12); say("whisper", true, 12); say("whisper", false, 2)
+precondition(problems().isEmpty && Whisper.failedAt == .distantPast)
+say("whisper", false, 11.9)
+precondition(problems().count == 1 && problems()[0].contains("took too long") && Date().timeIntervalSince(Whisper.failedAt) < 5)
+''')
+
     def test_the_app_is_wired_to_them(self):
         start = cut('    func start(dictate: Bool, quiet: Bool = false)', '    func heard(')
         self.assertIn('let whisper = Prefs.str("speechModel") == "whisper" && Whisper.shared.ready', start)
