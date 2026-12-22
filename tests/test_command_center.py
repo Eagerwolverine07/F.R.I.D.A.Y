@@ -344,8 +344,8 @@ clickers.forEach(f => f())
 if (ctx.__seek) ctx.__seek({ clientX: 50 })   // a quarter along a 200-wide strip
 const read = (id, key) => elements[id] ? String(elements[id][key]) : ''
 const out = {}
-for (const id of ['approvals', 'limits', 'waitingN', 'agents', 'running', 'feed', 'today', 'ovHealth', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'song', 'artist'])
-  out[id] = read(id, ['waitingN', 'running', 'marketsAt', 'statusText', 'mode', 'ampm', 'song', 'artist'].includes(id) ? 'textContent' : 'innerHTML')
+for (const id of ['approvals', 'limits', 'waitingN', 'agents', 'running', 'feed', 'feedN', 'today', 'todayN', 'ovHealth', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'song', 'artist'])
+  out[id] = read(id, ['waitingN', 'running', 'feedN', 'todayN', 'marketsAt', 'statusText', 'mode', 'ampm', 'song', 'artist'].includes(id) ? 'textContent' : 'innerHTML')
 out.clockText = elements.clock ? String(elements.clock.firstChild.textContent) : ''
 out.art = elements.art && elements.art.__src !== undefined ? String(elements.art.__src) : ''
 out.playLabel = before.playLabel; out.playLabelAfterClick = elements.playBtn ? String(elements.playBtn.__aria) : ''
@@ -414,10 +414,10 @@ class PageTests(unittest.TestCase):
 
     def test_an_empty_inbox_says_so(self):
         o = self.run_page([['update', {**STATE, 'approvals': {'waiting': [], 'more': 0, 'refused': [], 'refusedCount': 0, 'restricted': [], 'auto': []}}]])
-        self.assertIn('Nothing waiting for your yes.', o['approvals']); self.assertEqual(o['waitingN'], '')
+        self.assertEqual((o['approvals'], o['waitingN']), ('', 'Nothing waiting for your yes.'))   # said beside the title, so an empty panel takes no room
         self.assertEqual(o['limits'], 'EVERY RISKY ACTION ASKS FIRST')
         o = self.run_page([['update', {k: v for k, v in STATE.items() if k != 'approvals'}]])   # an older helper with no inbox: the page still draws
-        self.assertIn('Nothing waiting for your yes.', o['approvals'])
+        self.assertEqual((o['approvals'], o['waitingN']), ('', 'Nothing waiting for your yes.'))
 
     def test_a_full_screen_of_real_shaped_data(self):
         o = self.run_page([['update', STATE]])
@@ -428,7 +428,8 @@ class PageTests(unittest.TestCase):
         for piece in ('Team sync', 'DONE', 'Pasta timer', 'IN 8 MIN', 'Daily briefing', 'NOT RUN'): self.assertIn(piece, o['today'])
         for piece in ('VOICE', 'Pandora (Deepgram)', 'class="ok"', 'CALENDAR', 'class="bad"'): self.assertIn(piece, o['ovHealth'])
         self.assertIn('<span class="up">▲ 0.66%</span>', o['tape']); self.assertIn('<span class="down">▼ 1.87%</span>', o['tape'])
-        self.assertIn('1.1642', o['tape']); self.assertEqual(o['tape'].count('AAPL'), 2)   # twice: the strip loops without a gap
+        self.assertIn('1.1642', o['tape']); self.assertEqual(o['tape'].count('AAPL'), 1)   # once: the bar turns to its next row instead of looping
+        self.assertIn('<b>STOCKS</b><s>AAPL</s>', o['tape']); self.assertEqual((o['tape'].count('<b>STOCKS</b>'), o['tape'].count('<b>CURRENCIES</b>')), (1, 1))
         self.assertTrue(o['marketsAt'].startswith('UPDATED '))
         self.assertEqual(o['statusText'], '1 THING NEEDS A LOOK')   # a failed job turns the pill
         self.assertIn('Hi, boss.', o['talk']); self.assertIn('Boston'.upper(), o['wchip']); self.assertEqual(o['song'], 'Bad Habit')
@@ -487,13 +488,15 @@ class PageTests(unittest.TestCase):
 
     def test_empty_offline_and_all_well(self):
         o = self.run_page([['update', {'needsLook': []}]])
-        self.assertIn('Nothing running.', o['agents']); self.assertIn('Nothing yet today.', o['feed']); self.assertIn('Nothing scheduled.', o['today'])
+        self.assertEqual([o[k] for k in ('agents', 'feed', 'today')], ['', '', '']); self.assertEqual([o[k] for k in ('running', 'feedN', 'todayN')], ['Nothing running.', 'Nothing yet today.', 'Nothing scheduled.'])
         self.assertIn('NO PRICES YET', o['tape']); self.assertEqual(o['marketsAt'], 'OFFLINE'); self.assertEqual(o['statusText'], 'ALL SYSTEMS NOMINAL')
-        self.assertEqual(o['running'], '')
+        o = self.run_page([['update', {'needsLook': []}], ['update', STATE]]); self.assertEqual((o['feedN'], o['todayN']), ('', ''))   # and it goes once there is something
+        for st in ({'reading': True}, {'tasks': [{**STATE['tasks'][2]}]}): self.assertEqual(self.run_page([['update', {'needsLook': [], **st}]])['running'], '')   # a row is showing, so not "nothing"
+        o = self.run_page([['update', {'needsLook': []}]])
         self.assertEqual(o['ovHealth'], '')   # an older helper with no overview: the page still draws
         row = {'t': NOW, 'at': '12:00', 'kind': 'problem', 'text': 'x', 'sub': ''}
         o = self.run_page([['update', {'needsLook': [row, row]}]])
-        self.assertEqual(o['statusText'], '2 THINGS NEED A LOOK'); self.assertIn('Nothing yet today.', o['feed'])   # the pill only, not the feed as well
+        self.assertEqual(o['statusText'], '2 THINGS NEED A LOOK'); self.assertEqual(o['feed'], '')   # the pill only, not the feed as well
         self.assertEqual(self.run_page([['update', {}]])['statusText'], 'COULDN’T CHECK ITSELF')   # a check that failed never reads as all well
         self.assertNotIn('ALL SYSTEMS NOMINAL</span>', PAGE)   # nor does a page still waiting for its first reading
 
@@ -568,7 +571,6 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn('data-say="show my briefing"', fbox)
         self.assertIn('.scroll{flex:1 1 0;min-height:0;overflow-y:auto', PAGE)   # the transcript box keeps its size: it scrolls, never grows the row
         self.assertIn("if (pinning) { pinning = false; return } follow = atBottom()", PAGE)   # only your own scrolling stops it following
-        self.assertIn("$('tape').style.animationDuration = Math.max(30, Math.round($('tape').scrollWidth / 2 / 40)) + 's'", PAGE)   # the strip's pace never depends on how many tickers
         self.assertIn('header{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))', PAGE)   # the clock sits over the core
         self.assertIn('.row3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}', PAGE)
         self.assertIn('<small>SPOTIFY</small>', PAGE); self.assertNotIn('Spotify_Logo', PAGE)   # the word, never their logo
@@ -582,8 +584,8 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn('["previous", "toggle", "next", "seek"].contains(action)', handler)   # nothing else is ever run
         self.assertIn('["--music", action, String(max(0, ms))]', handler)   # a jump can never be a negative number
         self.assertIn('self?.refresh()', handler)   # the panel catches up the moment Spotify answers
-        self.assertIn('body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}', PAGE)
-        self.assertIn('@media (prefers-reduced-motion:reduce){.layer,.tape,.pill i{animation:none}}', PAGE)
+        self.assertIn('body.paused .layer,body.paused .pill i{animation-play-state:paused}', PAGE)
+        self.assertIn('@media (prefers-reduced-motion:reduce){.layer,.pill i{animation:none}.tape{transition:none}}', PAGE)
         allowed = r'https://(?:i\.scdn\.co|mosaic\.scdn\.co|image-cdn-(?:ak|fa)\.spotifycdn\.com)'   # album covers, named in the rule below
         self.assertNotRegex(PAGE, rf'https?://(?!www\.w3\.org|i\.scdn\.co|mosaic\.scdn\.co|image-cdn-(?:ak|fa)\.spotifycdn\.com)')   # nothing else reaches the network
         policy = re.search(r'Content-Security-Policy" content="([^"]+)"', PAGE)[1]

@@ -1,8 +1,8 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fixes 1 to 3, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs 333b938 = fixes 1 to 3, installed 22 Dec 14:54, all checks passed).
+Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fixes 1 to 4, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs 333b938 = fixes 1 to 3, installed 22 Dec 14:54, all checks passed).
 
-## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; fixes 1 to 3 installed 2026-12-22 14:54): newest, base new work here
+## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; fixes 1 to 3 installed 2026-12-22 14:54, fix 4 not yet): newest, base new work here
 
 Amber's list of 22 Dec: repeated information, visual clutter, things that look broken. Each fix is agreed with Amber before it is made.
 
@@ -30,8 +30,15 @@ normal (a test makes every new pause reason in Atticus.swift pick a side). `over
 reports the whole window's words. Test file: `Test F.R.I.D.A.Y Each Thing Once.command` (project files, declutter/), covers fixes 1 to 3. The two
 earlier test files now fail on this branch, because they count six health lines. 36 of 36 mutations caught. Also fixed: a test in
 test_fix_flow that failed about one run in four because its thread started before its setting was in place.
-Known, for the visual clutter step: with every panel full, the window scrolls by about 50 px at 1249x818 (it did before, too).
-Still to agree: the visual clutter.
+
+Fix 4, the calmer look (agreed 22 Dec: "keep every panel but do not change anything with reactor"): orange is only for the reactor, the
+next event and a health warning; red still means a problem. No panel borders or lines under titles, no words under 12 px outside the
+reactor. An empty panel says so beside its title and takes one line
+(`feedN`, `running`, `waitingN`, `todayN`), and the lower rows are only as tall as what they hold. MARKETS wraps into rows and turns to the next
+every 8 s (`tapeTurn()`), so a price is whole or not there; it waits while hidden or pointed at. Gone too: the progress bars in Today and
+the TALK word. With every panel full nothing scrolls at 1249x818, 1410x818 or 1410x880. The reactor's code is pinned by a hash in
+`test_the_reactor_is_untouched`: changing it needs Amber's yes. Test file: `Test F.R.I.D.A.Y Calm Look.command`, covers fixes 1 to 4.
+31 of 31 mutations caught. Not installed yet. That was the last item on Amber's list.
 
 
 ## Phase 3, step 4: Overview panel, since reduced to Health by declutter fix 3 above (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-22 13:32)

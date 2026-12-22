@@ -5,7 +5,7 @@ Every line comes from a file she already keeps (speak-up.json, control-calendar.
 voice files), so the five-second refresh stays local: no program is started and nothing goes online. CPU, memory and battery,
 which needed pmset, ps and vm_stat, moved to a background reading for the same reason. Scratch folders only; the page is
 checked in a real browser at her window sizes."""
-import json, os, re, subprocess, time, unittest
+import hashlib, json, os, re, subprocess, time, unittest
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
@@ -305,7 +305,7 @@ const { chromium } = require('playwright')
     def test_what_the_picture_reads(self):
         before, after = self.page(1410, 880, self.STATE)
         self.assertIsNone(before['updated'])   # an empty page is never pictured as if it were her data
-        self.assertEqual(before['today'], ['Nothing scheduled.'])   # 22 Dec on her Mac: Safari's blank lines once added stray dots here
+        self.assertEqual(before['today'], []); self.assertIn('TODAY · Nothing scheduled. · ', before['page'])   # 22 Dec on her Mac: Safari's blank lines once added stray dots here
         self.assertGreater(after['updated'], NOW - 60); self.assertEqual(after['window'], [1410, 880])
         interview, standup, tea = after['today']
         self.assertRegex(interview, r'Amber Sahu - Jr SDR Interview · Heads-up at \d+:\d\d [AP]M · IN (29|30) MIN$')
@@ -314,6 +314,100 @@ const { chromium } = require('playwright')
         self.assertEqual(len(after['health']), 6); self.assertEqual(after['pill'], '1 THING NEEDS A LOOK')
         self.assertEqual(after['talk'], ['YOU › hi', '» Set to Aura 2.'])   # the transcript as she sees it, for the Mac test file
         self.assertGreater(after['width'], 600); self.assertGreater(after['height'], 100)
+
+
+@unittest.skipUnless(test_activity.has_playwright(), 'needs node playwright')
+class CalmLook(unittest.TestCase):
+    """Amber's list of 22 Dec, visual clutter: orange everywhere, prices cut off at both ends, small dim labels, a border and a line on
+    every panel, big empty boxes. Every panel stays, and the reactor stays exactly as it was. Read off the real page."""
+    MARKETS = {'at': NOW, 'groups': [{'label': 'EXCHANGES', 'items': [{'name': n, 'price': 7012.4, 'pct': .42} for n in ('S&P 500', 'NASDAQ', 'DOW', 'RUSSELL')]},
+                                     {'label': 'STOCKS', 'items': [{'name': f'TICK{i}', 'price': 284.1 + i, 'pct': -1.2} for i in range(14)]},
+                                     {'label': 'CURRENCIES', 'items': [{'name': 'EUR/USD', 'price': 1.1642, 'pct': None}]}]}
+    FULL = {**OnHerScreen.STATE, 'markets': MARKETS, 'music': {'title': 'Bad Habit', 'artist': 'Steve Lacy', 'playing': True, 'at': 102000, 'length': 232000},
+            'tasks': [{'kind': 'agent', 'title': f'job {i}', 'status': 'running', 'step': 'Writing'} for i in range(6)],
+            'feed': [{'kind': 'agent', 'status': 'done', 'title': f'Job {i}', 'sub': 'Saved', 'at': NOW - 600} for i in range(4)],
+            'today': [{'title': f'Event {i}', 'at': NOW + 600 * i, 'kind': 'calendar', 'state': 'later'} for i in range(2, 6)] + OnHerScreen.STATE['today'][:1],
+            'approvals': {'waiting': [{'id': 'a' * 32, 'title': 'reply', 'kind': 'allow', 'q': 'Allow this?', 'detail': 'Gmail', 'question': '/x/1', 'at': NOW, 'category': 'sending'}] * 3,
+                          'more': 0, 'restricted': ['buying'], 'auto': [], 'refused': []}}
+    FULL['overview'] = {'health': [{'name': n, 'text': 'listening and well', 'tone': t} for n, t in
+                                   (('Voice', 'ok'), ('Hearing', 'warn'), ('Speaking up', 'ok'), ('Calendar', 'ok'), ('Mac', ''), ('Asks today', ''))]}
+
+    @classmethod
+    def setUpClass(cls):
+        script = r"""
+const { chromium } = require('playwright')
+;(async () => {
+  const [page, states] = process.argv.slice(1), out = {}
+  const b = await chromium.launch()
+  const look = () => {
+    const win = document.querySelector('.tape-win').getBoundingClientRect(), all = [...document.querySelectorAll('main *')].filter(e => !e.closest('.center') && !e.closest('.brand svg') && e.getClientRects().length)
+    const orange = /rgb\(255, 180, 84\)|rgb\(255, 138, 61\)|rgb\(138, 74, 34\)/
+    const words = all.filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()))
+    return { ...control.overviewInfo(),
+      orange: all.filter(e => { const c = getComputedStyle(e); return orange.test(c.backgroundColor) || orange.test(c.fill) || orange.test(c.stroke) && e.tagName === 'svg' || parseFloat(c.borderTopWidth) && orange.test(c.borderTopColor) || words.includes(e) && orange.test(c.color) })
+        .map(e => (e.closest('.when') ? 'next event' : e.closest('.ov-health') ? 'health warning' : e.outerHTML.slice(0, 80))),
+      small: words.filter(e => parseFloat(getComputedStyle(e).fontSize) < 12).map(e => e.textContent.slice(0, 30)), spaced: words.filter(e => parseFloat(getComputedStyle(e).letterSpacing) > 1.5 && !e.closest('.brand, #clock')).map(e => e.textContent.slice(0, 30)),
+      borders: [...document.querySelectorAll('main section, main h2')].filter(e => { const c = getComputedStyle(e); return parseFloat(c.borderTopWidth) + parseFloat(c.borderBottomWidth) > 0 }).length,
+      heights: Object.fromEntries([...document.querySelectorAll('h2')].map(h => [h.firstChild.textContent.trim(), h.parentElement.getBoundingClientRect().height])),
+      dot: getComputedStyle(document.querySelector('.pill i')).backgroundColor, words: ['mode', 'hint'].map(i => { const c = getComputedStyle(document.getElementById(i)); return [c.color, c.fontSize, c.letterSpacing] }), core: document.querySelector('.reactor').getBoundingClientRect().width,
+      row: [...document.querySelectorAll('.tape .q')].filter(e => { const q = e.getBoundingClientRect(); return q.bottom > win.top + 1 && q.top < win.bottom - 1 })
+        .map(e => { const q = e.getBoundingClientRect(); return { name: e.querySelector('s').textContent, whole: q.left >= win.left - 1 && q.right <= win.right + 1 && q.top >= win.top - 1 && q.bottom <= win.bottom + 1 } }) } }
+  for (const [w, h] of [[1410, 880], [1410, 818], [1249, 818]]) for (const [name, state] of Object.entries(JSON.parse(states))) {
+    const p = await b.newPage({ viewport: { width: w, height: h }, reducedMotion: 'reduce' }); await p.clock.install()
+    await p.addInitScript(() => { window.webkit = { messageHandlers: { control: { postMessage: m => 0 } } } })
+    await p.goto('file://' + page); await p.evaluate(s => control.update(s), state)
+    const o = out[name + w + 'x' + h] = await p.evaluate(look); o.turns = [o.row]
+    for (let i = 0; i < 8; i++) { await p.clock.runFor(8000); await p.evaluate(s => control.update(s), state); o.turns.push((await p.evaluate(look)).row) }
+    await p.evaluate(() => control.pause(true)); await p.clock.runFor(8000); o.paused = (await p.evaluate(look)).row; await p.evaluate(() => control.pause(false))
+    await p.hover('.tape-win'); await p.clock.runFor(8000); o.hovered = (await p.evaluate(look)).row
+    await p.evaluate(() => { if (!tapeRow) tapeTurn(1) })   // past the first row, which fewer prices no longer have
+    await p.evaluate(s => control.update({ ...s, markets: { at: 1, groups: [{ label: 'A', items: [{ name: 'ONE', price: 1, pct: 1 }] }] } }), state); o.fewer = (await p.evaluate(look)).row
+    await p.close()
+  }
+  process.stdout.write(JSON.stringify(out)); await b.close()
+})().catch(e => { console.error(e); process.exit(1) })
+"""
+        out = subprocess.run(['node', '-e', script, str(test_activity.ROOT / 'ui' / 'control.html'), json.dumps({'full': cls.FULL, 'calm': {'needsLook': [], 'markets': cls.MARKETS}})],
+                             capture_output=True, text=True, timeout=90, env={**os.environ, 'NODE_PATH': test_activity.NODE_PATH})
+        if out.returncode: raise AssertionError(out.stderr)
+        cls.pages = json.loads(out.stdout)
+
+    def test_orange_is_only_for_what_needs_her_eye(self):
+        for name, o in self.pages.items(): self.assertEqual(sorted(o['orange']), ['health warning', 'next event'] if 'full' in name else [], name)   # one of each: a later event is not orange
+
+    def test_the_pill_is_green_when_all_is_well_and_red_when_not(self):
+        for name, o in self.pages.items(): self.assertEqual(o['dot'], 'rgb(255, 79, 109)' if 'full' in name else 'rgb(79, 209, 139)', name)
+
+    def test_words_are_big_enough_and_panels_have_no_lines(self):
+        for name, o in self.pages.items(): self.assertEqual((o['small'], o['spaced'], o['borders']), ([], [], 0), name)
+
+    def test_everything_fits_even_when_every_panel_is_full(self):
+        for name, o in self.pages.items(): self.assertLessEqual(o['scroll'], 0, name); self.assertEqual(o['spills'], 0, name)
+
+    def test_an_empty_panel_is_one_line(self):
+        for name, o in self.pages.items():
+            if 'calm' not in name: continue
+            for panel in ('TASKS · Nothing running.', 'APPROVALS · Nothing waiting for your yes.', 'TODAY · Nothing scheduled.', 'LIVE FEED · Nothing yet today.'): self.assertIn(panel, o['page'])
+            self.assertLess(o['heights']['TASKS'], 80); self.assertGreater(o['heights']['TRANSCRIPT'], 400)   # the room goes to the conversation
+
+    def test_a_price_is_whole_or_not_there(self):
+        names = [q['name'] for g in self.MARKETS['groups'] for q in g['items']]
+        for name, o in self.pages.items():
+            self.assertEqual((o['prices'], o['pricesCut']), (len(names), 0), name)
+            for row in o['turns']: self.assertTrue(row and all(q['whole'] for q in row), (name, row))
+            rows = [[q['name'] for q in r] for r in o['turns']]; n = rows.index(rows[0], 1)   # how many turns until it starts over
+            self.assertEqual(sum(rows[:n], []), names); self.assertGreater(n, 1)   # every price gets its turn, once, in order
+            self.assertEqual(o['paused'], o['turns'][-1]); self.assertEqual(o['hovered'], o['paused'])   # hidden, or pointed at: it waits
+            self.assertEqual(o['fewer'], [{'name': 'ONE', 'whole': True}])   # fewer prices than before never leave the bar blank
+
+    def test_the_reactor_is_untouched(self):
+        """Amber, 22 Dec: "do not change anything with reactor". A change here needs a new yes."""
+        page = (test_activity.ROOT / 'ui' / 'control.html').read_text(); core = page[page.index('<div class="reactor"'):page.index('<section class="fbox">')]
+        core += page[page.index('.reactor{position'):page.index('/* the reactor and its words')]   # its size, layers and movement
+        self.assertEqual(hashlib.sha256(core.encode()).hexdigest()[:16], '5592ff4f9811e66f')
+        for name, o in self.pages.items():
+            self.assertEqual(o['words'], [['rgb(255, 180, 84)', '16px', '10px'], ['rgb(168, 116, 84)', '10px', '2px']], name)
+            self.assertAlmostEqual(o['core'], .34 * o['window'][1], delta=1)
 
 
 class TheAppTakesThePicture(unittest.TestCase):
