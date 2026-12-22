@@ -382,6 +382,33 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     struct Failed: LocalizedError { let errorDescription: String?; init(_ why: String) { errorDescription = why } }
     static let offline = "Download failed. Check your connection and try again."
 
+    // While Whisper is on trial it must never leave her unheard: Apple listens whenever it can't, and tasks-problems.log says why.
+    static var failedAt = Date.distantPast, saidAt = Date.distantPast
+    static let rest = 600.0
+    static var folder: String { (Prefs.path as NSString).deletingLastPathComponent }
+    static func trouble(_ why: String) {
+        NSLog("Hearing: %@", why)
+        guard Date().timeIntervalSince(saidAt) > rest else { return }
+        saidAt = Date()
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        append(f.string(from: Date()) + " " + why, to: folder + "/tasks-problems.log")
+    }
+    static func append(_ line: String, to path: String) {
+        if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600]) }
+        guard let h = FileHandle(forWritingAtPath: path) else { return NSLog("Hearing: could not write %@", path) }
+        h.seekToEndOfFile(); h.write(Data((line + "\n").utf8)); h.closeFile()
+    }
+    // One line per thing she heard, so the week can be judged on what happened: which ear, how long the wait, what words.
+    static func keepRecord() -> NSObjectProtocol {
+        NotificationCenter.default.addObserver(forName: Notification.Name("FridayHeard"), object: nil, queue: nil) { note in
+            var row = note.userInfo as? [String: Any] ?? [:]
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            row["at"] = f.string(from: Date()); row["chosen"] = Prefs.str("speechModel")
+            guard let data = try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]) else { return }
+            append(String(decoding: data, as: UTF8.self), to: folder + "/hearing.jsonl")
+        }
+    }
+
     private struct Download { let task: URLSessionDownloadTask, changed: @Sendable () -> Void; var progress = 0.0, pinged = Date.distantPast }
     private let lock = NSLock()
     private var proc: Process?, port = 0, serving: String?, up: Task<Bool, Never>?, idle: DispatchWorkItem?
@@ -399,9 +426,13 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         lock.lock(); server = s; have = h; lock.unlock()
     }
     var ready: Bool {   // a miss looks again: whisper.cpp may have been installed, or a model downloaded, since
+        if Date().timeIntervalSince(Self.failedAt) < Self.rest { return false }   // it just failed: don't lose a second ask to it
         let ok = { self.lock.withLock { self.server != nil && self.have.contains(Self.model(Prefs.str("whisperModel")).id) } }
         if ok() { return true }
-        refresh(); return ok()
+        refresh()
+        if ok() { return true }
+        Self.trouble("Hearing: Whisper isn't set up, so Apple listened instead.")
+        return false
     }
 
     func status() -> [String: Any] {
@@ -533,6 +564,15 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     }
 
     func transcribe(_ pcm: [Float], prompt: String) async throws -> String {
+        do { return try await pass(pcm, prompt: prompt) } catch {
+            if !(error is CancellationError) {
+                Self.failedAt = Date()
+                Self.trouble("Hearing: Whisper failed (\(error.localizedDescription)), so Apple listens for the next 10 minutes.")
+            }
+            throw error
+        }
+    }
+    private func pass(_ pcm: [Float], prompt: String) async throws -> String {
         // under 0.3 s is a tap; silence gets an invented "Thank you." / "Terima kasih." from Whisper
         guard pcm.count > 16000 * 3 / 10, pcm.contains(where: { abs($0) > 0.01 }) else { return "" }
         let (up, port) = try ensure()
@@ -547,7 +587,7 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8))
         body.append(Self.wav(pcm)); body.append(Data("\r\n--\(boundary)--\r\n".utf8))
         var r = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/inference")!)
-        r.httpMethod = "POST"; r.timeoutInterval = 60
+        r.httpMethod = "POST"; r.timeoutInterval = 20   // a hung server must count as a failure, not leave her waiting
         r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         let (data, resp) = try await URLSession.shared.upload(for: r, from: body)
         lock.withLock { touch() }
@@ -2381,8 +2421,8 @@ final class App: NSObject, WKScriptMessageHandler {
             : SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
     }
     func prepareSpeech() {   // make sure the speech model is installed, and learn its audio format
-        if Prefs.str("speechModel") == "whisper" { Whisper.shared.warm(); return }   // local whisper-server: no Apple asset; start() records 16 kHz mono for it
-        Whisper.shared.stop()
+        // Apple is made ready either way: it is what listens if Whisper can't
+        if Prefs.str("speechModel") == "whisper" { Whisper.shared.warm() } else { Whisper.shared.stop() }
         guard !preparingSpeech else { return }
         preparingSpeech = true
         let choice = Prefs.str("uiLanguage"), model = Prefs.str("speechModel")
@@ -2405,6 +2445,7 @@ final class App: NSObject, WKScriptMessageHandler {
         }
     }
     var text = "", answer = "", busy = false, speechFailed = false, gen = 0
+    var hearingRecord: NSObjectProtocol?
     var agentCard = ""   // the hand-off or done card on screen: Esc picks its quiet choice
     var replyAgent = ""   // the agent whose done card was up when this ask began: talking clears the card, so it is kept here
     var showAgent = ""   // the task this ask showed (--agent-show): its work comes up when the ask ends
@@ -3475,6 +3516,7 @@ final class App: NSObject, WKScriptMessageHandler {
                 hide(after: 3)
             } else if hadDrawing { js("notice", "The screen changed. Ask again to continue.") }
         }
+        hearingRecord = Whisper.keepRecord()
         prepareSpeech()
         AVCaptureDevice.requestAccess(for: .audio) { _ in }
     }
@@ -4114,11 +4156,8 @@ final class App: NSObject, WKScriptMessageHandler {
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             if replying { stopOfferInput() } else { hush() }; js("msg", "Allow Atticus in System Settings → Privacy & Security → Microphone."); hide(after: 6); return
         }
-        let whisper = Prefs.str("speechModel") == "whisper"   // runs on this Mac outside Apple's speech service: no Speech Recognition permission
-        guard !whisper || Whisper.shared.ready else {
-            if replying { stopOfferInput() } else { hush() }; js("msg", "Whisper isn’t set up yet. Open Settings → General to download a model."); hide(after: 6)
-            Atticus.settings.open(tab: "general"); return
-        }
+        // Whisper runs on this Mac outside Apple's speech service (no Speech Recognition permission). Not ready: Apple listens.
+        let whisper = Prefs.str("speechModel") == "whisper" && Whisper.shared.ready
         guard whisper || dictate || SFSpeechRecognizer.authorizationStatus() == .authorized else {
             if replying { stopOfferInput() } else { hush() }; js("msg", "Allow Atticus in System Settings → Privacy & Security → Speech Recognition."); hide(after: 6); return
         }
@@ -4290,6 +4329,7 @@ final class App: NSObject, WKScriptMessageHandler {
         guard engine.isRunning, !whisperReleasing, !clickTalk || text.isEmpty == false else { return }
         let inputs = speechInputs
         if dictating { dictateSeconds = Date().timeIntervalSince(began); dictateReleased = Date(); startDictateAhead() }   // cleanup runs while the last words finalize
+        let released = Date()
         var whisperFlush: (() -> Void)?   // Whisper's last pass waits for the mic's last buffer
         let id = listenID
         let stopMic = { [weak self] in
@@ -4314,6 +4354,9 @@ final class App: NSObject, WKScriptMessageHandler {
         let once: (Bool) -> Void = { [weak self] confirmed in
             guard let self, g == stops else { return }
             js("tail", false)
+            // the trial record; dictated words stay out of it, they have their own history setting
+            NotificationCenter.default.post(name: Notification.Name("FridayHeard"), object: nil, userInfo: ["engine": whisperListen ? "whisper" : "apple",
+                "seconds": released.timeIntervalSince(began), "wait": Date().timeIntervalSince(released), "ok": confirmed, "words": dictating ? "" : text])
             stops += 1; listenID += 1; pause?.cancel()
             if confirmed || dictating && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { dictating ? finishDictation() : finish() }
             else {

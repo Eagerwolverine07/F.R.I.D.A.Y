@@ -382,12 +382,13 @@ print("single delivery fallback ok")
         source = (ROOT / 'Atticus.swift').read_text()
         start = source[source.index('    func start(dictate: Bool'):source.index('    func heard(')]
         self.assertIn('guard whisper || dictate || SFSpeechRecognizer.authorizationStatus() == .authorized', start)
-        self.assertLess(start.index('guard !whisper || Whisper.shared.ready'), start.index('listenID += 1'))
+        self.assertLess(start.index('== "whisper" && Whisper.shared.ready'), start.index('listenID += 1'))
         self.assertIn('if whisper { pcm.append(out) } else { self?.speechInputs?.yield(AnalyzerInput(buffer: out)) }', start)
         self.assertIn('if whisper { pcm.append(buf) } else { self?.speechInputs?.yield(AnalyzerInput(buffer: buf)) }', start)
         self.assertIn('if whisper { whisperTick(listeningID) }', start)   # live words, and long segments close on a pause
         prepare = source[source.index('    func prepareSpeech()'):source.index('    var text =')]
-        self.assertLess(prepare.index('Whisper.shared.warm(); return'), prepare.index('AssetInventory'))
+        self.assertLess(prepare.index('Whisper.shared.warm()'), prepare.index('AssetInventory'))
+        self.assertNotIn('return }', prepare[:prepare.index('guard !preparingSpeech')])   # Apple is prepared behind Whisper too
 
     def test_whisper_results_from_an_old_listen_are_dropped(self):
         source = (ROOT / 'Atticus.swift').read_text()
