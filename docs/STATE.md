@@ -47,6 +47,7 @@ others. The system font, and words in normal capitals; the reactor's words keep 
 by Swift with every refresh, makes panels solid when Reduce transparency is on. `CalmLook` measures every word against the brightest dot
 behind it (4.5 to 1 at least) at three window sizes. The window's picture now reports `glass` and `solid`. 31 of 31 mutations caught.
 Its file, "Test F.R.I.D.A.Y Glass Look.command", replaces "Calm Look" (never run). Not installed yet.
+The one-week Whisper trial (`claude/project-thread-ynvsj6`, 5abf7d5) is merged in, so this file installs both and neither undoes the other.
 
 
 ## Phase 3, step 4: Overview panel, since reduced to Health by declutter fix 3 above (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-22 13:32)
