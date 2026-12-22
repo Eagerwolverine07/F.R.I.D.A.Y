@@ -17,7 +17,7 @@ def ev(event, identifier, at, **fields):
 
 class Scratch(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.TemporaryDirectory(); self.addCleanup(self.dir.cleanup)
+        self.dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True); self.addCleanup(self.dir.cleanup)
         for p in (mock.patch.object(a, 'DIR', self.dir.name), mock.patch.object(a, 'NEWS_DIR', os.path.join(self.dir.name, 'newsroom'))):
             p.start(); self.addCleanup(p.stop)
         self.addCleanup(a.TURN.clear)

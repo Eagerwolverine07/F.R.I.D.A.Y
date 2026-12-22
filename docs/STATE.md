@@ -1,8 +1,24 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-22 (Phase 3 step 4, the Overview panel, on `claude/project-thread-l1uj6i`, which now also holds the voice fix from `claude/project-thread-aq308r`; the Mac runs 9a1318d = Phase 3 steps 1-3, confirmed by the heads-up test file on 22 Dec, so the voice fix arrives with the Overview install).
+Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fix 1, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs 9c4400b = Phase 3 steps 1-4 with the voice fix, installed 22 Dec 13:32).
 
-## Phase 3, step 4: Overview panel (same branch `claude/project-thread-l1uj6i`, not merged, not yet installed)
+## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged, not yet installed): newest, base new work here
+
+Amber's list of 22 Dec: repeated information, visual clutter, things that look broken. Each fix is agreed with Amber before it is made.
+
+Fix 1, problems (agreed 22 Dec: "clear once it works again"): the pill said "3 THINGS" for three readings (music, markets, calendar)
+that had recovered, because every tasks-problems.log line of the last 24 h counted. `problem_rows()` now marks each line open or
+fixed: background readings by control-<name>.last, parts read on every refresh and repeating checks by their lines stopping,
+the Deepgram voice by deepgram-usage.json (written only when a sentence came back). What leaves no sign of recovery stays open for
+the day. `control_needs_look()` is the one list behind the pill (open problems, failed tasks, red health lines, one row each);
+pressing the pill opens exactly those rows, then the fixed ones as "Working again". If the list is missing the pill says
+"COULDN'T CHECK ITSELF". Gone: the Live Feed problem card, the Overview's "1 ISSUE" and its Problems line.
+Test file: `Test F.R.I.D.A.Y Red Pill.command` (project files, declutter/). 35 of 35 mutations caught.
+Causes found, fixes not yet agreed: double reply (the page got her answer but not the words, because its window was still closed, so
+the live copy never clears); `**` in the transcript (replies shown as raw text); "which voice are you using" has no instant answer.
+
+
+## Phase 3, step 4: Overview panel (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-22 13:32)
 
 The Control Room's SYSTEM rings and ASK PATHS are replaced by one OVERVIEW section spanning two columns of the bottom row:
 RUNNING NOW (up to 3 live tasks, plus "Holding N lines, why"), COMING NEXT (the next timed event and when its heads-up is due,
@@ -18,7 +34,7 @@ browser at 1410x880 and the refresh timed under 0.1 s; 28 of 28 mutations caught
 (project files, overview/): installs, proves the reading starts no program and goes nowhere online, opens the real Control Room,
 takes the picture (Downloads/friday-overview.png) and checks every line against her logs, worked out separately.
 
-## Voice fix: retry a timed-out sentence, log the Mac voice taking over (`claude/project-thread-aq308r`, merged into `claude/project-thread-l1uj6i` on 22 Dec; not merged to main, not yet installed)
+## Voice fix: retry a timed-out sentence, log the Mac voice taking over (`claude/project-thread-aq308r`, merged into `claude/project-thread-l1uj6i` on 22 Dec; not merged to main, installed 2026-12-22 13:32)
 
 21 Dec 1:11 PM local: every Deepgram sentence of one answer failed with curl 28, HTTP 000 (timed out, no reply; the key was not
 refused, no 401), so she heard Apple's voice. Only app.err knew why. Deepgram stayed switched on; the next answer would try it
@@ -59,7 +75,7 @@ one two-part test line out loud.
 Installed 2026-12-17 17:30 local (f75de36): every check passed (346 tests on the Mac; all 8 of her past lines kept word for word;
 the two test lines said as one).
 
-## Phase 3, step 1: Manners (branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-17 and passed) — newest, base new work here
+## Phase 3, step 1: Manners (branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-17 and passed)
 
 On 2026-12-17 Amber started roadmap v2 Phase 3, "She speaks up" (brief: Claude Doc "Phase 3 brief: She speaks up"; order:
 manners, bundled report-backs, calendar heads-ups, Overview panel, faster first words, talk over her). Built on

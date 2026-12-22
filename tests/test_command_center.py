@@ -458,7 +458,7 @@ class PageTests(unittest.TestCase):
         row = {'t': NOW, 'at': '12:00', 'kind': 'problem', 'text': 'x', 'sub': ''}
         o = self.run_page([['update', {'needsLook': [row, row]}]])
         self.assertEqual(o['statusText'], '2 THINGS NEED A LOOK'); self.assertIn('Nothing yet today.', o['feed'])   # the pill only, not the feed as well
-        self.assertEqual(self.run_page([['update', {}]])['statusText'], 'COULD NOT CHECK FOR PROBLEMS')   # a check that failed never reads as all well
+        self.assertEqual(self.run_page([['update', {}]])['statusText'], 'COULDN’T CHECK ITSELF')   # a check that failed never reads as all well
         self.assertNotIn('ALL SYSTEMS NOMINAL</span>', PAGE)   # nor does a page still waiting for its first reading
 
     def test_words_are_shown_never_run(self):

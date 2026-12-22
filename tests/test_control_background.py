@@ -244,7 +244,7 @@ class NeedsALook(Scratch):
 
     def test_the_window_gets_it(self):
         a.task_problem('Control Room could not read calendar: no answer')
-        with mock.patch.object(a, 'control_system', return_value={}), mock.patch.object(a, 'control_feed', side_effect=RuntimeError('boom')):
+        with mock.patch.object(a, 'background_refresh_soon'), mock.patch.object(a, 'control_feed', side_effect=RuntimeError('boom')):
             state = a.control_state()
         self.assertEqual({r['text'] for r in state['needsLook']}, {'Control Room could not read calendar: no answer', 'Control Room could not read feed: RuntimeError: boom'})
         self.assertNotIn('problems', state)
