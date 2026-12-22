@@ -129,8 +129,8 @@ class ActivityShowsIt(unittest.TestCase):
 
     def test_the_page_has_a_spoken_filter(self):
         page = (Path(__file__).resolve().parent.parent / 'ui' / 'control.html').read_text()
-        self.assertIn("voice: 'SPOKEN'", page)
-        self.assertIn("['voice', 'SPOKEN', c.voice]", page)
+        self.assertIn("voice: 'Spoken'", page)
+        self.assertIn("['voice', 'Spoken', c.voice]", page)
 
 
 class Bundled(unittest.TestCase):
@@ -223,7 +223,7 @@ class SpokenFilterOnHerScreen(unittest.TestCase):
     def test_spoken_lines_filter_and_fit(self):
         r = test_activity.Page.run_page(self, [['update', self.STATE], ['click', '#actOpen'], ['click', '[data-f=voice]'], ['read', None]])
         [spoken] = r
-        self.assertIn('SPOKEN 1', spoken['filters']); self.assertIn('ALL 4', spoken['filters'])
+        self.assertIn('Spoken 1', spoken['filters']); self.assertIn('All 4', spoken['filters'])
         self.assertIn('Not said: Boss, your build is done.', spoken['list']); self.assertIn('quiet mode is on', spoken['list'])
         self.assertNotIn('what time is it', spoken['list'])
         self.assertLessEqual(spoken['scroll'], 0)

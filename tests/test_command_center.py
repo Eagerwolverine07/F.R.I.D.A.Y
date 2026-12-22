@@ -400,39 +400,39 @@ class PageTests(unittest.TestCase):
             'more': 1, 'refused': [{'at': '22:14', 'category': 'buying or paying', 'agent': '', 'q': 'Buy this?'}], 'refusedCount': 2,
             'restricted': ['buying or paying'], 'auto': []}}
         o = self.run_page([['update', st]], presses=[{'approve': 'a' * 32, 'q': '/x/answers/1', 'a': 'y'}, {'approve': 'a' * 32, 'q': '/x/answers/1', 'a': 'n'}, {'open': 'b' * 32}])
-        self.assertEqual(o['waitingN'], '4 WAITING')
-        self.assertIn('Reply to Kyle', o['approvals']); self.assertIn('SENDING', o['approvals']); self.assertIn('Gmail: send message', o['approvals'])
+        self.assertEqual(o['waitingN'], '4 waiting')
+        self.assertIn('Reply to Kyle', o['approvals']); self.assertIn('Sending', o['approvals']); self.assertIn('Gmail: send message', o['approvals'])
         self.assertIn('&lt;b&gt;k&lt;/b&gt;', o['approvals']); self.assertNotIn('<b>k</b>', o['approvals'])   # words from a task are shown, never run
         self.assertIn('data-approve="' + 'a' * 32 + '" data-q="/x/answers/1" data-a="y"', o['approvals'])
         self.assertIn('data-open="' + 'b' * 32 + '"', o['approvals'])   # a pick has no yes/no here: it opens its task
-        self.assertNotIn('Third', o['approvals']); self.assertIn('+2 MORE WAITING', o['approvals'])   # two shown, the rest counted
-        self.assertIn('NEVER: <b>BUYING OR PAYING</b>', o['limits']); self.assertIn('2 REFUSED TODAY · LAST 22:14', o['limits'])
+        self.assertNotIn('Third', o['approvals']); self.assertIn('+2 more waiting', o['approvals'])   # two shown, the rest counted
+        self.assertIn('Never: <b>buying or paying</b>', o['limits']); self.assertIn('2 refused today · last 22:14', o['limits'])
         yes, no, opened = o['approvalPosts']
-        self.assertEqual(yes['posted'], [{'approve': 'a' * 32, 'question': '/x/answers/1', 'answer': 'y'}]); self.assertIn('ALLOWED', yes['after'])
-        self.assertEqual(no['posted'], [{'approve': 'a' * 32, 'question': '/x/answers/1', 'answer': 'n'}]); self.assertIn('NOT ALLOWED', no['after'])
+        self.assertEqual(yes['posted'], [{'approve': 'a' * 32, 'question': '/x/answers/1', 'answer': 'y'}]); self.assertIn('Allowed', yes['after'])
+        self.assertEqual(no['posted'], [{'approve': 'a' * 32, 'question': '/x/answers/1', 'answer': 'n'}]); self.assertIn('Not allowed', no['after'])
         self.assertEqual(opened['posted'], [{'openTask': 'b' * 32}])
 
     def test_an_empty_inbox_says_so(self):
         o = self.run_page([['update', {**STATE, 'approvals': {'waiting': [], 'more': 0, 'refused': [], 'refusedCount': 0, 'restricted': [], 'auto': []}}]])
         self.assertEqual((o['approvals'], o['waitingN']), ('', 'Nothing waiting for your yes.'))   # said beside the title, so an empty panel takes no room
-        self.assertEqual(o['limits'], 'EVERY RISKY ACTION ASKS FIRST')
+        self.assertEqual(o['limits'], 'Every risky action asks first')
         o = self.run_page([['update', {k: v for k, v in STATE.items() if k != 'approvals'}]])   # an older helper with no inbox: the page still draws
         self.assertEqual((o['approvals'], o['waitingN']), ('', 'Nothing waiting for your yes.'))
 
     def test_a_full_screen_of_real_shaped_data(self):
         o = self.run_page([['update', STATE]])
-        for piece in ('Reply to Kyle', 'NEEDS YOU', 'Pasta timer', '8:42', 'Laptop research', 'FAILED', 'RETRY 1', 'The review site blocked the search.'):
+        for piece in ('Reply to Kyle', 'Needs you', 'Pasta timer', '8:42', 'Laptop research', 'Failed', 'Retry 1', 'The review site blocked the search.'):
             self.assertIn(piece, o['agents'])
-        self.assertEqual(o['running'], '1 NEED YOU')
-        self.assertIn('Reply to Kyle', o['feed']); self.assertIn('Tea timer', o['feed']); self.assertIn('10 MIN', o['feed'])
-        for piece in ('Team sync', 'DONE', 'Pasta timer', 'IN 8 MIN', 'Daily briefing', 'NOT RUN'): self.assertIn(piece, o['today'])
-        for piece in ('VOICE', 'Pandora (Deepgram)', 'class="ok"', 'CALENDAR', 'class="bad"'): self.assertIn(piece, o['ovHealth'])
+        self.assertEqual(o['running'], '1 need you')
+        self.assertIn('Reply to Kyle', o['feed']); self.assertIn('Tea timer', o['feed']); self.assertIn('10 min ago', o['feed'])
+        for piece in ('Team sync', 'Done', 'Pasta timer', 'In 8 min', 'Daily briefing', 'Not run'): self.assertIn(piece, o['today'])
+        for piece in ('Voice', 'Pandora (Deepgram)', 'class="ok"', 'Calendar', 'class="bad"'): self.assertIn(piece, o['ovHealth'])
         self.assertIn('<span class="up">▲ 0.66%</span>', o['tape']); self.assertIn('<span class="down">▼ 1.87%</span>', o['tape'])
         self.assertIn('1.1642', o['tape']); self.assertEqual(o['tape'].count('AAPL'), 1)   # once: the bar turns to its next row instead of looping
-        self.assertIn('<b>STOCKS</b><s>AAPL</s>', o['tape']); self.assertEqual((o['tape'].count('<b>STOCKS</b>'), o['tape'].count('<b>CURRENCIES</b>')), (1, 1))
-        self.assertTrue(o['marketsAt'].startswith('UPDATED '))
-        self.assertEqual(o['statusText'], '1 THING NEEDS A LOOK')   # a failed job turns the pill
-        self.assertIn('Hi, boss.', o['talk']); self.assertIn('Boston'.upper(), o['wchip']); self.assertEqual(o['song'], 'Bad Habit')
+        self.assertIn('<b>Stocks</b><s>AAPL</s>', o['tape']); self.assertEqual((o['tape'].count('<b>Stocks</b>'), o['tape'].count('<b>Currencies</b>')), (1, 1))
+        self.assertTrue(o['marketsAt'].startswith('Updated '))
+        self.assertEqual(o['statusText'], '1 thing needs a look')   # a failed job turns the pill
+        self.assertIn('Hi, boss.', o['talk']); self.assertIn('Boston · <b>41°F</b> Clear', o['wchip']); self.assertEqual(o['song'], 'Bad Habit')
 
     def test_live_words_then_the_finished_turn(self):
         o = self.run_page([['update', STATE], ['live', 'heard', 'what time is it'], ['live', 'answer', "It's nine."], ['mode', 'talk']])
@@ -489,16 +489,16 @@ class PageTests(unittest.TestCase):
     def test_empty_offline_and_all_well(self):
         o = self.run_page([['update', {'needsLook': []}]])
         self.assertEqual([o[k] for k in ('agents', 'feed', 'today')], ['', '', '']); self.assertEqual([o[k] for k in ('running', 'feedN', 'todayN')], ['Nothing running.', 'Nothing yet today.', 'Nothing scheduled.'])
-        self.assertIn('NO PRICES YET', o['tape']); self.assertEqual(o['marketsAt'], 'OFFLINE'); self.assertEqual(o['statusText'], 'ALL SYSTEMS NOMINAL')
+        self.assertIn('No prices yet', o['tape']); self.assertEqual(o['marketsAt'], 'Offline'); self.assertEqual(o['statusText'], 'All systems nominal')
         o = self.run_page([['update', {'needsLook': []}], ['update', STATE]]); self.assertEqual((o['feedN'], o['todayN']), ('', ''))   # and it goes once there is something
         for st in ({'reading': True}, {'tasks': [{**STATE['tasks'][2]}]}): self.assertEqual(self.run_page([['update', {'needsLook': [], **st}]])['running'], '')   # a row is showing, so not "nothing"
         o = self.run_page([['update', {'needsLook': []}]])
         self.assertEqual(o['ovHealth'], '')   # an older helper with no overview: the page still draws
         row = {'t': NOW, 'at': '12:00', 'kind': 'problem', 'text': 'x', 'sub': ''}
         o = self.run_page([['update', {'needsLook': [row, row]}]])
-        self.assertEqual(o['statusText'], '2 THINGS NEED A LOOK'); self.assertEqual(o['feed'], '')   # the pill only, not the feed as well
-        self.assertEqual(self.run_page([['update', {}]])['statusText'], 'COULDN’T CHECK ITSELF')   # a check that failed never reads as all well
-        self.assertNotIn('ALL SYSTEMS NOMINAL</span>', PAGE)   # nor does a page still waiting for its first reading
+        self.assertEqual(o['statusText'], '2 things need a look'); self.assertEqual(o['feed'], '')   # the pill only, not the feed as well
+        self.assertEqual(self.run_page([['update', {}]])['statusText'], 'Couldn’t check itself')   # a check that failed never reads as all well
+        self.assertNotIn('All systems nominal</span>', PAGE)   # nor does a page still waiting for its first reading
 
     def test_words_are_shown_never_run(self):
         bad = '<img src=x onerror=alert(1)>'
@@ -539,14 +539,14 @@ class NowPlayingPageTests(PageTests):
     def test_the_button_says_what_it_does(self):
         self.assertEqual(self.run_page([['update', self.playing()]])['playLabel'], 'Pause')
         self.assertEqual(self.run_page([['update', self.playing(playing=False)]])['playLabel'], 'Play')
-        self.assertIn('PAUSED', self.run_page([['update', self.playing(playing=False)]])['artist'])
+        self.assertIn('Paused', self.run_page([['update', self.playing(playing=False)]])['artist'])
 
     def test_nothing_playing_and_spotify_not_connected(self):
         o = self.run_page([['update', {'music': {'connected': False}}]])
-        self.assertEqual(o['song'], 'Nothing playing'); self.assertIn('NOT CONNECTED', o['artist'])
+        self.assertEqual(o['song'], 'Nothing playing'); self.assertIn('not connected', o['artist'])
         self.assertEqual(o['art'], ''); self.assertEqual(o['atText'], '')
         o = self.run_page([['update', {'music': {'connected': True}}]])
-        self.assertIn('PLAY SOME MUSIC', o['artist'])
+        self.assertIn('play some music', o['artist'])
 
     def test_a_click_past_either_end_of_the_bar(self):
         o = self.run_page([['update', self.playing()]], clicks_at=(-40, 0, 200, 900))
@@ -573,7 +573,7 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn("if (pinning) { pinning = false; return } follow = atBottom()", PAGE)   # only your own scrolling stops it following
         self.assertIn('header{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))', PAGE)   # the clock sits over the core
         self.assertIn('.row3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}', PAGE)
-        self.assertIn('<small>SPOTIFY</small>', PAGE); self.assertNotIn('Spotify_Logo', PAGE)   # the word, never their logo
+        self.assertIn('<small>Spotify</small>', PAGE); self.assertNotIn('Spotify_Logo', PAGE)   # the word, never their logo
         for label in ('Previous song', 'Next song'): self.assertIn(f'aria-label="{label}"', PAGE)
         self.assertIn("img-src https://i.scdn.co https://mosaic.scdn.co", PAGE)   # the page may load pictures from Spotify and nowhere else
         self.assertIn("default-src 'none'", PAGE); self.assertIn("form-action 'none'", PAGE)

@@ -167,9 +167,9 @@ const { chromium } = require('playwright')
         closed, opened, approvals, escaped, window_closed = r
         self.assertTrue(closed['hidden'])
         self.assertFalse(opened['hidden'])
-        for piece in ('16:40', 'PROBLEM', 'Allowed: Allow this connector action?', 'Researcher · Gmail: send message', 'what time is it'): self.assertIn(piece, opened['list'])
+        for piece in ('16:40', 'Problem', 'Allowed: Allow this connector action?', 'Researcher · Gmail: send message', 'what time is it'): self.assertIn(piece, opened['list'])
         self.assertIn('&lt;b&gt;Buy&lt;/b&gt;', opened['html']); self.assertNotIn('<b>Buy</b>', opened['html'])   # words from logs are shown, never run
-        self.assertIn('ALL 3', opened['filters']); self.assertIn('PROBLEMS 1', opened['filters'])
+        self.assertIn('All 3', opened['filters']); self.assertIn('Problems 1', opened['filters'])
         self.assertNotIn('what time is it', approvals['list']); self.assertIn('Allowed', approvals['list'])
         self.assertTrue(escaped['hidden']); self.assertNotIn({'close': True}, escaped['posted'])   # the first Esc only closes the list
         self.assertIn({'close': True}, window_closed['posted'])
@@ -185,7 +185,7 @@ const { chromium } = require('playwright')
         items = [{'t': 5, 'at': '12:45', 'kind': 'problem', 'text': 'Old calendar error', 'sub': 'Working again', 'tone': '', 'open': False},
                  {'t': 1, 'at': '09:00', 'kind': 'problem', 'text': 'Still broken', 'sub': '', 'tone': 'bad', 'open': True}]
         [r] = self.run_page([['update', {'needsLook': look, 'activity': {'open': 0, 'more': 0, 'fixed': 1, 'counts': {'problem': 2}, 'items': items}}], ['click', '#status'], ['read', None]])
-        self.assertIn('PROBLEMS 3', r['filters']); self.assertEqual(r['html'].count('class="act bad"'), 2); self.assertEqual(r['list'].count('Still broken'), 1)
+        self.assertIn('Problems 3', r['filters']); self.assertEqual(r['html'].count('class="act bad"'), 2); self.assertEqual(r['list'].count('Still broken'), 1)
         self.assertLess(r['list'].index('Failed: Laptop research'), r['list'].index('Still broken')); self.assertLess(r['list'].index('Still broken'), r['list'].index('Old calendar error'))
         self.assertIn('Working again', r['list']); self.assertNotIn('<i>x</i>', r['html'])
 

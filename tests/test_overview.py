@@ -284,7 +284,7 @@ const { chromium } = require('playwright')
     def test_fits_and_reads(self):
         for width, height in ((1410, 880), (1249, 818)):   # full size, and the size her window really was on 22 Dec
             _, o = self.page(width, height, self.STATE)
-            for words in ('HEALTH', 'Pandora (Deepgram)', 'paused: mic permission', 'holding 2 lines: on a call (WhatsApp)', '<b>not markup</b>'):
+            for words in ('Health', 'Pandora (Deepgram)', 'paused: mic permission', 'holding 2 lines: on a call (WhatsApp)', '<b>not markup</b>'):
                 self.assertIn(words, o['text'])
             self.assertGreater(o['width'], o['np'] * 1.8)   # two of the row's columns, next to Now Playing's one
             self.assertEqual((o['ellipsis'], [h['name'] for h in o['health'] if h['cut']]), (0, []))   # every line in full: the Mac line used to end in "…" at her size
@@ -305,14 +305,14 @@ const { chromium } = require('playwright')
     def test_what_the_picture_reads(self):
         before, after = self.page(1410, 880, self.STATE)
         self.assertIsNone(before['updated'])   # an empty page is never pictured as if it were her data
-        self.assertEqual(before['today'], []); self.assertIn('TODAY · Nothing scheduled. · ', before['page'])   # 22 Dec on her Mac: Safari's blank lines once added stray dots here
+        self.assertEqual(before['today'], []); self.assertIn('Today · Nothing scheduled. · ', before['page'])   # 22 Dec on her Mac: Safari's blank lines once added stray dots here
         self.assertGreater(after['updated'], NOW - 60); self.assertEqual(after['window'], [1410, 880])
         interview, standup, tea = after['today']
-        self.assertRegex(interview, r'Amber Sahu - Jr SDR Interview · Heads-up at \d+:\d\d [AP]M · IN (29|30) MIN$')
-        self.assertIn('Standup · Heads-up given · IN', standup); self.assertNotIn('eads-up', tea)
-        self.assertEqual(after['health'][0], {'name': 'VOICE', 'text': 'Pandora (Deepgram)', 'tone': 'ok', 'cut': False})
-        self.assertEqual(len(after['health']), 6); self.assertEqual(after['pill'], '1 THING NEEDS A LOOK')
-        self.assertEqual(after['talk'], ['YOU › hi', '» Set to Aura 2.'])   # the transcript as she sees it, for the Mac test file
+        self.assertRegex(interview, r'Amber Sahu - Jr SDR Interview · Heads-up at \d+:\d\d [AP]M · In (29|30) min$')
+        self.assertIn('Standup · Heads-up given · In', standup); self.assertNotIn('eads-up', tea)
+        self.assertEqual(after['health'][0], {'name': 'Voice', 'text': 'Pandora (Deepgram)', 'tone': 'ok', 'cut': False})
+        self.assertEqual(len(after['health']), 6); self.assertEqual(after['pill'], '1 thing needs a look')
+        self.assertEqual(after['talk'], ['You › hi', '» Set to Aura 2.'])   # the transcript as she sees it, for the Mac test file
         self.assertGreater(after['width'], 600); self.assertGreater(after['height'], 100)
 
 
@@ -339,6 +339,31 @@ const { chromium } = require('playwright')
 ;(async () => {
   const [page, states] = process.argv.slice(1), out = {}
   const b = await chromium.launch()
+  // every word against the worst dot of what is really behind it: the words are hidden, the page photographed, and the photo read back
+  const faint = async p => {
+    const hide = await p.addStyleTag({ content: '*,*::placeholder{color:transparent!important}' }), shot = (await p.screenshot()).toString('base64')
+    await hide.evaluate(e => e.remove())
+    return p.evaluate(async shot => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + shot; await img.decode()
+      const c = document.createElement('canvas'); c.width = innerWidth; c.height = innerHeight; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0)
+      const light = p => { const f = p.map(v => (v /= 255) <= .04 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2] }
+      const out = [], walk = document.createTreeWalker(document.querySelector('main').parentElement, NodeFilter.SHOW_TEXT)
+      while (walk.nextNode()) {
+        const n = walk.currentNode; if (!n.textContent.trim() || n.parentElement.closest('script, style')) continue
+        const range = document.createRange(); range.selectNodeContents(n); const q = range.getBoundingClientRect(), ink = getComputedStyle(n.parentElement).color.match(/[\d.]+/g).map(Number)
+        const box = n.parentElement.getBoundingClientRect(), x = Math.max(0, q.left, box.left), y = Math.max(0, q.top), w = Math.min(innerWidth, q.right, box.right) - x, h = Math.min(innerHeight, q.bottom) - y; if (w < 1 || h < 1) continue
+        const at = document.elementFromPoint(x + w / 2, y + h / 2); if (!at || !(at.contains(n.parentElement) || n.parentElement.contains(at))) continue   // covered, or turned out of sight
+        const d = g.getImageData(x, y, w, h).data, a = ink[3] ?? 1; let worst = 99
+        for (let i = 0; i < d.length; i += 4) { const back = [d[i], d[i + 1], d[i + 2]], [lo, hi] = [light(back), light(back.map((v, j) => ink[j] * a + v * (1 - a)))].sort((m, k) => m - k); worst = Math.min(worst, (hi + .05) / (lo + .05)) }
+        out.push([n.textContent.trim().slice(0, 40), Math.round(worst * 100) / 100])
+      }
+      return out }, shot) }
+  const glass = () => {
+    const alpha = c => +(c.match(/[\d.]+/g)[3] ?? 1), panels = [...document.querySelectorAll('main section:not(.actv)')]
+    return { panels: panels.length, clear: panels.filter(e => alpha(getComputedStyle(e).backgroundColor) < 1).length, round: panels.filter(e => parseFloat(getComputedStyle(e).borderRadius) >= 16).length,
+      rim: panels.filter(e => getComputedStyle(e, '::before').backgroundImage.includes('linear-gradient')).length, glow: getComputedStyle(document.body, '::before').backgroundImage.includes('radial-gradient'),
+      activity: alpha(getComputedStyle(document.querySelector('.actv')).backgroundColor), blurs: [...document.querySelectorAll('*')].filter(e => [getComputedStyle(e), getComputedStyle(e, '::before')].some(c => c.backdropFilter && c.backdropFilter !== 'none')).length,
+      moving: getComputedStyle(document.body, '::before').animationName } }
   const look = () => {
     const win = document.querySelector('.tape-win').getBoundingClientRect(), all = [...document.querySelectorAll('main *')].filter(e => !e.closest('.center') && !e.closest('.brand svg') && e.getClientRects().length)
     const orange = /rgb\(255, 180, 84\)|rgb\(255, 138, 61\)|rgb\(138, 74, 34\)/
@@ -349,14 +374,15 @@ const { chromium } = require('playwright')
       small: words.filter(e => parseFloat(getComputedStyle(e).fontSize) < 12).map(e => e.textContent.slice(0, 30)), spaced: words.filter(e => parseFloat(getComputedStyle(e).letterSpacing) > 1.5 && !e.closest('.brand, #clock')).map(e => e.textContent.slice(0, 30)),
       borders: [...document.querySelectorAll('main section, main h2')].filter(e => { const c = getComputedStyle(e); return parseFloat(c.borderTopWidth) + parseFloat(c.borderBottomWidth) > 0 }).length,
       heights: Object.fromEntries([...document.querySelectorAll('h2')].map(h => [h.firstChild.textContent.trim(), h.parentElement.getBoundingClientRect().height])),
-      dot: getComputedStyle(document.querySelector('.pill i')).backgroundColor, words: ['mode', 'hint'].map(i => { const c = getComputedStyle(document.getElementById(i)); return [c.color, c.fontSize, c.letterSpacing] }), core: document.querySelector('.reactor').getBoundingClientRect().width,
+      dot: getComputedStyle(document.querySelector('.pill i')).backgroundColor, words: ['mode', 'hint'].map(i => { const c = getComputedStyle(document.getElementById(i)); return [c.color, c.fontSize, c.letterSpacing, c.fontFamily.split(',')[0]] }), core: document.querySelector('.reactor').getBoundingClientRect().width,
       row: [...document.querySelectorAll('.tape .q')].filter(e => { const q = e.getBoundingClientRect(); return q.bottom > win.top + 1 && q.top < win.bottom - 1 })
         .map(e => { const q = e.getBoundingClientRect(); return { name: e.querySelector('s').textContent, whole: q.left >= win.left - 1 && q.right <= win.right + 1 && q.top >= win.top - 1 && q.bottom <= win.bottom + 1 } }) } }
   for (const [w, h] of [[1410, 880], [1410, 818], [1249, 818]]) for (const [name, state] of Object.entries(JSON.parse(states))) {
     const p = await b.newPage({ viewport: { width: w, height: h }, reducedMotion: 'reduce' }); await p.clock.install()
     await p.addInitScript(() => { window.webkit = { messageHandlers: { control: { postMessage: m => 0 } } } })
     await p.goto('file://' + page); await p.evaluate(s => control.update(s), state)
-    const o = out[name + w + 'x' + h] = await p.evaluate(look); o.turns = [o.row]
+    const o = out[name + w + 'x' + h] = await p.evaluate(look); o.turns = [o.row]; o.faint = await faint(p); const seen = await p.evaluate(() => { const i = control.overviewInfo(); return [i.solid, i.glass] }); o.glass = await p.evaluate(glass)
+    await p.evaluate(() => control.solid(true)); o.solid = await p.evaluate(glass); o.picture = [seen, await p.evaluate(() => { const i = control.overviewInfo(); return [i.solid, i.glass] })]; o.solidFaint = await faint(p); await p.evaluate(() => control.solid(false)); o.back = await p.evaluate(glass)
     for (let i = 0; i < 8; i++) { await p.clock.runFor(8000); await p.evaluate(s => control.update(s), state); o.turns.push((await p.evaluate(look)).row) }
     await p.evaluate(() => control.pause(true)); await p.clock.runFor(8000); o.paused = (await p.evaluate(look)).row; await p.evaluate(() => control.pause(false))
     await p.hover('.tape-win'); await p.clock.runFor(8000); o.hovered = (await p.evaluate(look)).row
@@ -376,10 +402,36 @@ const { chromium } = require('playwright')
         for name, o in self.pages.items(): self.assertEqual(sorted(o['orange']), ['health warning', 'next event'] if 'full' in name else [], name)   # one of each: a later event is not orange
 
     def test_the_pill_is_green_when_all_is_well_and_red_when_not(self):
-        for name, o in self.pages.items(): self.assertEqual(o['dot'], 'rgb(255, 79, 109)' if 'full' in name else 'rgb(79, 209, 139)', name)
+        for name, o in self.pages.items(): self.assertEqual(o['dot'], 'rgb(255, 122, 146)' if 'full' in name else 'rgb(48, 209, 88)', name)
 
     def test_words_are_big_enough_and_panels_have_no_lines(self):
         for name, o in self.pages.items(): self.assertEqual((o['small'], o['spaced'], o['borders']), ([], [], 0), name)
+
+    def test_every_panel_is_glass_over_the_glow(self):
+        """Amber, 22 Dec: "its own warm glow". Live blur would cost her 8 GB Mac on every frame, so there is none, and the glow never moves."""
+        for name, o in self.pages.items():
+            g = o['glass']; self.assertGreaterEqual(g['panels'], 7, name)
+            self.assertEqual((g['clear'], g['round'], g['rim']), (g['panels'],) * 3, name)
+            self.assertEqual((g['glow'], g['blurs'], g['moving']), (True, 0, 'none'), name)
+            self.assertEqual(o['picture'], [[False, [True] * g['panels']], [True, [False] * g['panels']]], name)   # and the picture her Mac takes says so
+            self.assertEqual(g['activity'], 1, name)   # it opens over other panels: words over words would not read
+
+    def test_reduce_transparency_makes_the_panels_solid(self):
+        for name, o in self.pages.items():
+            self.assertEqual((o['solid']['clear'], o['solid']['glow']), (0, False), name); self.assertEqual(o['back'], o['glass'], name)
+        self.assertIn('control.solid(\\(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency))', (test_activity.ROOT / 'Atticus.swift').read_text())
+
+    def test_every_word_reads_against_what_is_behind_it(self):
+        for name, o in self.pages.items():
+            for kind in ('faint', 'solidFaint'):
+                self.assertGreater(len(o[kind]), 40, name)
+                self.assertEqual([w for w in o[kind] if w[1] < 4.5], [], (name, kind))
+
+    def test_words_are_in_normal_capitals(self):
+        """Only the reactor's own words, her name, and names that are written in capitals shout."""
+        for name, o in self.pages.items():
+            words = [w for w in o['page'].split(' · ') if len(re.sub('[^A-Za-z]', '', w)) > 3 and w == w.upper() and not w.startswith(('F.R.I.D.A.Y', 'STANDING BY', 'SAY “FRIDAY”', 'TICK', 'EUR/USD', 'NASDAQ', 'RUSSELL'))]
+            self.assertEqual(words, [], name)
 
     def test_everything_fits_even_when_every_panel_is_full(self):
         for name, o in self.pages.items(): self.assertLessEqual(o['scroll'], 0, name); self.assertEqual(o['spills'], 0, name)
@@ -387,8 +439,8 @@ const { chromium } = require('playwright')
     def test_an_empty_panel_is_one_line(self):
         for name, o in self.pages.items():
             if 'calm' not in name: continue
-            for panel in ('TASKS · Nothing running.', 'APPROVALS · Nothing waiting for your yes.', 'TODAY · Nothing scheduled.', 'LIVE FEED · Nothing yet today.'): self.assertIn(panel, o['page'])
-            self.assertLess(o['heights']['TASKS'], 80); self.assertGreater(o['heights']['TRANSCRIPT'], 400)   # the room goes to the conversation
+            for panel in ('Tasks · Nothing running.', 'Approvals · Nothing waiting for your yes.', 'Today · Nothing scheduled.', 'Live Feed · Nothing yet today.'): self.assertIn(panel, o['page'])
+            self.assertLess(o['heights']['Tasks'], 80); self.assertGreater(o['heights']['Transcript'], 400)   # the room goes to the conversation
 
     def test_a_price_is_whole_or_not_there(self):
         names = [q['name'] for g in self.MARKETS['groups'] for q in g['items']]
@@ -406,7 +458,7 @@ const { chromium } = require('playwright')
         core += page[page.index('.reactor{position'):page.index('/* the reactor and its words')]   # its size, layers and movement
         self.assertEqual(hashlib.sha256(core.encode()).hexdigest()[:16], '5592ff4f9811e66f')
         for name, o in self.pages.items():
-            self.assertEqual(o['words'], [['rgb(255, 180, 84)', '16px', '10px'], ['rgb(168, 116, 84)', '10px', '2px']], name)
+            self.assertEqual(o['words'], [['rgb(255, 180, 84)', '16px', '10px', '"SF Mono"'], ['rgb(168, 116, 84)', '10px', '2px', '"SF Mono"']], name)
             self.assertAlmostEqual(o['core'], .34 * o['window'][1], delta=1)
 
 

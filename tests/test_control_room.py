@@ -87,7 +87,7 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(PAGE.count('<line x1'), PAGE.count('<line x1'))
         self.assertIn('id="spec"', PAGE); self.assertNotIn("setAttribute('d'", PAGE)   # the outer ring itself never bends
         self.assertIn("prefers-reduced-motion: reduce)').matches", PAGE)
-        for field in ('r.you', 'plain(r.friday)', 'live.heard', 'plain(live.answer)', 'cap(t.title)', 'cap(f.title)', 'cap(r.title)', 'f.sub', 'g.label', 'q.name'):
+        for field in ('r.you', 'plain(r.friday)', 'live.heard', 'plain(live.answer)', 'cap(t.title)', 'cap(f.title)', 'cap(r.title)', 'f.sub', 'cap(g.label.toLowerCase())', 'q.name'):
             self.assertIn('esc(' + field + ')', PAGE)   # every word from her data is escaped (the page tests run it too)
         self.assertIn("$('song').textContent = m.title", PAGE)   # the song goes in as plain text, which needs no escaping
 
