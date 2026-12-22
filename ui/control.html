@@ -32,6 +32,14 @@ header{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:ce
 .grp{display:inline-flex;align-items:center;gap:22px}.grp>b{font-weight:400;font-size:10px;letter-spacing:3px;color:#1a0f0a;background:var(--gold);border-radius:3px;padding:2px 7px}
 .q{display:inline-flex;gap:7px;align-items:baseline}.q s{text-decoration:none;color:var(--text);letter-spacing:1px}.q u{text-decoration:none;color:var(--soft)}.q .up{color:var(--up)}.q .down{color:var(--rose)}
 .row3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.ov{grid-column:span 2}.ov-cols{display:grid;grid-template-columns:.95fr .9fr 1.45fr;gap:16px}.ov-cols>div{min-width:0}
+.ov h3{margin:0 0 7px;font-size:10px;font-weight:400;letter-spacing:3px;color:var(--soft)}
+.ov-item{font-size:12px;line-height:1.35;min-width:0}.ov-item b{display:block;font-weight:400;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov-item span{display:block;color:var(--soft);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov-health{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:11px;align-items:baseline}
+.ov-health em{font-style:normal;letter-spacing:1px;color:var(--dim);white-space:nowrap}.ov-health span{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ov-health i{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:7px;background:var(--rule);vertical-align:1px}
+.ov-health .ok i{background:var(--up)}.ov-health .warn i{background:var(--gold)}.ov-health .bad i{background:var(--rose)}.ov-health .bad{color:var(--rose)}
 .r1{flex:1.3 1 auto}.r2{flex:1 1 auto}.r3{flex:.9 1 auto}
 section{border:1px solid var(--edge);border-radius:6px;background:var(--panel);padding:12px 16px;min-width:0}
 h2{margin:0 0 10px;font-size:13px;font-weight:400;letter-spacing:4px;color:var(--gold);border-bottom:1px solid var(--rule);padding-bottom:7px;display:flex;justify-content:space-between;align-items:center}
@@ -79,10 +87,6 @@ body.hear .lvl,body.talk .lvl{animation-duration:.5s}body.talk .core{animation-d
 .when div{display:flex;flex-direction:column;gap:5px;min-width:0}.when b{font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .when em{display:block;height:3px;background:var(--track);border-radius:2px}.when em u{display:block;height:3px;border-radius:2px}
 .when>span:last-child{color:var(--soft);font-size:11px;white-space:nowrap}
-.rings{display:flex;justify-content:space-around;gap:10px}
-.ring{display:flex;flex-direction:column;align-items:center;gap:6px}.ring svg{width:80px;height:80px}
-.ring div{margin-top:-56px;height:50px;display:flex;align-items:center;font-size:18px}.ring span{font-size:11px;letter-spacing:3px;color:var(--soft)}
-.ring circle{fill:none;stroke-width:7}.ring .arc{stroke-linecap:round;transition:stroke-dasharray .6s}
 .path{display:flex;flex-direction:column;gap:6px}.path .row{display:flex;justify-content:space-between;font-size:12px}.path .row span:first-child{letter-spacing:2px}.path .row span:last-child{color:var(--soft)}
 .bar{height:8px;background:var(--track);border-radius:4px;overflow:hidden}.bar u{display:block;height:100%;border-radius:4px;transition:width .6s}
 .song{font:600 20px "Avenir Next","Helvetica Neue",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -155,12 +159,11 @@ body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:pa
 </div>
 <section class="actv" id="activity" hidden aria-label="Activity and logs"><h2>ACTIVITY &amp; LOGS · LAST 24 HOURS <span class="af" id="actFilters"></span></h2><div class="scroll" id="actList"></div></section>
 <div class="row3 r3">
-<section><h2>SYSTEM</h2><div class="rings">
-<div class="ring"><svg viewBox="0 0 92 92" role="img" aria-label="CPU"><circle cx="46" cy="46" r="34" stroke="#2a1910"/><circle class="arc" id="cpu" cx="46" cy="46" r="34" stroke="#ff4f6d" stroke-dasharray="0 214" transform="rotate(-90 46 46)"/></svg><div id="cpuN">–</div><span>CPU</span></div>
-<div class="ring"><svg viewBox="0 0 92 92" role="img" aria-label="Memory"><circle cx="46" cy="46" r="34" stroke="#2a1910"/><circle class="arc" id="mem" cx="46" cy="46" r="34" stroke="#ff4f6d" stroke-dasharray="0 214" transform="rotate(-90 46 46)"/></svg><div id="memN">–</div><span>MEMORY</span></div>
-<div class="ring"><svg viewBox="0 0 92 92" role="img" aria-label="Battery"><circle cx="46" cy="46" r="34" stroke="#2a1910"/><circle class="arc" id="bat" cx="46" cy="46" r="34" stroke="#ffb454" stroke-dasharray="0 214" transform="rotate(-90 46 46)"/></svg><div id="batN">–</div><span>BATTERY</span></div>
+<section class="ov" aria-label="Overview"><h2>OVERVIEW <small id="ovNote"></small></h2><div class="ov-cols">
+<div><h3>RUNNING NOW</h3><div class="stack" id="ovRun"></div></div>
+<div><h3>COMING NEXT</h3><div class="stack" id="ovNext"></div></div>
+<div><h3>HEALTH</h3><div class="ov-health" id="ovHealth"></div></div>
 </div></section>
-<section><h2>ASK PATHS · TODAY <small id="asks"></small></h2><div class="stack" id="paths" style="gap:12px"></div></section>
 <section class="np"><h2><span class="np-h"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M7 7v10M11 4v16M15 8v8M19 11v2"/></svg>NOW PLAYING</span><small>SPOTIFY</small></h2>
 <div class="np-row">
 <div class="art"><img id="art" alt="" onerror="this.removeAttribute('src');this.parentElement.classList.remove('has')"><svg id="artNone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
@@ -213,7 +216,6 @@ function showPos() {   // between readings the bar moves on by itself, so it nev
   $('prog').style.width = pct + '%'; $('knob').style.left = pct + '%'
   $('at').textContent = np.length ? mmss(at) : ''; $('len').textContent = np.length ? mmss(np.length) : ''
 }
-function ring(id, v) { if (v == null) return; $(id).setAttribute('stroke-dasharray', (2.136 * v).toFixed(1) + ' 214'); $(id + 'N').textContent = v + '%' }
 const ENDED = ['done', 'failed', 'cancelled']
 const TASK_COLOR = {running:'--gold', 'needs-you':'--rose', failed:'--rose', waiting:'--dim', queued:'--dim', done:'--dim', cancelled:'--dim'}
 const KIND_ICON = {agent:'bot', newsroom:'news', timer:'timer'}
@@ -270,11 +272,17 @@ function todayRows(s) {
     return `<div class="when"><span>${esc(hm(r.at))}</span><i style="background:${col[r.state]}"></i><div><b>${esc(cap(r.title))}</b><em><u style="width:${fill.toFixed(0)}%;background:${col[r.state]}"></u></em></div><span>${esc(state)}</span></div>` })
   return rows.length ? rows.join('') : '<p class="empty">Nothing scheduled.</p>'
 }
-function pathRows(s) {
-  const p = s.paths || {}, total = ['fast', 'chat', 'agent'].reduce((n, k) => n + ((p[k] || {}).count || 0), 0), col = {fast:'#ffb454', chat:'#ff8a3d', agent:'#ff4f6d'}
-  $('asks').textContent = total ? total + (total === 1 ? ' ASK' : ' ASKS') : ''
-  return ['fast', 'chat', 'agent'].map(k => { const v = p[k] || {}, n = v.count || 0
-    return `<div class="path"><div class="row"><span>${k.toUpperCase()}</span><span>${n} ${n === 1 ? 'ask' : 'asks'}${v.avg != null ? ' · avg ' + esc(v.avg) + ' S' : ''}</span></div><div class="bar"><u style="width:${total ? (n / total * 100).toFixed(0) : 0}%;background:${col[k]}"></u></div></div>` }).join('')
+// The Overview: what she is doing, what is coming, and whether everything works. All from local files (control_overview).
+function overview(s) {
+  const o = s.overview || {}, run = o.running || [], held = o.holding, next = o.next
+  const item = (b, span) => `<div class="ov-item"><b title="${esc(b)}">${esc(b)}</b>${span ? `<span title="${esc(span)}">${esc(span)}</span>` : ''}</div>`
+  const rows = run.map(t => item(cap(t.title), t.status === 'needs-you' ? 'Needs you' : cap(t.step)))
+  if (held && held.count) rows.push(item(`Holding ${held.count} ${held.count === 1 ? 'line' : 'lines'}`, held.why ? 'Why: ' + held.why : ''))
+  $('ovRun').innerHTML = rows.length ? rows.join('') : '<p class="empty">Nothing running.</p>'
+  $('ovNext').innerHTML = next ? item(cap(next.title), 'At ' + hm(next.start) + (next.headsUp ? ' · heads-up at ' + hm(next.headsUp) : next.said ? ' · heads-up given' : '')) : '<p class="empty">Nothing else today.</p>'
+  $('ovHealth').innerHTML = (o.health || []).map(h => `<em>${esc(h.name.toUpperCase())}</em><span class="${esc(h.tone || '')}" title="${esc(h.text)}"><i></i>${esc(h.text)}</span>`).join('')
+  const bad = (o.health || []).filter(h => h.tone === 'bad').length
+  $('ovNote').textContent = bad ? bad + (bad === 1 ? ' ISSUE' : ' ISSUES') : (o.health || []).length ? 'ALL OK' : ''; $('ovNote').className = bad ? 'hot' : ''
 }
 function marketTape(s) {
   const m = s.markets
@@ -313,7 +321,6 @@ function activityUpdate(d) {
 }
 window.control = {
   update(s) {
-    const sys = s.system || {}; ring('cpu', sys.cpu); ring('mem', sys.memory); ring('bat', sys.battery)
     const w = s.weather
     if (w && w.temp != null) {
       $('wchip').innerHTML = `${esc((w.place || 'Weather').toUpperCase())} · <b>${esc(w.temp + '°' + w.unit)}</b> ${esc(w.sky || '')}`
@@ -329,7 +336,7 @@ window.control = {
     $('feed').innerHTML = feedRows(s)
     $('approvals').innerHTML = approvalRows(s)
     $('today').innerHTML = todayRows(s); $('today-date').textContent = new Date().toLocaleDateString('en-US', {day:'numeric', month:'short'}).toUpperCase()
-    $('paths').innerHTML = pathRows(s)
+    overview(s)
     $('tape').innerHTML = marketTape(s)
     $('tape').style.animationDuration = Math.max(30, Math.round($('tape').scrollWidth / 2 / 40)) + 's'   // a steady 40 px a second, however many tickers
     activityUpdate(s.activity)

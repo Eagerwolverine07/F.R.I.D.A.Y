@@ -3897,7 +3897,8 @@ def background_spec(name):
     return {'markets': (control_markets_fetch, MARKETS_SECS, MARKETS_RETRY_SECS, MARKETS_FETCH_DEADLINE, 'Offline: kept the last prices.', False),
             'weather': (control_weather, 900, 120, 30, 'Offline: kept the last weather.', False),
             'music': (control_music, MUSIC_SECS, MUSIC_SECS, 15, 'No answer: kept the last song.', False),
-            'calendar': (control_calendar, 120, 120, 20, 'The calendar helper gave no answer: kept the last events.', True)}[name]
+            'calendar': (control_calendar, 120, 120, 20, 'The calendar helper gave no answer: kept the last events.', True),
+            'system': (control_system, 30, 30, 15, 'No answer: kept the last reading.', False)}[name]
 
 
 def background_last(name):
@@ -4198,6 +4199,98 @@ class ControlSlow(Exception):
     """The whole reading ran out of time; whatever was gathered goes to the screen anyway."""
 
 
+# ---- Phase 3 step 4: the Overview panel ----
+# One panel answering "what is she doing, what is coming, and is everything working?". Local files only, read from their ends:
+# it runs inside the 5-second refresh. It replaces the System and Ask Paths panels; their numbers live on as health lines.
+SPEAK_UP_FILE = 'speak-up.json'   # written by the agent manager when what it holds back, or why, changes
+
+
+def app_log_latest(patterns, size=65536):
+    """{pattern: (seconds since epoch, text after it)} for the newest app.err line containing each pattern, read from the end."""
+    found = {}
+    for line in reversed(activity_tail(os.path.join(DIR, 'app.err'), size)):
+        for key in patterns:
+            if key in found or key not in line: continue
+            try: at = time.mktime(time.strptime(line[:19], '%Y-%m-%d %H:%M:%S'))
+            except (ValueError, OverflowError): at = None
+            found[key] = (at, line.split(key, 1)[1].strip())
+        if len(found) == len(patterns): break
+    return found
+
+
+def control_overview(now=None, state=None):
+    """{'running': [...], 'holding': {...} or None, 'next': {...} or None, 'health': [{'name','text','tone'}]}."""
+    now = time.time() if now is None else now
+    state = state or {}
+    running = [{'title': t['title'], 'step': t['step'] or t['status'], 'status': t['status']} for t in (state.get('tasks') or [])
+               if t.get('status') in ('running', 'needs-you', 'queued', 'waiting-screen')][:3]
+    holding = None
+    try:
+        with open(os.path.join(DIR, SPEAK_UP_FILE)) as f: held = json.load(f)
+        if isinstance(held, dict) and now - os.path.getmtime(os.path.join(DIR, SPEAK_UP_FILE)) < 86400:
+            holding = {'why': str(held.get('hold') or '')[:60], 'count': int(held.get('waiting') or 0), 'line': str(held.get('line') or '')[:120]}
+    except (OSError, ValueError, TypeError): pass
+    upcoming = None
+    try:
+        with open(os.path.join(DIR, 'control-calendar.json')) as f: events = json.load(f)
+        ahead = sorted((e for e in events if isinstance(e, dict) and isinstance(e.get('start'), (int, float)) and e['start'] > now and not e.get('allDay')),
+                       key=lambda e: e['start'])
+        if ahead:
+            e = ahead[0]; minutes = pref('headsUpMinutes', HEADSUP_MINUTES)
+            title = ' '.join(str(e.get('title') or 'Your event').split())[:60] or 'Your event'
+            try:
+                with open(os.path.join(DIR, 'calendar-headsups.json')) as f: warned = json.load(f)
+            except (OSError, ValueError): warned = {}
+            said = f'{title}|{int(e["start"])}' in (warned if isinstance(warned, dict) else {})
+            on = isinstance(minutes, (int, float)) and minutes > 0
+            upcoming = {'title': title, 'start': e['start'], 'headsUp': None if said or not on else max(now, e['start'] - minutes * 60), 'said': said}
+    except (OSError, ValueError, TypeError): pass
+    health, log = [], app_log_latest(('Wake word: ', 'Deepgram refused', 'Deepgram failed', 'Kokoro failed', 'ElevenLabs refused'))
+    def add(name, text, tone=''): health.append({'name': name, 'text': str(text)[:70], 'tone': tone})
+    def recent(key, secs): return key in log and log[key][0] is not None and now - log[key][0] < secs
+    def on(name):
+        try:
+            with open(os.path.join(DIR, name)) as f: data = json.load(f)
+            return data if isinstance(data, dict) and data.get('on') else None
+        except (OSError, ValueError): return None
+    voice = on('kokoro.json') and ('Kokoro', 'Kokoro failed') or on('deepgram.json') and ('Deepgram', 'Deepgram refused') or on('elevenlabs.json') and ('ElevenLabs', 'ElevenLabs refused')
+    if not voice: add('Voice', 'Mac voice')
+    else:
+        name = (on(voice[0].lower() + '.json') or on('elevenlabs.json') or {}).get('name') or (on(voice[0].lower() + '.json') or {}).get('voice') or ''
+        label = f'{name} ({voice[0]})' if name and name != voice[0] else voice[0]
+        if voice[0] == 'Deepgram' and recent('Deepgram refused', 3600): add('Voice', f'Mac voice for now: {voice[0]} refused', 'bad')
+        elif voice[0] == 'Deepgram' and recent('Deepgram failed', 600): add('Voice', f'{label}, failed in the last 10 min', 'warn')
+        elif voice[0] == 'Kokoro' and recent('Kokoro failed', 600): add('Voice', f'{label}, failed in the last 10 min', 'warn')
+        else: add('Voice', label, 'ok')
+    wake = log.get('Wake word: ')
+    if not wake: add('Hearing', 'no word yet since the app started', 'warn')
+    elif wake[1] == 'listening': add('Hearing', 'listening for "Friday"', 'ok')
+    else:
+        why = wake[1].removeprefix('waits (').rstrip(')')
+        add('Hearing', f'paused: {why}', 'warn' if why in ('mic permission', 'speech permission', 'onboarding') else '')
+    if holding is None: add('Speaking up', 'not reported yet', 'warn')
+    elif friday_style().get('quiet'): add('Speaking up', 'quiet mode: only when asked', '')
+    elif holding['why'] and holding['why'] != 'talking to F.R.I.D.A.Y': add('Speaking up', f'holding back: {holding["why"]}', '')
+    else: add('Speaking up', 'free to speak up', 'ok')
+    last = background_last('calendar')
+    try: age = now - os.path.getmtime(os.path.join(DIR, 'control-calendar.json'))
+    except OSError: age = None
+    if last.get('result') not in (None, 'ok'): add('Calendar', f'last read failed: {last.get("result")}'[:70], 'bad')
+    elif age is None: add('Calendar', 'not read yet', 'warn')
+    else: add('Calendar', f'read {max(0, round(age / 60))} min ago', 'ok' if age < HEADSUP_STALE_SECS else 'warn')
+    sysinfo = state.get('system') or {}
+    if sysinfo:
+        bits = [f'{k} {sysinfo[v]}%' for k, v in (('CPU', 'cpu'), ('memory', 'memory'), ('battery', 'battery')) if isinstance(sysinfo.get(v), (int, float))]
+        add('Mac', ' · '.join(bits), 'warn' if (sysinfo.get('memory') or 0) >= 90 or (sysinfo.get('battery') or 100) <= 15 else '')
+    paths = state.get('paths') or {}
+    count = sum((paths.get(k) or {}).get('count') or 0 for k in ('fast', 'chat', 'agent'))
+    chat = (paths.get('chat') or {}).get('avg')
+    add('Asks today', f'{count}' + (f' · thinking answers take {chat} s' if chat is not None else ''))
+    problems = state.get('problems') or 0
+    add('Problems', f'{problems} in the last day' if problems else 'none in the last day', 'bad' if problems else 'ok')
+    return {'running': running, 'holding': holding, 'next': upcoming, 'health': health}
+
+
 def control_state():
     """Everything the Control Room shows, as one JSON object. Slow or online parts are cached; a part that fails is left out."""
     state = {}
@@ -4206,7 +4299,7 @@ def control_state():
         try: state[name] = read()
         except ControlSlow: raise
         except Exception as error: task_problem(f'Control Room could not read {name}: {type(error).__name__}: {error}')
-    part('system', control_system)
+    part('system', lambda: control_background('system')[0] or {})   # pmset, ps and vm_stat are programs: never inside the 5-second refresh
     part('weather', control_weather_now)
     part('music', control_music_now)
     part('tasks', control_tasks)
@@ -4219,6 +4312,7 @@ def control_state():
     part('markets', control_markets)
     part('approvals', control_approvals)
     part('activity', control_activity)
+    part('overview', lambda: control_overview(state=state))
     state['reading'] = os.path.exists(os.path.join(NEWS_DIR, 'speaking.pid'))   # the briefing being read aloud (playback, not a job)
     plist = os.path.expanduser(f'~/Library/LaunchAgents/{NEWS_AGENT}.plist')
     try:
@@ -8271,6 +8365,8 @@ class Agents:
         self.headsups = headsups   # only the app's own manager reads the calendar; a test or a one-off manager never starts a fetch
         self.held = {}   # line -> [why it waited, since]: so the Activity view can say "waited 12 min, on a call"
         self.spoken_why = {}   # line handed to Swift -> how long it waited, until Swift says it was really spoken
+        self.speak_up_shown = None   # what speak-up.json last said, so it is written only when it changes
+        self.speak_up_at = 0.0
         self.box = {'busy': True}; self.pings = [r['id'] for r in self.rows.values() if r.get('status') == 'done' and not r.get('seen') and r.get('pinged') != r.get('ended')]
         for row in self.rows.values():
             if (row.get('question') or {}).get('need') == 'connector' or row.get('status') == 'needs-you' and row.get('ended'):   # it finished and only waits for the user: ask again
@@ -8793,6 +8889,7 @@ class Agents:
             for line in waiting:
                 if line and line not in self.held: self.held[line] = [why, time.time()]
             if len(self.held) > 200: self.held = dict(list(self.held.items())[-200:])
+        self.show_speak_up(why)
         if not agent_ping_ready(self.box): return
         quiet_mode = bool((self.pings or self.says) and friday_style().get('quiet'))
         ready, chips = [], []   # lines to say now, and the finished tasks whose chips come up with them
@@ -8830,6 +8927,14 @@ class Agents:
             self.emit({'event': 'ping', 'agent': {**row, 'announce': line}})
         for line in ready[len([1 for _, l in chips if l]):]:
             self.waited(line); self.emit({'event': 'say', 'line': line})
+
+    def show_speak_up(self, why):
+        """For the Overview panel: why she holds back right now and how many lines wait. Only when that changes."""
+        lines = [self.rows[i].get('announce') for i in self.pings if self.rows.get(i) and self.rows[i].get('announce')] + [x[0] for x in self.says if x[0]]
+        shown = {'hold': why, 'waiting': len(lines), 'line': lines[0] if lines else ''}
+        if shown == self.speak_up_shown and time.monotonic() - self.speak_up_at < 3600: return   # rewritten hourly, so a calm day never reads as "not reported"
+        try: private_json(os.path.join(DIR, SPEAK_UP_FILE), shown); self.speak_up_shown = shown; self.speak_up_at = time.monotonic()
+        except OSError: pass   # the panel then says "not reported yet": a missing file is shown, not hidden
 
     def calendar_headsups(self, now=None):
         """Phase 3 step 3: about 10 minutes before each timed event, "Boss, X starts in 10 minutes." It reads the calendar the
@@ -9086,6 +9191,7 @@ class Agents:
             self.voice_answers()
             self.spoken_lines()
             if self.says: self.pump_ping()   # a line held through a long call must still expire, and be written down, while held
+            else: self.show_speak_up(speak_up_hold(self.box))   # with nothing waiting, the Overview must still see a call end
             if self.headsups and time.monotonic() >= self.headsup_at:
                 self.headsup_at = time.monotonic() + HEADSUP_CHECK_SECS
                 try: self.calendar_headsups()
@@ -11745,7 +11851,7 @@ def main():
     if args == ['--markets-refresh']:   # the Control Room's markets prices, fetched away from its 5-second refresh
         print(markets_refresh()); sys.stdout.flush()
         return os._exit(0)   # lookups still stuck after the deadline must not keep this process alive
-    if args[:1] == ['--control-refresh'] and len(args) == 2 and args[1] in ('weather', 'music', 'calendar'):   # the same, for its other online readings
+    if args[:1] == ['--control-refresh'] and len(args) == 2 and args[1] in ('weather', 'music', 'calendar', 'system'):   # the same, for its other online readings
         print(background_refresh(args[1])); sys.stdout.flush()
         return os._exit(0)
     if args[:1] == ['--newsroom']:   # F.R.I.D.A.Y: the spoken briefing ("brief me", or the daily LaunchAgent)

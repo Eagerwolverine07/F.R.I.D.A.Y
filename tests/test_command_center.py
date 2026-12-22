@@ -343,8 +343,8 @@ clickers.forEach(f => f())
 if (ctx.__seek) ctx.__seek({ clientX: 50 })   // a quarter along a 200-wide strip
 const read = (id, key) => elements[id] ? String(elements[id][key]) : ''
 const out = {}
-for (const id of ['approvals', 'limits', 'waitingN', 'agents', 'running', 'feed', 'today', 'paths', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'mchip', 'asks', 'cpuN', 'song', 'artist'])
-  out[id] = read(id, ['waitingN', 'running', 'marketsAt', 'statusText', 'mode', 'ampm', 'asks', 'cpuN', 'song', 'artist'].includes(id) ? 'textContent' : 'innerHTML')
+for (const id of ['approvals', 'limits', 'waitingN', 'agents', 'running', 'feed', 'today', 'ovRun', 'ovNext', 'ovHealth', 'ovNote', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'mchip', 'song', 'artist'])
+  out[id] = read(id, ['waitingN', 'running', 'marketsAt', 'statusText', 'mode', 'ampm', 'ovNote', 'song', 'artist'].includes(id) ? 'textContent' : 'innerHTML')
 out.clockText = elements.clock ? String(elements.clock.firstChild.textContent) : ''
 out.art = elements.art && elements.art.__src !== undefined ? String(elements.art.__src) : ''
 out.playLabel = before.playLabel; out.playLabelAfterClick = elements.playBtn ? String(elements.playBtn.__aria) : ''
@@ -372,6 +372,10 @@ STATE = {
     'today': [{'at': NOW - 3600, 'title': 'Team sync', 'kind': 'calendar', 'state': 'done'}, {'at': NOW + 480, 'title': 'pasta timer', 'kind': 'timer', 'state': 'next'},
               {'at': NOW - 7200, 'title': 'Daily briefing', 'kind': 'briefing', 'state': 'missed'}],
     'paths': {'fast': {'count': 18, 'avg': 0.1}, 'chat': {'count': 9, 'avg': 6.2}, 'agent': {'count': 3, 'avg': 41.0}},
+    'overview': {'running': [{'title': 'reply to Kyle', 'step': 'Ready for your yes', 'status': 'needs-you'}],
+                 'holding': {'why': 'on a call (Zoom)', 'count': 2, 'line': 'Boss, 2 updates'},
+                 'next': {'title': 'GKA Daily Call', 'start': NOW + 1800, 'headsUp': NOW + 1200, 'said': False},
+                 'health': [{'name': 'Voice', 'text': 'Pandora (Deepgram)', 'tone': 'ok'}, {'name': 'Problems', 'text': '1 in the last day', 'tone': 'bad'}]},
     'markets': {'groups': [{'label': 'STOCKS', 'items': [{'name': 'AAPL', 'price': 284.12, 'pct': 0.66}, {'name': 'TSLA', 'price': 402.33, 'pct': -1.87}]},
                            {'label': 'CURRENCIES', 'items': [{'name': 'EUR/USD', 'price': 1.1642, 'pct': None}]}], 'at': NOW - 60},
     'problems': 0, 'reading': False,
@@ -423,13 +427,15 @@ class PageTests(unittest.TestCase):
         self.assertEqual(o['running'], '1 NEED YOU')
         self.assertIn('Reply to Kyle', o['feed']); self.assertIn('Tea timer', o['feed']); self.assertIn('10 MIN', o['feed'])
         for piece in ('Team sync', 'DONE', 'Pasta timer', 'IN 8 MIN', 'Daily briefing', 'NOT RUN'): self.assertIn(piece, o['today'])
-        for piece in ('18 asks · avg 0.1 S', '9 asks · avg 6.2 S', '3 asks · avg 41 S'): self.assertIn(piece, o['paths'])
-        self.assertEqual(o['asks'], '30 ASKS')
+        for piece in ('Reply to Kyle', 'Needs you', 'Holding 2 lines', 'Why: on a call (Zoom)'): self.assertIn(piece, o['ovRun'])
+        self.assertIn('GKA Daily Call', o['ovNext']); self.assertIn('heads-up at', o['ovNext'])
+        for piece in ('VOICE', 'Pandora (Deepgram)', 'class="ok"', 'PROBLEMS', 'class="bad"'): self.assertIn(piece, o['ovHealth'])
+        self.assertEqual(o['ovNote'], '1 ISSUE')
         self.assertIn('<span class="up">▲ 0.66%</span>', o['tape']); self.assertIn('<span class="down">▼ 1.87%</span>', o['tape'])
         self.assertIn('1.1642', o['tape']); self.assertEqual(o['tape'].count('AAPL'), 2)   # twice: the strip loops without a gap
         self.assertTrue(o['marketsAt'].startswith('UPDATED '))
         self.assertEqual(o['statusText'], '1 THING NEEDS A LOOK')   # a failed job turns the pill
-        self.assertIn('Hi, boss.', o['talk']); self.assertIn('Boston'.upper(), o['wchip']); self.assertIn('Bad Habit', o['mchip']); self.assertEqual(o['cpuN'], '34%')
+        self.assertIn('Hi, boss.', o['talk']); self.assertIn('Boston'.upper(), o['wchip']); self.assertIn('Bad Habit', o['mchip'])
 
     def test_live_words_then_the_finished_turn(self):
         o = self.run_page([['update', STATE], ['live', 'heard', 'what time is it'], ['live', 'answer', "It's nine."], ['mode', 'talk']])
@@ -448,7 +454,8 @@ class PageTests(unittest.TestCase):
         o = self.run_page([['update', {}]])
         self.assertIn('Nothing running.', o['agents']); self.assertIn('Nothing yet today.', o['feed']); self.assertIn('Nothing scheduled.', o['today'])
         self.assertIn('NO PRICES YET', o['tape']); self.assertEqual(o['marketsAt'], 'OFFLINE'); self.assertEqual(o['statusText'], 'ALL SYSTEMS NOMINAL')
-        self.assertEqual(o['asks'], ''); self.assertEqual(o['running'], '')
+        self.assertEqual(o['ovNote'], ''); self.assertEqual(o['running'], '')
+        self.assertIn('Nothing running.', o['ovRun']); self.assertIn('Nothing else today.', o['ovNext']); self.assertEqual(o['ovHealth'], '')   # an older helper with no overview: the page still draws
         o = self.run_page([['update', {'problems': 2}]])
         self.assertIn('2 problems in the last day', o['feed']); self.assertEqual(o['statusText'], '2 THINGS NEED A LOOK')
         self.assertNotIn('recording', o['feed'])   # 12 Dec: "recording problems" read as if something were being recorded

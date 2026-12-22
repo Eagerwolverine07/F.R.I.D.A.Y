@@ -27,18 +27,18 @@ class Scratch(unittest.TestCase):
 
 class RefreshPathTests(Scratch):
     def test_the_refresh_never_goes_online_itself(self):
-        with mock.patch.object(a, 'control_system', return_value={}), mock.patch.object(a, 'spotify_connected', return_value=True), \
+        with mock.patch.object(a, 'control_system', side_effect=AssertionError('programs in the refresh')) as system, mock.patch.object(a, 'spotify_connected', return_value=True), \
              mock.patch.object(a, 'control_music', side_effect=AssertionError('online in the refresh')) as music, \
              mock.patch.object(a, 'control_weather', side_effect=AssertionError('online in the refresh')) as weather, \
              mock.patch.object(a, 'control_calendar', side_effect=AssertionError('helper in the refresh')) as calendar, \
              mock.patch.object(a, 'control_markets_fetch', side_effect=AssertionError('online in the refresh')):
             start = time.time(); state = a.control_state(); took = time.time() - start
-        for fetch in (music, weather, calendar): fetch.assert_not_called()
+        for fetch in (music, weather, calendar, system): fetch.assert_not_called()   # CPU, memory and battery too (pmset, ps, vm_stat)
         self.assertLess(took, 3)
         self.assertEqual(state['music'], {'connected': True}); self.assertIsNone(state['weather'])
         self.assertEqual(self.problems(), [])
         started = sorted(c.args[0][-1] for c in self.popen.call_args_list)   # each stale reading started its own background fetch instead
-        self.assertEqual(started, ['--markets-refresh', 'calendar', 'music', 'weather'])
+        self.assertEqual(started, ['--markets-refresh', 'calendar', 'music', 'system', 'weather'])
         self.assertEqual(self.popen.call_args_list[0].kwargs['start_new_session'], True)
 
     def test_a_fresh_reading_starts_nothing(self):
