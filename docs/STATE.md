@@ -2,7 +2,7 @@
 
 Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fixes 1 to 4, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs 333b938 = fixes 1 to 3, installed 22 Dec 14:54, all checks passed).
 
-## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; fixes 1 to 3 installed 2026-12-22 14:54, fix 4 and the glass look not yet): newest, base new work here
+## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; all four fixes and the glass look installed 2026-12-22 18:33, all checks passed): newest, base new work here
 
 Amber's list of 22 Dec: repeated information, visual clutter, things that look broken. Each fix is agreed with Amber before it is made.
 
@@ -46,8 +46,9 @@ soft, so the panels look frosted without costing her 8 GB Mac a blur on every fr
 others. The system font, and words in normal capitals; the reactor's words keep their capitals and monospace. `control.solid(true)`, sent
 by Swift with every refresh, makes panels solid when Reduce transparency is on. `CalmLook` measures every word against the brightest dot
 behind it (4.5 to 1 at least) at three window sizes. The window's picture now reports `glass` and `solid`. 31 of 31 mutations caught.
-Its file, "Test F.R.I.D.A.Y Glass Look.command", replaces "Calm Look" (never run). Not installed yet.
-The one-week Whisper trial (`claude/project-thread-ynvsj6`, 5abf7d5) is merged in, so this file installs both and neither undoes the other.
+Its file, "Test F.R.I.D.A.Y Glass Look.command", replaces "Calm Look" (never run). Installed as a7c2c3b on 22 Dec, all checks passed at 1470x923. The app used 24% of one core with the
+window open against 15% before; one 8-second reading each, window size of the first unknown.
+The one-week Whisper trial (`claude/project-thread-ynvsj6`, 5abf7d5) is merged in, so this branch holds both; it was merged after that install, so her Mac does not have the trial from here.
 
 
 ## Phase 3, step 4: Overview panel, since reduced to Health by declutter fix 3 above (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-22 13:32)
