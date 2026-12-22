@@ -1,6 +1,33 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-22 (Phase 3 steps 1-3 on `claude/project-thread-l1uj6i`, installed at 9a1318d and passing; next is step 4, the Overview panel).
+Updated by whichever session changes it. Last updated: 2026-12-22 (Phase 3 step 4, the Overview panel, on `claude/project-thread-l1uj6i`, which now also holds the voice fix from `claude/project-thread-aq308r`; the Mac runs 9a1318d = Phase 3 steps 1-3, confirmed by the heads-up test file on 22 Dec, so the voice fix arrives with the Overview install).
+
+## Phase 3, step 4: Overview panel (same branch `claude/project-thread-l1uj6i`, not merged, not yet installed)
+
+The Control Room's SYSTEM rings and ASK PATHS are replaced by one OVERVIEW section spanning two columns of the bottom row:
+RUNNING NOW (up to 3 live tasks, plus "Holding N lines, why"), COMING NEXT (the next timed event and when its heads-up is due,
+or "heads-up given") and HEALTH (Voice, Hearing, Speaking up, Calendar, Mac, Asks today, Problems, each with a dot: green ok,
+gold look, rose broken). `control_overview()` builds it from local files only: the task list, `speak-up.json` (written by the
+agent manager's `show_speak_up()` when the hold or the waiting lines change, and hourly), control-calendar.json,
+calendar-headsups.json, the voice files, and the tail of app.err ("Wake word:", "Deepgram refused/failed"). Found on the way:
+`control_system()` ran pmset, ps, vm_stat and sysctl inside the 5-second refresh, against the rule; it is now the background
+reading `system` (every 30 s while the Control Room is open), like the weather. The app can picture its own panel
+(`Atticus --control-room picture`: WKWebView snapshot to control-overview.png, the panel's words line by line to
+control-overview.json), so the test file needs no Screen Recording permission. Tests: `tests/test_overview.py` (incl. a real
+browser at 1410x880 and the refresh timed under 0.1 s; 28 of 28 mutations caught). Test file: `Test F.R.I.D.A.Y Overview.command`
+(project files, overview/): installs, proves the reading starts no program and goes nowhere online, opens the real Control Room,
+takes the picture (Downloads/friday-overview.png) and checks every line against her logs, worked out separately.
+
+## Voice fix: retry a timed-out sentence, log the Mac voice taking over (`claude/project-thread-aq308r`, merged into `claude/project-thread-l1uj6i` on 22 Dec; not merged to main, not yet installed)
+
+21 Dec 1:11 PM local: every Deepgram sentence of one answer failed with curl 28, HTTP 000 (timed out, no reply; the key was not
+refused, no 401), so she heard Apple's voice. Only app.err knew why. Deepgram stayed switched on; the next answer would try it
+again. Same thing once before, 11 Dec 17:43. Fix (Atticus.swift only): a sentence that fails with no reply or a 5xx, before any of it
+played, is tried once more with a 5 s connect wait (3 s the first time). When the Mac voice does take over, or an answer is cut off
+partway, or the key is refused (Mac voice for an hour), a line goes to tasks-problems.log (at most one per 10 min, a refused key
+always), which the Control Room shows as its newest problem. Tests: `NetworkBlipTests` in `tests/test_deepgram.py` (12 of 12
+mutations caught). Test file: `Fix F.R.I.D.A.Y Voice.command` (project files, voice-fix/): first sends one real sentence to
+Deepgram with her saved key and says whether the key, the network or nothing is wrong, then installs and checks.
 
 ## Phase 3, step 3: Calendar heads-ups (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-22 and passed)
 

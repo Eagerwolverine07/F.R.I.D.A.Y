@@ -2688,7 +2688,8 @@ final class App: NSObject, WKScriptMessageHandler {
     }
     final class SpeechPiece {
         let text: String
-        var data = Data(), fed = 0, first = 0, trimmed = false, finished = false, ok = false, started = false
+        var data = Data(), fed = 0, first = 0, trimmed = false, finished = false, ok = false, started = false, tries = 0
+        var why = ""   // what went wrong, in plain words, for the problems log
         var proc: Process?
         init(_ text: String) { self.text = text }
     }
@@ -2706,9 +2707,11 @@ final class App: NSObject, WKScriptMessageHandler {
     func deepgramStart(_ p: SpeechPiece) {
         p.started = true; pieceRunning += 1
         let round = studioRound
+        // The second try waits longer to connect: on 21 Dec a slow network timed every sentence out at 3 s and she heard the Mac voice.
+        let connectWait = p.tries > 0 ? "5" : "3"
         let body = (try? JSONSerialization.data(withJSONObject: ["text": p.text])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         let proc = Process(); proc.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
-        proc.arguments = ["-q", "--silent", "--no-buffer", "--fail", "--connect-timeout", "3", "--max-time", "90", "--speed-limit", "2000", "--speed-time", "5",
+        proc.arguments = ["-q", "--silent", "--no-buffer", "--fail", "--connect-timeout", connectWait, "--max-time", "90", "--speed-limit", "2000", "--speed-time", "5",
                           "-w", "%{stderr}%{http_code}", "-K", elevenDir + "/deepgram.curl", "-H", "Content-Type: application/json", "--data-binary", body,
                           "https://api.deepgram.com/v1/speak?model=\(deepgramVoice)&encoding=linear16&container=none&sample_rate=24000"]
         let out = Pipe(), err = Pipe(); proc.standardOutput = out; proc.standardError = err; proc.standardInput = FileHandle.nullDevice
@@ -2728,11 +2731,21 @@ final class App: NSObject, WKScriptMessageHandler {
                 guard let self else { return }
                 self.pieceRunning -= 1
                 if round == self.studioRound {
+                    // A network blip (no reply at all, or Deepgram's own server error) before any of this sentence played:
+                    // try once more instead of handing it straight to the Mac voice.
+                    let blip = status != 0 && (code == "000" || code.hasPrefix("5")) && [6, 7, 28, 35, 52, 56, 22].contains(Int(status))
+                    if blip, p.tries == 0, p.fed == 0, self.pieces[p.text] === p {
+                        p.tries = 1; p.data = Data(); p.trimmed = false; p.first = 0; p.proc = nil
+                        NSLog("Deepgram failed (curl %d, HTTP %@): trying once more", status, code)
+                        self.deepgramStart(p); return
+                    }
                     p.ok = status == 0 && p.data.count > 2000; p.finished = true; p.proc = nil
+                    if !p.ok { p.why = Self.deepgramWhy(Int(status), code) }
                     if p.ok { self.deepgramCount(p.text.count) }
                     if ["401", "402", "403"].contains(code) {   // bad key or no credit left: the Mac voice for an hour, without trying each sentence
                         self.deepgramPausedUntil = Date().addingTimeInterval(3600)
                         NSLog("Deepgram refused (HTTP %@): Mac voice for an hour", code)
+                        self.voiceProblem("Voice: Deepgram refused the key (HTTP \(code)), so the Mac voice speaks for an hour. Say \"connect Deepgram\" to fix it.", force: true)
                     } else if code == "429" {   // too many at once: the Mac voice for a minute
                         self.deepgramPausedUntil = Date().addingTimeInterval(60)
                     } else if !p.ok { NSLog("Deepgram failed (curl %d, HTTP %@)", status, code) }
@@ -2741,6 +2754,26 @@ final class App: NSObject, WKScriptMessageHandler {
                 if let next = self.pieceWaiting.first, self.pieceRunning < 6 { self.pieceWaiting.removeFirst(); self.deepgramStart(next) }
             }
         }
+    }
+    // Plain words for a failed sentence, for the problems log she can read in the Control Room.
+    static func deepgramWhy(_ status: Int, _ code: String) -> String {
+        if status == 28 { return "timed out (slow or no internet)" }
+        if status == 6 || status == 7 { return "could not be reached (no internet?)" }
+        if code != "000" && !code.isEmpty { return "answered HTTP \(code)" }
+        return "failed (curl \(status))"
+    }
+    // The Mac voice taking over must leave a trail where she looks (tasks-problems.log, shown in the Control Room), not only in
+    // app.err. At most one line every 10 minutes, so a long outage does not flood it; a refused key is always written.
+    var voiceProblemAt = Date.distantPast
+    func voiceProblem(_ line: String, force: Bool = false) {
+        NSLog("%@", line)
+        guard force || Date().timeIntervalSince(voiceProblemAt) > 600 else { return }
+        voiceProblemAt = Date()
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let path = elevenDir + "/tasks-problems.log"
+        if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600]) }
+        guard let h = FileHandle(forWritingAtPath: path) else { return }
+        h.seekToEndOfFile(); h.write((f.string(from: Date()) + " " + line + "\n").data(using: .utf8)!); h.closeFile()
     }
     func deepgramReset() {
         streamGen += 1; streamTalk = nil; streamPlayer.rest()
@@ -2800,7 +2833,11 @@ final class App: NSObject, WKScriptMessageHandler {
                 if let sound = Self.playable(p) { self.streamPlayer.enqueue(sound); sounded = true }
                 guard p.finished else { return }   // more of this sentence is on its way
                 if !p.ok {
-                    if !sounded { finish(true); return fallback() }   // nothing said yet: the Mac voice says it all
+                    if !sounded {   // nothing said yet: the Mac voice says it all
+                        self.voiceProblem("Voice: Deepgram \(p.why.isEmpty ? "gave no sound" : p.why), so the Mac voice spoke instead.")
+                        finish(true); return fallback()
+                    }
+                    self.voiceProblem("Voice: Deepgram \(p.why.isEmpty ? "gave no sound" : p.why) partway through, so the rest of that answer went unsaid.")
                     break   // a later failure: stop after what was already said
                 }
                 index += 1
