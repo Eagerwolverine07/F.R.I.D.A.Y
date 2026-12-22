@@ -1,6 +1,16 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fixes 1 to 4, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs 333b938 = fixes 1 to 3, installed 22 Dec 14:54, all checks passed).
+Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fixes 1 to 4 and the glass look, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs a7c2c3b = all of that, installed 22 Dec 18:33, all checks passed).
+
+## One-week Whisper trial (branch `claude/project-thread-ynvsj6`, not merged; file delivered 2026-12-22, not yet run)
+
+Amber, 22 Dec: "let try whisper for a week". All of it is merged into `8wgzxn`, which also has the glass look. Built on 64f7e8c, so at 84857ba
+`ynvsj6` itself lacks fix 4 and the glass look, and its install file would remove both until `8wgzxn` is merged into it. Whisper (Turbo, English) is
+whisper.cpp through Settings' existing engine. New: Apple listens whenever Whisper isn't set up or fails (10 minute rest, one line in
+tasks-problems.log), and every utterance adds a line to `~/.config/atticus/hearing.jsonl` (engine, seconds, wait, words; dictated words
+left out). Wake word and Meeting Copilot stay Apple. Files: `whisper-trial/Start F.R.I.D.A.Y Whisper Week.command` and `Go Back To Apple
+Hearing.command` in the project files. Review on 29 Dec: compare hearing.jsonl with routes.jsonl from 3 to 22 Dec (about 20 of 80 asks
+had a wrong word), then she decides: keep or go back.
 
 ## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; all four fixes and the glass look installed 2026-12-22 18:33, all checks passed): newest, base new work here
 
