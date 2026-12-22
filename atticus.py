@@ -4076,6 +4076,18 @@ def briefing_time():
     except (OSError, ValueError, TypeError, plistlib.InvalidFileException): return None
 
 
+def headsup_note(event, now):
+    """{'headsUp': when she will warn about this event} or {'said': True} once she has; {} with heads-ups switched off."""
+    minutes = pref('headsUpMinutes', HEADSUP_MINUTES)
+    if not isinstance(minutes, (int, float)) or minutes <= 0: return {}
+    try:
+        with open(os.path.join(DIR, 'calendar-headsups.json')) as f: warned = json.load(f)
+    except (OSError, ValueError): warned = {}
+    title = ' '.join(str(event.get('title') or 'Your event').split())[:60] or 'Your event'   # the same key headsups_due writes
+    if f'{title}|{int(event["at"])}' in (warned if isinstance(warned, dict) else {}): return {'said': True}
+    return {'headsUp': max(now, event['at'] - minutes * 60)}
+
+
 def control_today(now=None, limit=5):
     """Today at a glance: calendar events, timers and the daily briefing, in time order: done, next, later."""
     now = time.time() if now is None else now
@@ -4097,6 +4109,7 @@ def control_today(now=None, limit=5):
     past = [dict(r, state='failed' if r.get('failed') else 'missed' if r.get('missed') else 'done') for r in items if r['at'] <= now and r['at'] >= midnight]
     ahead = [dict(r, state='later') for r in items if r['at'] > now]
     if ahead: ahead[0]['state'] = 'next'
+    for r in [r for r in ahead if r['kind'] == 'calendar'][:1]: r.update(headsup_note(r, now))   # only the next event: one per row would be noise
     keep = max(2, limit - len(ahead))   # the last two that happened (more when little is ahead), then what's coming
     shown = (past[-keep:] + ahead)[:limit]
     for r in shown: r.pop('failed', None); r.pop('missed', None)
@@ -4240,7 +4253,7 @@ class ControlSlow(Exception):
     """The whole reading ran out of time; whatever was gathered goes to the screen anyway."""
 
 
-# ---- Phase 3 step 4: the Overview panel ----
+# ---- Phase 3 step 4: the Overview panel, which has been the Health panel since 22 Dec ----
 # One panel answering "what is she doing, what is coming, and is everything working?". Local files only, read from their ends:
 # it runs inside the 5-second refresh. It replaces the System and Ask Paths panels; their numbers live on as health lines.
 SPEAK_UP_FILE = 'speak-up.json'   # written by the agent manager when what it holds back, or why, changes
@@ -4278,32 +4291,22 @@ def voice_refused(log, now):
     return at is not None and now - at < 3600 and file_time('deepgram-usage.json') <= at + 1
 
 
+# Listening, or a pause that is part of using her or of the Mac sleeping. These come and go every few seconds (over 800 of the 1,200
+# lines in her log), and a Hearing line that blinked with them would be noise, not news.
+HEARING_FINE = {'listening', 'recognizer error No speech detected'} | {f'waits ({w})' for w in
+                ('talking', 'busy', 'sound', 'box', 'speaking', 'typing', 'dictating', 'shortcut', 'asleep', 'inactive')}
+
+
 def control_overview(now=None, state=None):
-    """{'running': [...], 'holding': {...} or None, 'next': {...} or None, 'health': [{'name','text','tone'}]}."""
+    """{'holding': {...} or None, 'health': [{'name','text','tone'}]}: the Health panel. Live tasks show in Tasks and events in
+    Today, each once, so neither is repeated here."""
     now = time.time() if now is None else now
     state = state or {}
-    running = [{'title': t['title'], 'step': t['step'] or t['status'], 'status': t['status']} for t in (state.get('tasks') or [])
-               if t.get('status') in ('running', 'needs-you', 'queued', 'waiting-screen')][:3]
     holding = None
     try:
         with open(os.path.join(DIR, SPEAK_UP_FILE)) as f: held = json.load(f)
         if isinstance(held, dict) and now - os.path.getmtime(os.path.join(DIR, SPEAK_UP_FILE)) < 86400:
             holding = {'why': str(held.get('hold') or '')[:60], 'count': int(held.get('waiting') or 0), 'line': str(held.get('line') or '')[:120]}
-    except (OSError, ValueError, TypeError): pass
-    upcoming = None
-    try:
-        with open(os.path.join(DIR, 'control-calendar.json')) as f: events = json.load(f)
-        ahead = sorted((e for e in events if isinstance(e, dict) and isinstance(e.get('start'), (int, float)) and e['start'] > now and not e.get('allDay')),
-                       key=lambda e: e['start'])
-        if ahead:
-            e = ahead[0]; minutes = pref('headsUpMinutes', HEADSUP_MINUTES)
-            title = ' '.join(str(e.get('title') or 'Your event').split())[:60] or 'Your event'
-            try:
-                with open(os.path.join(DIR, 'calendar-headsups.json')) as f: warned = json.load(f)
-            except (OSError, ValueError): warned = {}
-            said = f'{title}|{int(e["start"])}' in (warned if isinstance(warned, dict) else {})
-            on = isinstance(minutes, (int, float)) and minutes > 0
-            upcoming = {'title': title, 'start': e['start'], 'headsUp': None if said or not on else max(now, e['start'] - minutes * 60), 'said': said}
     except (OSError, ValueError, TypeError): pass
     health, log = [], app_log_latest(('Wake word: ', 'Deepgram refused', 'Deepgram failed', 'Kokoro failed', 'ElevenLabs refused'))
     def add(name, text, tone=''): health.append({'name': name, 'text': str(text)[:70], 'tone': tone})
@@ -4315,15 +4318,17 @@ def control_overview(now=None, state=None):
         if service == 'Deepgram' and voice_refused(log, now): add('Voice', f'Mac voice for now: {service} refused', 'bad')
         elif service in ('Deepgram', 'Kokoro') and recent(f'{service} failed', 600): add('Voice', f'{label}, failed in the last 10 min', 'warn')
         else: add('Voice', label, 'ok')
+    # The reactor already says how to call her, so Hearing takes a line only while calling her would not work
     wake = log.get('Wake word: ')
     if not wake: add('Hearing', 'no word yet since the app started', 'warn')
-    elif wake[1] == 'listening': add('Hearing', 'listening for "Friday"', 'ok')
-    else:
+    elif wake[1] not in HEARING_FINE:
         why = wake[1].removeprefix('waits (').rstrip(')')
-        add('Hearing', f'paused: {why}', 'warn' if why in ('mic permission', 'speech permission', 'onboarding') else '')
+        add('Hearing', '"Friday" is switched off' if why == 'off' else f'paused: {why}', 'warn' if why in ('mic permission', 'speech permission', 'onboarding') else '')
+    lines = f'{holding["count"]} line{"" if holding["count"] == 1 else "s"}' if holding and holding['count'] else ''
     if holding is None: add('Speaking up', 'not reported yet', 'warn')
-    elif friday_style().get('quiet'): add('Speaking up', 'quiet mode: only when asked', '')
-    elif holding['why'] and holding['why'] != 'talking to F.R.I.D.A.Y': add('Speaking up', f'holding back: {holding["why"]}', '')
+    elif friday_style().get('quiet'): add('Speaking up', 'quiet mode: only when asked' + (f' · {lines} waiting' if lines else ''), '')
+    elif holding['why'] and (lines or holding['why'] != 'talking to F.R.I.D.A.Y'): add('Speaking up', f'holding {lines or "back"}: {holding["why"]}', '')
+    elif lines: add('Speaking up', f'{lines} waiting to be said', '')
     else: add('Speaking up', 'free to speak up', 'ok')
     last = background_last('calendar')
     try: age = now - os.path.getmtime(os.path.join(DIR, 'control-calendar.json'))
@@ -4339,7 +4344,7 @@ def control_overview(now=None, state=None):
     count = sum((paths.get(k) or {}).get('count') or 0 for k in ('fast', 'chat', 'agent'))
     chat = (paths.get('chat') or {}).get('avg')
     add('Asks today', f'{count}' + (f' · thinking answers take {chat} s' if chat is not None else ''))
-    return {'running': running, 'holding': holding, 'next': upcoming, 'health': health}
+    return {'holding': holding, 'health': health}
 
 
 def log_time(text):
@@ -9007,7 +9012,7 @@ class Agents:
             self.waited(line); self.emit({'event': 'say', 'line': line})
 
     def show_speak_up(self, why):
-        """For the Overview panel: why she holds back right now and how many lines wait. Only when that changes."""
+        """For the Health panel: why she holds back right now and how many lines wait. Only when that changes."""
         lines = [self.rows[i].get('announce') for i in self.pings if self.rows.get(i) and self.rows[i].get('announce')] + [x[0] for x in self.says if x[0]]
         shown = {'hold': why, 'waiting': len(lines), 'line': lines[0] if lines else ''}
         if shown == self.speak_up_shown and time.monotonic() - self.speak_up_at < 3600: return   # rewritten hourly, so a calm day never reads as "not reported"
@@ -9269,7 +9274,7 @@ class Agents:
             self.voice_answers()
             self.spoken_lines()
             if self.says: self.pump_ping()   # a line held through a long call must still expire, and be written down, while held
-            else: self.show_speak_up(speak_up_hold(self.box))   # with nothing waiting, the Overview must still see a call end
+            else: self.show_speak_up(speak_up_hold(self.box))   # with nothing waiting, the Health panel must still see a call end
             if self.headsups and time.monotonic() >= self.headsup_at:
                 self.headsup_at = time.monotonic() + HEADSUP_CHECK_SECS
                 try: self.calendar_headsups()

@@ -344,12 +344,12 @@ clickers.forEach(f => f())
 if (ctx.__seek) ctx.__seek({ clientX: 50 })   // a quarter along a 200-wide strip
 const read = (id, key) => elements[id] ? String(elements[id][key]) : ''
 const out = {}
-for (const id of ['approvals', 'limits', 'waitingN', 'agents', 'running', 'feed', 'today', 'ovRun', 'ovNext', 'ovHealth', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'mchip', 'song', 'artist'])
+for (const id of ['approvals', 'limits', 'waitingN', 'agents', 'running', 'feed', 'today', 'ovHealth', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'song', 'artist'])
   out[id] = read(id, ['waitingN', 'running', 'marketsAt', 'statusText', 'mode', 'ampm', 'song', 'artist'].includes(id) ? 'textContent' : 'innerHTML')
 out.clockText = elements.clock ? String(elements.clock.firstChild.textContent) : ''
 out.art = elements.art && elements.art.__src !== undefined ? String(elements.art.__src) : ''
 out.playLabel = before.playLabel; out.playLabelAfterClick = elements.playBtn ? String(elements.playBtn.__aria) : ''
-out.progBefore = before.progWidth; out.mchipText = elements.mchip ? String(elements.mchip.textContent) : ''
+out.progBefore = before.progWidth
 out.pauseIconBefore = before.on; out.seeks = (JSON.parse(process.argv[3] || '[]')).map(x => { posted.length = 0; if (ctx.__seek) ctx.__seek({ clientX: x }); return posted.slice() })
 out.progWidth = elements.prog ? String(elements.prog.style.width) : ''
 out.knobLeft = elements.knob ? String(elements.knob.style.left) : ''
@@ -373,9 +373,7 @@ STATE = {
     'today': [{'at': NOW - 3600, 'title': 'Team sync', 'kind': 'calendar', 'state': 'done'}, {'at': NOW + 480, 'title': 'pasta timer', 'kind': 'timer', 'state': 'next'},
               {'at': NOW - 7200, 'title': 'Daily briefing', 'kind': 'briefing', 'state': 'missed'}],
     'paths': {'fast': {'count': 18, 'avg': 0.1}, 'chat': {'count': 9, 'avg': 6.2}, 'agent': {'count': 3, 'avg': 41.0}},
-    'overview': {'running': [{'title': 'reply to Kyle', 'step': 'Ready for your yes', 'status': 'needs-you'}],
-                 'holding': {'why': 'on a call (Zoom)', 'count': 2, 'line': 'Boss, 2 updates'},
-                 'next': {'title': 'GKA Daily Call', 'start': NOW + 1800, 'headsUp': NOW + 1200, 'said': False},
+    'overview': {'holding': None,
                  'health': [{'name': 'Voice', 'text': 'Pandora (Deepgram)', 'tone': 'ok'}, {'name': 'Calendar', 'text': 'not read', 'tone': 'bad'}]},
     'markets': {'groups': [{'label': 'STOCKS', 'items': [{'name': 'AAPL', 'price': 284.12, 'pct': 0.66}, {'name': 'TSLA', 'price': 402.33, 'pct': -1.87}]},
                            {'label': 'CURRENCIES', 'items': [{'name': 'EUR/USD', 'price': 1.1642, 'pct': None}]}], 'at': NOW - 60},
@@ -428,14 +426,12 @@ class PageTests(unittest.TestCase):
         self.assertEqual(o['running'], '1 NEED YOU')
         self.assertIn('Reply to Kyle', o['feed']); self.assertIn('Tea timer', o['feed']); self.assertIn('10 MIN', o['feed'])
         for piece in ('Team sync', 'DONE', 'Pasta timer', 'IN 8 MIN', 'Daily briefing', 'NOT RUN'): self.assertIn(piece, o['today'])
-        for piece in ('Reply to Kyle', 'Needs you', 'Holding 2 lines', 'Why: on a call (Zoom)'): self.assertIn(piece, o['ovRun'])
-        self.assertIn('GKA Daily Call', o['ovNext']); self.assertIn('heads-up at', o['ovNext'])
         for piece in ('VOICE', 'Pandora (Deepgram)', 'class="ok"', 'CALENDAR', 'class="bad"'): self.assertIn(piece, o['ovHealth'])
         self.assertIn('<span class="up">▲ 0.66%</span>', o['tape']); self.assertIn('<span class="down">▼ 1.87%</span>', o['tape'])
         self.assertIn('1.1642', o['tape']); self.assertEqual(o['tape'].count('AAPL'), 2)   # twice: the strip loops without a gap
         self.assertTrue(o['marketsAt'].startswith('UPDATED '))
         self.assertEqual(o['statusText'], '1 THING NEEDS A LOOK')   # a failed job turns the pill
-        self.assertIn('Hi, boss.', o['talk']); self.assertIn('Boston'.upper(), o['wchip']); self.assertIn('Bad Habit', o['mchip'])
+        self.assertIn('Hi, boss.', o['talk']); self.assertIn('Boston'.upper(), o['wchip']); self.assertEqual(o['song'], 'Bad Habit')
 
     def test_live_words_then_the_finished_turn(self):
         o = self.run_page([['update', STATE], ['live', 'heard', 'what time is it'], ['live', 'answer', "It's nine."], ['mode', 'talk']])
@@ -494,7 +490,7 @@ class PageTests(unittest.TestCase):
         self.assertIn('Nothing running.', o['agents']); self.assertIn('Nothing yet today.', o['feed']); self.assertIn('Nothing scheduled.', o['today'])
         self.assertIn('NO PRICES YET', o['tape']); self.assertEqual(o['marketsAt'], 'OFFLINE'); self.assertEqual(o['statusText'], 'ALL SYSTEMS NOMINAL')
         self.assertEqual(o['running'], '')
-        self.assertIn('Nothing running.', o['ovRun']); self.assertIn('Nothing else today.', o['ovNext']); self.assertEqual(o['ovHealth'], '')   # an older helper with no overview: the page still draws
+        self.assertEqual(o['ovHealth'], '')   # an older helper with no overview: the page still draws
         row = {'t': NOW, 'at': '12:00', 'kind': 'problem', 'text': 'x', 'sub': ''}
         o = self.run_page([['update', {'needsLook': [row, row]}]])
         self.assertEqual(o['statusText'], '2 THINGS NEED A LOOK'); self.assertIn('Nothing yet today.', o['feed'])   # the pill only, not the feed as well
@@ -512,7 +508,7 @@ class PageTests(unittest.TestCase):
         o = self.run_page([['update', state]])
         o2 = self.run_page([['update', state], ['live', 'heard', bad], ['live', 'answer', bad]])
         self.assertNotIn('<img', o2['live'])
-        for key in ('agents', 'feed', 'today', 'tape', 'talk', 'wchip', 'mchip'):
+        for key in ('agents', 'feed', 'today', 'tape', 'talk', 'wchip'):
             self.assertNotIn('<img', o[key], key)
 
 
@@ -544,7 +540,7 @@ class NowPlayingPageTests(PageTests):
 
     def test_nothing_playing_and_spotify_not_connected(self):
         o = self.run_page([['update', {'music': {'connected': False}}]])
-        self.assertEqual(o['mchipText'], 'NOTHING PLAYING'); self.assertIn('NOT CONNECTED', o['artist'])
+        self.assertEqual(o['song'], 'Nothing playing'); self.assertIn('NOT CONNECTED', o['artist'])
         self.assertEqual(o['art'], ''); self.assertEqual(o['atText'], '')
         o = self.run_page([['update', {'music': {'connected': True}}]])
         self.assertIn('PLAY SOME MUSIC', o['artist'])

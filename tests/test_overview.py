@@ -1,10 +1,12 @@
-"""The Overview panel (Phase 3, step 4): one glance at what F.R.I.D.A.Y is doing, what comes next, and whether every part works.
+"""The Health panel (Phase 3, step 4, first called the Overview): whether every part of F.R.I.D.A.Y works, at a glance. Also the
+heads-up times in Today, and that the Control Room says each thing once.
 
-It replaces the SYSTEM rings and ASK PATHS. Every line comes from a file she already keeps (the task list, speak-up.json,
-control-calendar.json, calendar-headsups.json, app.err, the voice files), so the five-second refresh stays local: no program
-is started and nothing goes online. CPU, memory and battery, which needed pmset, ps and vm_stat, moved to a background
-reading for the same reason. Scratch folders only; the page is checked in a real browser at her window size."""
-import json, os, subprocess, time, unittest
+Every line comes from a file she already keeps (speak-up.json, control-calendar.json, calendar-headsups.json, app.err, the
+voice files), so the five-second refresh stays local: no program is started and nothing goes online. CPU, memory and battery,
+which needed pmset, ps and vm_stat, moved to a background reading for the same reason. Scratch folders only; the page is
+checked in a real browser at her window sizes."""
+import json, os, re, subprocess, time, unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -36,17 +38,12 @@ class Scratch(unittest.TestCase):
         return {h['name']: (h['text'], h['tone']) for h in atticus.control_overview(NOW, state)['health']}
 
 
-class RunningNow(Scratch):
-    def test_only_live_tasks_and_at_most_three(self):
-        tasks = [{'title': f't{i}', 'step': f'step {i}', 'status': s} for i, s in
-                 enumerate(['done', 'running', 'failed', 'needs-you', 'queued', 'waiting-screen', 'cancelled'])]
-        run = atticus.control_overview(NOW, {'tasks': tasks})['running']
-        self.assertEqual([r['title'] for r in run], ['t1', 't3', 't4'])
-        self.assertEqual(run[1], {'title': 't3', 'step': 'step 3', 'status': 'needs-you'})
-
-    def test_a_task_with_no_step_shows_its_status(self):
-        [row] = atticus.control_overview(NOW, {'tasks': [{'title': 'x', 'step': '', 'status': 'queued'}]})['running']
-        self.assertEqual(row['step'], 'queued')
+class EachThingOnce(Scratch):
+    """Amber, 22 Dec: tasks show in Tasks only, the schedule in Today only. Held lines and heads-up times moved, they did not go."""
+    def test_tasks_and_events_are_not_repeated_here(self):
+        put('control-calendar.json', [{'title': 'Standup', 'start': NOW + 600}])
+        o = atticus.control_overview(NOW, {'tasks': [{'title': 'x', 'step': '', 'status': 'running'}]})
+        self.assertEqual(set(o), {'holding', 'health'}); self.assertNotIn('Standup', json.dumps(o))
 
     def test_held_lines_come_from_speak_up_json(self):
         put('speak-up.json', {'hold': 'on a call (Zoom)', 'waiting': 2, 'line': 'Boss, your build is done.'})
@@ -62,32 +59,44 @@ class RunningNow(Scratch):
         self.assertIsNone(atticus.control_overview(NOW, {})['holding'])
 
 
-class ComingNext(Scratch):
-    def test_the_next_timed_event_and_its_heads_up(self):
-        put('control-calendar.json', [{'title': 'Lunch', 'start': NOW - 600}, {'title': 'Holiday', 'start': NOW + 60, 'allDay': True},
-                                      {'title': 'GKA   Daily Call', 'start': NOW + 3600}, {'title': 'Late one', 'start': NOW + 7200}])
-        nxt = atticus.control_overview(NOW, {})['next']
-        self.assertEqual(nxt, {'title': 'GKA Daily Call', 'start': NOW + 3600, 'headsUp': NOW + 3000, 'said': False})
+class HeadsUpInToday(Scratch):
+    NOON = datetime(2026, 12, 22, 12, 0).timestamp()   # a fixed noon, so "today" never runs out while the test runs
+
+    def rows(self, *events, now=NOON):
+        put('control-calendar.json', [{'title': t, 'start': now + d} for t, d in events])
+        with mock.patch.object(atticus, 'briefing_time', return_value=None), mock.patch.object(atticus, 'task_rows', return_value=[]), \
+             mock.patch.object(atticus, 'background_refresh_soon'): return atticus.control_today(now)
+
+    def test_only_the_next_event_carries_it(self):
+        lunch, call, late = self.rows(('Lunch', -600), ('GKA   Daily Call', 3600), ('Late one', 7200))
+        self.assertEqual(call['headsUp'], self.NOON + 3000)
+        for row in (lunch, late): self.assertNotIn('headsUp', row); self.assertNotIn('said', row)
+
+    def test_the_next_event_is_found_behind_a_timer(self):
+        put('control-calendar.json', [{'title': 'Standup', 'start': self.NOON + 3600}])
+        timer = {'t': {'kind': 'timer', 'ends': self.NOON + 60, 'status': 'running', 'title': 'tea'}}
+        with mock.patch.object(atticus, 'briefing_time', return_value=(13, 30)), mock.patch.object(atticus, 'task_fold', return_value=timer), \
+             mock.patch.object(atticus, 'background_refresh_soon'): rows = atticus.control_today(self.NOON)
+        self.assertEqual([(r['title'], 'headsUp' in r) for r in rows], [('tea', False), ('Standup', True), ('Daily briefing', False), ('Daily briefing · tomorrow', False)])
 
     def test_a_heads_up_already_given_is_marked(self):
-        put('control-calendar.json', [{'title': 'GKA Daily Call', 'start': NOW + 300}])
-        put('calendar-headsups.json', {f'GKA Daily Call|{int(NOW + 300)}': NOW - 300})
-        nxt = atticus.control_overview(NOW, {})['next']
-        self.assertTrue(nxt['said']); self.assertIsNone(nxt['headsUp'])
+        put('calendar-headsups.json', {f'GKA Daily Call|{int(self.NOON + 300)}': self.NOON - 300})
+        [row] = self.rows(('GKA  Daily Call', 300)); self.assertTrue(row['said']); self.assertNotIn('headsUp', row)
+        # the very key the agent manager writes, so the two can never drift apart
+        [(key, _, _)] = atticus.headsups_due([{'title': 'GKA  Daily Call', 'start': self.NOON + 300}], self.NOON, 600, {})
+        put('calendar-headsups.json', {key: self.NOON}); self.assertTrue(self.rows(('GKA  Daily Call', 300))[0]['said'])
 
     def test_inside_the_window_the_heads_up_is_now(self):
-        put('control-calendar.json', [{'title': 'Standup', 'start': NOW + 120}])
-        self.assertEqual(atticus.control_overview(NOW, {})['next']['headsUp'], NOW)
+        self.assertEqual(self.rows(('Standup', 120))[0]['headsUp'], self.NOON)
 
     def test_heads_ups_switched_off_show_none(self):
         with mock.patch.object(atticus, 'pref', side_effect=lambda k, d=None: 0 if k == 'headsUpMinutes' else d):
-            put('control-calendar.json', [{'title': 'Standup', 'start': NOW + 3600}])
-            nxt = atticus.control_overview(NOW, {})['next']
-        self.assertIsNone(nxt['headsUp']); self.assertFalse(nxt['said'])
+            [row] = self.rows(('Standup', 3600))
+        self.assertNotIn('headsUp', row); self.assertNotIn('said', row)
 
-    def test_nothing_left_today(self):
-        put('control-calendar.json', [{'title': 'Lunch', 'start': NOW - 600}])
-        self.assertIsNone(atticus.control_overview(NOW, {})['next'])
+    def test_a_broken_record_still_shows_the_time(self):
+        for bad in ('{no', '[1]', 'null'):
+            put('calendar-headsups.json', bad); self.assertEqual(self.rows(('Standup', 3600))[0]['headsUp'], self.NOON + 3000)
 
 
 class Health(Scratch):
@@ -113,14 +122,28 @@ class Health(Scratch):
         put('deepgram.json', {'on': False, 'name': 'Pandora'})
         self.assertEqual(self.health()['Voice'], ('Mac voice', ''))
 
-    def test_hearing_reads_the_newest_wake_word_line(self):
+    def test_hearing_shows_only_while_calling_her_would_not_work(self):
         self.assertEqual(self.health()['Hearing'], ('no word yet since the app started', 'warn'))
-        put('app.err', stamp(900) + 'Wake word: waits (asleep)\n' + stamp(60) + 'Wake word: listening\n')
-        self.assertEqual(self.health()['Hearing'], ('listening for "Friday"', 'ok'))
-        put('app.err', stamp(900) + 'Wake word: listening\n' + stamp(60) + 'Wake word: waits (mic permission)\n')
-        self.assertEqual(self.health()['Hearing'], ('paused: mic permission', 'warn'))
-        put('app.err', stamp(60) + 'Wake word: waits (asleep)\n')
-        self.assertEqual(self.health()['Hearing'], ('paused: asleep', ''))   # asleep is normal, not a fault
+        put('app.err', stamp(900) + 'Wake word: waits (mic permission)\n' + stamp(60) + 'Wake word: listening\n')
+        self.assertNotIn('Hearing', self.health())   # the reactor already says how to call her
+        for why, text, tone in (('mic permission', 'paused: mic permission', 'warn'), ('speech permission', 'paused: speech permission', 'warn'),
+                                ('onboarding', 'paused: onboarding', 'warn'), ('meeting', 'paused: meeting', ''), ('paused', 'paused: paused', ''),
+                                ('off', '"Friday" is switched off', '')):
+            put('app.err', stamp(900) + 'Wake word: listening\n' + stamp(60) + f'Wake word: waits ({why})\n')
+            self.assertEqual(self.health()['Hearing'], (text, tone))
+        put('app.err', stamp(60) + 'Wake word: mic error gone\n'); self.assertIn('mic error gone', self.health()['Hearing'][0])
+
+    def test_hearing_does_not_blink_with_every_turn(self):
+        for why in ('talking', 'busy', 'sound', 'box', 'speaking', 'typing', 'dictating', 'shortcut', 'asleep', 'inactive'):
+            put('app.err', stamp(60) + f'Wake word: waits ({why})\n'); self.assertNotIn('Hearing', self.health(), why)
+        put('app.err', stamp(60) + 'Wake word: recognizer error No speech detected\n'); self.assertNotIn('Hearing', self.health())
+
+    def test_every_pause_the_app_can_report_is_sorted(self):
+        """A new reason in the app must be put on one side or the other here, not land there by accident."""
+        swift = (test_activity.ROOT / 'Atticus.swift').read_text(); body = swift[swift.index('let waits: [(String, Bool)] = ['):]; body = body[:body.index('let why =')]
+        reasons = set(re.findall(r'\("([a-z ]+)", ', body))
+        shown = {'off', 'paused', 'meeting', 'onboarding', 'mic permission', 'speech permission'}
+        self.assertEqual({r for r in reasons if f'waits ({r})' not in atticus.HEARING_FINE}, shown)
 
     def test_a_refusal_followed_by_a_spoken_sentence_is_over(self):
         put('deepgram.json', {'on': True, 'name': 'Pandora'}); put('app.err', stamp(600) + 'Deepgram refused (HTTP 401): Mac voice for an hour\n')
@@ -134,7 +157,13 @@ class Health(Scratch):
         put('speak-up.json', {'hold': 'talking to F.R.I.D.A.Y', 'waiting': 0, 'line': ''})
         self.assertEqual(self.health()['Speaking up'], ('free to speak up', 'ok'))
         put('speak-up.json', {'hold': 'in a meeting', 'waiting': 1, 'line': 'x'})
-        self.assertEqual(self.health()['Speaking up'], ('holding back: in a meeting', ''))
+        self.assertEqual(self.health()['Speaking up'], ('holding 1 line: in a meeting', ''))
+        with mock.patch.object(atticus, 'friday_style', return_value={'quiet': True}):
+            self.assertEqual(self.health()['Speaking up'], ('quiet mode: only when asked · 1 line waiting', ''))
+        for hold, waiting, text, tone in (('in a meeting', 0, 'holding back: in a meeting', ''), ('on a call (Zoom)', 2, 'holding 2 lines: on a call (Zoom)', ''),
+                                          ('talking to F.R.I.D.A.Y', 2, 'holding 2 lines: talking to F.R.I.D.A.Y', ''), ('', 3, '3 lines waiting to be said', '')):
+            put('speak-up.json', {'hold': hold, 'waiting': waiting, 'line': 'x'}); self.assertEqual(self.health()['Speaking up'], (text, tone))
+        put('speak-up.json', {'hold': '', 'waiting': 0, 'line': ''})
         with mock.patch.object(atticus, 'friday_style', return_value={'quiet': True}):
             self.assertEqual(self.health()['Speaking up'], ('quiet mode: only when asked', ''))
 
@@ -213,77 +242,76 @@ class ReportedByTheManager(unittest.TestCase):
 
 @unittest.skipUnless(test_activity.has_playwright(), 'needs node playwright')
 class OnHerScreen(unittest.TestCase):
-    """The real page at her window size, with a full Overview: it spans two columns, nothing spills, nothing scrolls."""
+    """The real page at her window size, with a full Health panel: it spans two columns, nothing spills, nothing is cut, nothing scrolls."""
     STATE = {'transcript': [{'you': 'hi', 'friday': 'Set to **Aura 2**.', 'at': 1}],
              'tasks': [{'kind': 'agent', 'title': 'tailor my resume for the Acme SDR role', 'status': 'running', 'step': 'Writing the summary'}],
-             'overview': {'running': [{'title': 'tailor my resume for the Acme SDR role', 'step': 'Writing the summary', 'status': 'running'},
-                                      {'title': 'reply to Kyle', 'step': 'Ready for your yes', 'status': 'needs-you'}],
-                          'holding': {'why': 'on a call (Zoom)', 'count': 2, 'line': 'x'},
-                          'next': {'title': 'Amber Sahu - Jr SDR Interview', 'start': NOW + 1800, 'headsUp': NOW + 1200, 'said': False},
+             'today': [{'title': 'Amber Sahu - Jr SDR Interview', 'at': NOW + 1800, 'kind': 'calendar', 'state': 'next', 'headsUp': NOW + 1200},
+                       {'title': 'Standup', 'at': NOW + 2400, 'kind': 'calendar', 'state': 'later', 'said': True},
+                       {'title': 'Tea timer', 'at': NOW + 3000, 'kind': 'timer', 'state': 'later'}],
+             'overview': {'holding': {'why': 'on a call (Zoom)', 'count': 2, 'line': 'x'},
                           'health': [{'name': n, 'text': t, 'tone': c} for n, t, c in (
-                              ('Voice', 'Pandora (Deepgram)', 'ok'), ('Hearing', 'listening for "Friday"', 'ok'),
-                              ('Speaking up', 'holding back: on a call (Zoom)', ''), ('Calendar', 'read 2 min ago', 'ok'),
-                              ('Mac', 'CPU 12% · memory 71% · battery 88%', ''), ('Asks today', '14 · thinking answers take 6.2 s', ''),
-                              ('Odd', '<b>not markup</b>', ''))]},
+                              ('Voice', 'Pandora (Deepgram)', 'ok'), ('Hearing', 'paused: mic permission', 'warn'),
+                              ('Speaking up', 'holding 2 lines: on a call (WhatsApp)', ''), ('Calendar', 'read 2 min ago', 'ok'),
+                              ('Mac', 'CPU 12% · memory 71% · battery 88%', ''),
+                              ('Odd', '<b>not markup</b> ' + 'y' * 60, 'bad'))]},
              'needsLook': [{'t': NOW, 'at': '12:00', 'kind': 'problem', 'text': 'x', 'sub': ''}]}
     SHOT = os.environ.get('OVERVIEW_SHOT', '')
 
-    def test_fits_and_reads(self):
+    def page(self, width, height, state):
+        """What the page looks like before any reading, and with this one."""
         script = r"""
 const { chromium } = require('playwright')
 ;(async () => {
-  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1410, height: 880 } })
+  const [page, state, w, h, shot] = process.argv.slice(1)
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: +w, height: +h } })
   await p.addInitScript(() => { window.webkit = { messageHandlers: { control: { postMessage: m => 0 } } } })
-  await p.goto('file://' + process.argv[1]); await p.evaluate(s => control.update(s), JSON.parse(process.argv[2]))
-  const out = await p.evaluate(() => {
-    const ov = document.querySelector('section.ov'), r = ov.getBoundingClientRect(), row = ov.parentElement.getBoundingClientRect()
-    const spill = [...ov.querySelectorAll('*')].filter(e => { const q = e.getBoundingClientRect(); return q.width && (q.right > r.right + 1 || q.bottom > r.bottom + 1) }).length
-    const cut = [...ov.querySelectorAll('.ov-item b, .ov-health span')].filter(e => { const c = getComputedStyle(e); return c.overflow === 'hidden' && c.textOverflow === 'ellipsis' }).length
-    const np = document.querySelector('section.np').getBoundingClientRect().width
-    const bold = ov.querySelectorAll('#ovHealth b').length
-    return { text: ov.innerText, width: r.width, np, cut, lines: ov.querySelectorAll('.ov-item b, .ov-health span').length, bold, spill, scroll: document.documentElement.scrollHeight - innerHeight,
-             gone: ['cpuN', 'paths', 'asks'].filter(id => document.getElementById(id)).length }
-  })
-  if (process.argv[3]) await p.locator('section.ov').screenshot({ path: process.argv[3] })
-  process.stdout.write(JSON.stringify(out)); await b.close()
+  await p.goto('file://' + page); const before = await p.evaluate(() => { control.update({}); return control.overviewInfo() })
+  await p.evaluate(s => control.update(s), JSON.parse(state))
+  const after = await p.evaluate(() => {
+    const wide = q => document.querySelector(q).getBoundingClientRect().width
+    return { ...control.overviewInfo(), text: document.querySelector('section.ov').innerText, np: wide('section.np'), scroll: document.documentElement.scrollHeight - innerHeight,
+             bold: document.querySelectorAll('#ovHealth b').length, ellipsis: [...document.querySelectorAll('#ovHealth span')].filter(e => getComputedStyle(e).textOverflow === 'ellipsis').length,
+             inside: [...document.querySelectorAll('#ovHealth i, #today small')].every(e => { const a = e.getBoundingClientRect(), r = e.closest('section').getBoundingClientRect(); return a.width && a.left > r.left && a.bottom < r.bottom && (e.tagName !== 'I' || a.left >= e.parentElement.previousElementSibling.getBoundingClientRect().right) }) } })
+  if (shot) await p.screenshot({ path: shot })
+  process.stdout.write(JSON.stringify([before, after])); await b.close()
 })().catch(e => { console.error(e); process.exit(1) })
 """
-        out = subprocess.run(['node', '-e', script, str(test_activity.ROOT / 'ui' / 'control.html'), json.dumps(self.STATE), self.SHOT],
+        out = subprocess.run(['node', '-e', script, str(test_activity.ROOT / 'ui' / 'control.html'), json.dumps(state), str(width), str(height), self.SHOT],
                              capture_output=True, text=True, timeout=90, env={**os.environ, 'NODE_PATH': test_activity.NODE_PATH})
         self.assertEqual(out.returncode, 0, out.stderr)
-        o = json.loads(out.stdout)
-        for words in ('OVERVIEW', 'RUNNING NOW', 'Writing the summary', 'Needs you', 'Holding 2 lines', 'COMING NEXT',
-                      'Amber Sahu - Jr SDR Interview', 'heads-up at', 'HEALTH', 'Pandora (Deepgram)', 'listening for "Friday"', '<b>not markup</b>'):
-            self.assertIn(words, o['text'])
-        self.assertGreater(o['width'], o['np'] * 1.8)   # two of the row's columns, next to Now Playing's one
-        self.assertEqual(o['cut'], o['lines'])   # a long line ends in "…" inside its column instead of running into the next
-        self.assertEqual(o['bold'], 0)   # words from the logs are shown as words, never as page markup
-        self.assertEqual(o['spill'], 0); self.assertLessEqual(o['scroll'], 0); self.assertEqual(o['gone'], 0)
+        return json.loads(out.stdout)
+
+    def test_fits_and_reads(self):
+        for width, height in ((1410, 880), (1249, 818)):   # full size, and the size her window really was on 22 Dec
+            _, o = self.page(width, height, self.STATE)
+            for words in ('HEALTH', 'Pandora (Deepgram)', 'paused: mic permission', 'holding 2 lines: on a call (WhatsApp)', '<b>not markup</b>'):
+                self.assertIn(words, o['text'])
+            self.assertGreater(o['width'], o['np'] * 1.8)   # two of the row's columns, next to Now Playing's one
+            self.assertEqual((o['ellipsis'], [h['name'] for h in o['health'] if h['cut']]), (0, []))   # every line in full: the Mac line used to end in "…" at her size
+            self.assertEqual(o['bold'], 0)   # words from the logs are shown as words, never as page markup
+            self.assertEqual(o['spills'], 0); self.assertLessEqual(o['scroll'], 0); self.assertTrue(o['inside'])
+
+    def test_each_thing_is_said_once(self):
+        """Amber's list of 22 Dec, read off the real page in the calmest state, when every repeat used to show."""
+        empty, _ = self.page(1249, 818, {})
+        page = empty['page'].lower()
+        for words in ('nothing playing', 'nothing running', 'nothing scheduled', '“friday”', 'live', str(datetime.now().year)):
+            self.assertEqual(page.count(words), 1, words)
+        for gone in ('overview', 'running now', 'coming next', '● live', 'nothing else today'): self.assertNotIn(gone, page)
+        self.assertEqual(empty['box'], 'Type a message…')
+        _, full = self.page(1249, 818, {**self.STATE, 'music': {'title': 'Bad Habit', 'artist': 'Steve Lacy', 'playing': True}})
+        for words in ('Bad Habit', 'Tailor my resume', 'Jr SDR Interview'): self.assertEqual(full['page'].count(words), 1, words)
 
     def test_what_the_picture_reads(self):
-        script = r"""
-const { chromium } = require('playwright')
-;(async () => {
-  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1410, height: 880 } })
-  await p.addInitScript(() => { window.webkit = { messageHandlers: { control: { postMessage: m => 0 } } } })
-  await p.goto('file://' + process.argv[1]); const before = await p.evaluate(() => { control.update({}); return control.overviewInfo() })
-  await p.evaluate(s => control.update(s), JSON.parse(process.argv[2]))
-  process.stdout.write(JSON.stringify([before, await p.evaluate(() => control.overviewInfo())])); await b.close()
-})().catch(e => { console.error(e); process.exit(1) })
-"""
-        out = subprocess.run(['node', '-e', script, str(test_activity.ROOT / 'ui' / 'control.html'), json.dumps(self.STATE)],
-                             capture_output=True, text=True, timeout=90, env={**os.environ, 'NODE_PATH': test_activity.NODE_PATH})
-        self.assertEqual(out.returncode, 0, out.stderr)
-        before, after = json.loads(out.stdout)
+        before, after = self.page(1410, 880, self.STATE)
         self.assertIsNone(before['updated'])   # an empty page is never pictured as if it were her data
-        self.assertEqual(before['next'], 'Nothing else today.')   # 22 Dec on her Mac: Safari's blank lines read as "Nothing else today. ·  · "
-        self.assertEqual(before['running'], ['Nothing running.'])
-        self.assertGreater(after['updated'], NOW - 60); self.assertEqual(after['window'], [1410, 880]); self.assertEqual(after['spills'], 0)
-        self.assertEqual(after['running'], ['Tailor my resume for the Acme SDR role · Writing the summary', 'Reply to Kyle · Needs you',
-                                            'Holding 2 lines · Why: on a call (Zoom)'])
-        self.assertTrue(after['next'].startswith('Amber Sahu - Jr SDR Interview · At '))
+        self.assertEqual(before['today'], ['Nothing scheduled.'])   # 22 Dec on her Mac: Safari's blank lines once added stray dots here
+        self.assertGreater(after['updated'], NOW - 60); self.assertEqual(after['window'], [1410, 880])
+        interview, standup, tea = after['today']
+        self.assertRegex(interview, r'Amber Sahu - Jr SDR Interview · Heads-up at \d+:\d\d [AP]M · IN (29|30) MIN$')
+        self.assertIn('Standup · Heads-up given · IN', standup); self.assertNotIn('eads-up', tea)
         self.assertEqual(after['health'][0], {'name': 'VOICE', 'text': 'Pandora (Deepgram)', 'tone': 'ok', 'cut': False})
-        self.assertEqual(len(after['health']), 7); self.assertEqual(after['pill'], '1 THING NEEDS A LOOK')
+        self.assertEqual(len(after['health']), 6); self.assertEqual(after['pill'], '1 THING NEEDS A LOOK')
         self.assertEqual(after['talk'], ['YOU › hi', '» Set to Aura 2.'])   # the transcript as she sees it, for the Mac test file
         self.assertGreater(after['width'], 600); self.assertGreater(after['height'], 100)
 

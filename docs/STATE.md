@@ -1,8 +1,8 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fixes 1 and 2, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs 9c4400b = Phase 3 steps 1-4 with the voice fix, installed 22 Dec 13:32).
+Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fixes 1 to 3, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs cc4e337 = fixes 1 and 2, installed 22 Dec 14:32, all checks passed; fix 3 is not installed yet).
 
-## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged, not yet installed): newest, base new work here
+## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; fixes 1 and 2 installed 2026-12-22 14:32, fix 3 not yet): newest, base new work here
 
 Amber's list of 22 Dec: repeated information, visual clutter, things that look broken. Each fix is agreed with Amber before it is made.
 
@@ -21,10 +21,20 @@ time: transcript rows carry `at`. (b) `plain()` in ui/control.html strips Markdo
 inside backticks. (c) `quick_which_voice()` answers "which voice are you using" from the voice files via `voice_now()`, which the
 Overview's Voice line shares; quick_answer has turned "one" into "1" by then, and quick_voice trims a last "now".
 Test file: `Test F.R.I.D.A.Y Conversation Fixes.command` (project files, declutter/), covers fix 1 as well. 33 of 33 mutations caught.
-Still to agree: the repeated information, then the visual clutter.
+
+Fix 3, each thing once (agreed 22 Dec, "Wide Health panel"): the OVERVIEW is now HEALTH, two columns wide, health lines only, and a long
+line wraps instead of ending in "…". Gone: RUNNING NOW (Tasks has it), COMING NEXT (Today has it), the now-playing chip, the "● LIVE"
+badge, the date in Today, "say Friday" in the text box. Moved: the next event's heads-up time sits under it in Today (`headsup_note()`), and
+held lines are counted in Speaking up. Hearing shows only while calling her would not work: `HEARING_FINE` lists the pauses that are
+normal (a test makes every new pause reason in Atticus.swift pick a side). `overviewInfo()` keeps its name, since the app calls it, and now
+reports the whole window's words. Test file: `Test F.R.I.D.A.Y Each Thing Once.command` (project files, declutter/), covers fixes 1 to 3. The two
+earlier test files now fail on this branch, because they count six health lines. 36 of 36 mutations caught. Also fixed: a test in
+test_fix_flow that failed about one run in four because its thread started before its setting was in place.
+Known, for the visual clutter step: with every panel full, the window scrolls by about 50 px at 1249x818 (it did before, too).
+Still to agree: the visual clutter.
 
 
-## Phase 3, step 4: Overview panel (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-22 13:32)
+## Phase 3, step 4: Overview panel, since reduced to Health by declutter fix 3 above (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-22 13:32)
 
 The Control Room's SYSTEM rings and ASK PATHS are replaced by one OVERVIEW section spanning two columns of the bottom row:
 RUNNING NOW (up to 3 live tasks, plus "Holding N lines, why"), COMING NEXT (the next timed event and when its heads-up is due,
