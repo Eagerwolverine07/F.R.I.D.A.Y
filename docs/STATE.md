@@ -1,8 +1,8 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fixes 1 to 3, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs cc4e337 = fixes 1 and 2, installed 22 Dec 14:32, all checks passed; fix 3 is not installed yet).
+Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fixes 1 to 3, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs 333b938 = fixes 1 to 3, installed 22 Dec 14:54, all checks passed).
 
-## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; fixes 1 and 2 installed 2026-12-22 14:32, fix 3 not yet): newest, base new work here
+## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; fixes 1 to 3 installed 2026-12-22 14:54): newest, base new work here
 
 Amber's list of 22 Dec: repeated information, visual clutter, things that look broken. Each fix is agreed with Amber before it is made.
 
