@@ -1,8 +1,8 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-18 (Phase 3 step 3, Calendar heads-ups, on `claude/project-thread-l1uj6i`, not yet installed; steps 1-2 installed and passing at f75de36).
+Updated by whichever session changes it. Last updated: 2026-12-22 (Phase 3 steps 1-3 on `claude/project-thread-l1uj6i`, installed at 9a1318d and passing; next is step 4, the Overview panel).
 
-## Phase 3, step 3: Calendar heads-ups (same branch `claude/project-thread-l1uj6i`, not merged, not yet installed)
+## Phase 3, step 3: Calendar heads-ups (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-22 and passed)
 
 About 10 minutes before each timed event (pref `headsUpMinutes`, default 10, 0 = off) she says "Boss, <title> starts in N
 minutes." The app's own agent manager (`Agents(headsups=True)` in `agents_service` only; tests and one-off managers never
@@ -14,7 +14,10 @@ written to the Activity view, not said. Otherwise it goes through manners and bu
 (says entries may be [line, at, until]); held past the start, it is dropped ("the event began while she waited").
 Tests: `tests/test_headsups.py` (incl. a whole day replayed every 30 s on a fake clock; 13 of 13 mutations caught). Test file:
 `Test F.R.I.D.A.Y Calendar Heads-ups.command` (project files, headsups/): replays her real calendar for today, and puts one
-pretend event in the calendar COPY (never her calendar) so she says one real heads-up, then rereads the calendar.
+pretend event in the calendar COPY (never her calendar) so she says one real heads-up, then puts the old copy back.
+Installed 2026-12-22 12:42 local (9a1318d): every check passed (366 tests; her two real events each get one heads-up 10 min
+before; the real heads-up was said). Rereading the calendar from Terminal failed (Terminal has no calendar permission) and logged
+one problem line at 12:45:57; the test file now restores the old copy and lets the app reread it instead.
 
 ## Phase 3, step 2: Bundled updates (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-17 and passed)
 
