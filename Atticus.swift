@@ -9240,7 +9240,7 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
                 self.fetching = false
                 guard let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), text.hasPrefix("{"),
                       (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil else { return }   // only a whole JSON object reaches the page
-                self.web?.evaluateJavaScript("control.update(\(text))")
+                self.web?.evaluateJavaScript("control.update(\(text)); control.solid(\(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency))")
             }
         }
         do { try p.run() } catch { fetching = false }

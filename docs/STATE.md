@@ -1,18 +1,18 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fixes 1 to 3, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs 333b938 = fixes 1 to 3, installed 22 Dec 14:54, all checks passed).
+Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fixes 1 to 4, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs 333b938 = fixes 1 to 3, installed 22 Dec 14:54, all checks passed).
 
-## One-week Whisper trial (branch `claude/project-thread-ynvsj6`, not merged; file delivered 2026-12-22, not yet run)
+## One-week Whisper trial (branch `claude/project-thread-ynvsj6`, not merged; file delivered 2026-12-22, not yet run): newest, holds the glass look too, base new work here
 
-Amber, 22 Dec: "let try whisper for a week". Built on 64f7e8c (what the Mac runs), so it does NOT hold fix 4 (`8wgzxn` 9550a96):
-whoever builds the next install file must merge this branch first, or the trial's safety net goes. Whisper (Turbo, English) is
+Amber, 22 Dec: "let try whisper for a week". `8wgzxn` 4446f30 (calmer and glass looks) is merged in, and `8wgzxn` holds the trial's 5abf7d5, so either file keeps both.
+Whisper (Turbo, English) is
 whisper.cpp through Settings' existing engine. New: Apple listens whenever Whisper isn't set up or fails (10 minute rest, one line in
 tasks-problems.log), and every utterance adds a line to `~/.config/atticus/hearing.jsonl` (engine, seconds, wait, words; dictated words
 left out). Wake word and Meeting Copilot stay Apple. Files: `whisper-trial/Start F.R.I.D.A.Y Whisper Week.command` and `Go Back To Apple
 Hearing.command` in the project files. Review on 29 Dec: compare hearing.jsonl with routes.jsonl from 3 to 22 Dec (about 20 of 80 asks
 had a wrong word), then she decides: keep or go back.
 
-## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; fixes 1 to 3 installed 2026-12-22 14:54): newest, base new work here
+## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; fixes 1 to 3 installed 2026-12-22 14:54, fix 4 and the glass look not yet): the looks
 
 Amber's list of 22 Dec: repeated information, visual clutter, things that look broken. Each fix is agreed with Amber before it is made.
 
@@ -40,8 +40,24 @@ normal (a test makes every new pause reason in Atticus.swift pick a side). `over
 reports the whole window's words. Test file: `Test F.R.I.D.A.Y Each Thing Once.command` (project files, declutter/), covers fixes 1 to 3. The two
 earlier test files now fail on this branch, because they count six health lines. 36 of 36 mutations caught. Also fixed: a test in
 test_fix_flow that failed about one run in four because its thread started before its setting was in place.
-Known, for the visual clutter step: with every panel full, the window scrolls by about 50 px at 1249x818 (it did before, too).
-Still to agree: the visual clutter.
+
+Fix 4, the calmer look (agreed 22 Dec: "keep every panel but do not change anything with reactor"): orange is only for the reactor, the
+next event and a health warning; red still means a problem. No panel borders or lines under titles, no words under 12 px outside the
+reactor. An empty panel says so beside its title and takes one line
+(`feedN`, `running`, `waitingN`, `todayN`), and the lower rows are only as tall as what they hold. MARKETS wraps into rows and turns to the next
+every 8 s (`tapeTurn()`), so a price is whole or not there; it waits while hidden or pointed at. Gone too: the progress bars in Today and
+the TALK word. With every panel full nothing scrolls at 1249x818, 1410x818 or 1410x880. The reactor's code is pinned by a hash in
+`test_the_reactor_is_untouched`: changing it needs Amber's yes. Test file: `Test F.R.I.D.A.Y Calm Look.command`, covers fixes 1 to 4.
+31 of 31 mutations caught. Not installed yet. That was the last item on Amber's list.
+
+Glass look (Amber, 22 Dec: "glassy apple style", with "its own warm glow" behind it, reactor unchanged). `ui/control.html`: see-through
+panels with a 20 px corner and a bright rim over one still, soft glow (`body::before`). There is no `backdrop-filter`: the glow is already
+soft, so the panels look frosted without costing her 8 GB Mac a blur on every frame. The Activity panel is solid because it opens over
+others. The system font, and words in normal capitals; the reactor's words keep their capitals and monospace. `control.solid(true)`, sent
+by Swift with every refresh, makes panels solid when Reduce transparency is on. `CalmLook` measures every word against the brightest dot
+behind it (4.5 to 1 at least) at three window sizes. The window's picture now reports `glass` and `solid`. 31 of 31 mutations caught.
+Its file, "Test F.R.I.D.A.Y Glass Look.command", replaces "Calm Look" (never run). Not installed yet.
+The one-week Whisper trial (`claude/project-thread-ynvsj6`, 5abf7d5) is merged in, so this file installs both and neither undoes the other.
 
 
 ## Phase 3, step 4: Overview panel, since reduced to Health by declutter fix 3 above (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-22 13:32)

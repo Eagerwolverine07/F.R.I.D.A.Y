@@ -87,7 +87,7 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(PAGE.count('<line x1'), PAGE.count('<line x1'))
         self.assertIn('id="spec"', PAGE); self.assertNotIn("setAttribute('d'", PAGE)   # the outer ring itself never bends
         self.assertIn("prefers-reduced-motion: reduce)').matches", PAGE)
-        for field in ('r.you', 'plain(r.friday)', 'live.heard', 'plain(live.answer)', 'cap(t.title)', 'cap(f.title)', 'cap(r.title)', 'f.sub', 'g.label', 'q.name'):
+        for field in ('r.you', 'plain(r.friday)', 'live.heard', 'plain(live.answer)', 'cap(t.title)', 'cap(f.title)', 'cap(r.title)', 'f.sub', 'cap(g.label.toLowerCase())', 'q.name'):
             self.assertIn('esc(' + field + ')', PAGE)   # every word from her data is escaped (the page tests run it too)
         self.assertIn("$('song').textContent = m.title", PAGE)   # the song goes in as plain text, which needs no escaping
 
@@ -108,7 +108,7 @@ class WiringTests(unittest.TestCase):
         self.assertIn('.layer{position:absolute;inset:0;width:100%;height:100%;will-change:transform}', PAGE)
         self.assertNotIn('<g class="r1">', PAGE)
         self.assertIn('if (wave.still || document.body.classList.contains(\'paused\')) { wave.running = false; return }', PAGE)
-        self.assertIn('body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}', PAGE); self.assertIn('pause(on)', PAGE)
+        self.assertIn('body.paused .layer,body.paused .pill i{animation-play-state:paused}', PAGE); self.assertIn('pause(on)', PAGE)
         room = SWIFT[SWIFT.index('final class ControlRoom'):SWIFT.index('let app = App()')]
         for piece in ('windowDidChangeOcclusionState', 'windowDidMiniaturize', 'p.qualityOfService = .background', 'withTimeInterval: 5,'):
             self.assertIn(piece, room)

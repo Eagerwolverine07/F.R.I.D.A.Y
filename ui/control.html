@@ -5,42 +5,49 @@
      control.live(kind, text) and control.pause(on). Every number comes from atticus.py --control-state (album art too, as a data: picture);
      nothing here reaches the network. Now Playing's buttons post {music}; the app runs atticus.py --music. -->
 <style>
-:root{--bg:#0e0907;--panel:#170e0a;--well:#120b08;--track:#2a1910;--rule:#4a2a18;--edge:#8a4a22;--glow:#ff8a3d;--gold:#ffb454;--rose:#ff4f6d;--up:#4fd18b;--text:#fbe9d8;--soft:#c99a7c;--dim:#a87454}
+:root{--bg:#0e0907;--panel:rgba(255,255,255,.085);--well:rgba(255,255,255,.07);--press:rgba(255,255,255,.13);--track:rgba(255,255,255,.16);--rule:rgba(255,255,255,.14);--edge:rgba(255,255,255,.2);--solid:#1d191c;--glow:#ff8a3d;--gold:#ffb454;--rose:#ff7a92;--up:#30d158;--text:#fff;--soft:rgba(255,255,255,.8);--dim:rgba(255,255,255,.66)}   /* orange (glow, gold) is for the reactor and for what needs her eye, and nothing else (Amber, 22 Dec) */
 *{box-sizing:border-box}
-html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:"SF Mono",Menlo,ui-monospace,monospace;-webkit-user-select:none}
+html{background:var(--bg)}html,body{margin:0;min-height:100%;color:var(--text);font-family:-apple-system,"SF Pro Text",Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-user-select:none}
 body{overflow-x:hidden;overflow-y:auto}
+/* The warm glow behind the glass, drawn once and never animated. Because it is already soft, a see-through panel over it looks
+   frosted with no blur to work out, which would cost her Mac on every frame. */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(54vw 45vh at 50% 27%,rgba(214,108,40,.40),transparent 74%),radial-gradient(46vw 60vh at 4% 96%,rgba(150,64,40,.40),transparent 74%),radial-gradient(48vw 64vh at 98% 4%,rgba(86,74,130,.44),transparent 74%),radial-gradient(40vw 52vh at 92% 100%,rgba(60,80,130,.32),transparent 74%),#0d0b0d}
+/* The bright rim of the glass: strongest top left and bottom right, as if lit from above */
+section::before,.chip::before,.pill::before,form::before,.btn::before,.mbtn::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;background:linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.1) 32%,rgba(255,255,255,.06) 62%,rgba(255,255,255,.34));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.pill.warn::before{background:var(--rose)}
+/* System Settings > Accessibility > Reduce transparency: solid panels, plain background */
+body.solid{--panel:#1d191c;--well:#2a2528;--press:#3a3438}body.solid::before{background:#0d0b0d}
 .wrap{min-height:100vh;display:flex;flex-direction:column}
-main{flex:1;padding:12px 22px;display:flex;flex-direction:column;gap:12px;min-width:0}
-.disp{font-family:"Avenir Next Condensed","Avenir Next","Helvetica Neue",sans-serif;font-weight:600}
+main{flex:1;padding:9px 22px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.disp{font-weight:600}
 header{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;gap:14px}
 .brand{display:flex;align-items:center;gap:14px;justify-self:start;min-width:0}
-.brand b{font-size:20px;letter-spacing:5px;color:var(--gold);font-weight:600}.brand small{display:block;font-size:10px;letter-spacing:4px;color:var(--dim)}
-.pill{display:flex;align-items:center;gap:8px;border:1px solid var(--edge);border-radius:20px;padding:7px 14px;font-size:11px;letter-spacing:2px;color:var(--gold);white-space:nowrap}
-.pill i{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;animation:blink 1.6s steps(1) infinite}
-.pill.warn{color:var(--rose);border-color:var(--rose)}
+.brand b{font-size:20px;letter-spacing:5px;color:var(--text);font-weight:600}.brand small{display:block;font-size:12px;color:var(--dim)}
+.pill{position:relative;display:flex;align-items:center;gap:8px;background:var(--press);border-radius:99px;padding:8px 15px;font-size:13px;color:var(--soft);white-space:nowrap}
+.pill i{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}.pill.ok i{background:var(--up)}
+.pill.warn{color:var(--rose)}.pill.warn i{animation:blink 1.6s steps(1) infinite}
 .clockbox{justify-self:center;display:flex;flex-direction:column;align-items:center}
-#date{font-size:11px;letter-spacing:4px;color:var(--dim)}
-#clock{font-size:34px;letter-spacing:4px;color:var(--gold);line-height:1.05;position:relative}
-#ampm{position:absolute;left:100%;bottom:5px;margin-left:8px;font-size:16px;letter-spacing:2px}
-.chips{display:flex;gap:10px;justify-self:end;min-width:0;font-size:12px;color:var(--soft);letter-spacing:1px}
-.chip{border:1px solid var(--rule);border-radius:6px;padding:7px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}.chip b{font-weight:400;color:var(--text)}
-.tape-box{display:flex;align-items:center;gap:14px;border:1px solid var(--rule);border-radius:6px;background:var(--well);height:30px;padding-left:14px;overflow:hidden;font-size:12px}
-.tape-box>span{flex:none;font-size:11px;letter-spacing:3px;color:var(--gold)}.tape-box>em{flex:none;font-style:normal;font-size:10px;letter-spacing:2px;color:var(--dim);padding:0 14px;border-left:1px solid var(--rule)}
-.tape-win{flex:1;min-width:0;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 3%,#000 97%,transparent)}
-.tape{display:inline-flex;gap:34px;padding-right:34px;white-space:nowrap;animation:tape 90s linear infinite;will-change:transform}
-.tape-win:hover .tape{animation-play-state:paused}
-.grp{display:inline-flex;align-items:center;gap:22px}.grp>b{font-weight:400;font-size:10px;letter-spacing:3px;color:#1a0f0a;background:var(--gold);border-radius:3px;padding:2px 7px}
-.q{display:inline-flex;gap:7px;align-items:baseline}.q s{text-decoration:none;color:var(--text);letter-spacing:1px}.q u{text-decoration:none;color:var(--soft)}.q .up{color:var(--up)}.q .down{color:var(--rose)}
+#date{font-size:13px;color:var(--dim)}
+#clock{font-size:34px;color:var(--text);line-height:1.05;position:relative}
+#ampm{position:absolute;left:100%;bottom:5px;margin-left:8px;font-size:16px}
+.chips{display:flex;gap:10px;justify-self:end;min-width:0;font-size:13px;color:var(--soft)}
+.chip{position:relative;background:var(--press);border-radius:99px;padding:8px 15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}.chip b{font-weight:400;color:var(--text)}
+.tape-box{display:flex;align-items:center;gap:14px;border-radius:99px;height:32px;padding:0 18px;overflow:hidden;font-size:13px}
+.tape-box>span,.tape-box>em{flex:none;font-style:normal;color:var(--dim)}
+/* Prices wrap into rows of the bar's own height and one row shows at a time, so a price is on screen whole or not at all */
+.tape-win{flex:1;min-width:0;height:30px;overflow:hidden}
+.tape{display:flex;flex-wrap:wrap;column-gap:24px;white-space:nowrap;transition:transform .5s ease}
+.q{display:inline-flex;gap:7px;align-items:center;height:30px}.q b{font-weight:400;color:var(--dim);margin-right:7px}.q s{text-decoration:none;color:var(--text)}.q u{text-decoration:none;color:var(--soft)}.q .up{color:var(--up)}.q .down{color:var(--rose)}
 .row3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
 .ov{grid-column:span 2}
-.ov-health{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:10px;font-size:12px;align-items:baseline}
-.ov-health em{font-style:normal;font-size:11px;letter-spacing:1px;color:var(--dim);white-space:nowrap}.ov-health span{color:var(--text);min-width:0;padding-left:13px;overflow-wrap:anywhere}   /* a long line wraps: a fault that ends in "…" hides the part that matters */
+.ov-health{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:8px 10px;font-size:13px;align-items:baseline}
+.ov-health em{font-style:normal;color:var(--dim);white-space:nowrap}.ov-health span{color:var(--text);min-width:0;padding-left:13px;overflow-wrap:anywhere}   /* a long line wraps: a fault that ends in "…" hides the part that matters */
 .ov-health i{display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 7px 0 -13px;background:var(--rule);vertical-align:1px}
 .ov-health .ok i{background:var(--up)}.ov-health .warn i{background:var(--gold)}.ov-health .bad i{background:var(--rose)}.ov-health .bad{color:var(--rose)}
-.r1{flex:1.3 1 auto}.r2{flex:1 1 auto}.r3{flex:.9 1 auto}
-section{border:1px solid var(--edge);border-radius:6px;background:var(--panel);padding:12px 16px;min-width:0}
-h2{margin:0 0 10px;font-size:13px;font-weight:400;letter-spacing:4px;color:var(--gold);border-bottom:1px solid var(--rule);padding-bottom:7px;display:flex;justify-content:space-between;align-items:center}
-h2 small{font-size:11px;letter-spacing:2px;color:var(--soft)}h2 small.hot{color:var(--rose)}
+.r1{flex:1 1 auto}.r2,.r3{flex:0 0 auto}   /* the lower rows are only as tall as what they hold; the conversation gets the rest */
+section{position:relative;border-radius:20px;background:var(--panel);padding:10px 16px;min-width:0;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+h2{margin:0 0 8px;font-size:15px;font-weight:600;color:var(--text);display:flex;justify-content:space-between;align-items:center;gap:10px}
+h2 small{font-size:13px;font-weight:400;color:var(--dim)}h2 small.hot{color:var(--rose)}
 .ico{display:flex;flex:none}.ico svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .stack{display:flex;flex-direction:column;gap:8px}
 .center{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-width:0}
@@ -50,124 +57,123 @@ h2 small{font-size:11px;letter-spacing:2px;color:var(--soft)}h2 small.hot{color:
 .core{animation:pulse 2.4s ease-in-out infinite}.lvl{animation:pulse 3s ease-in-out infinite}
 body.busy .r3l{animation-duration:3s}body.busy .r2bl{animation-duration:2s}
 body.hear .lvl,body.talk .lvl{animation-duration:.5s}body.talk .core{animation-duration:.8s}
-#mode{font-size:16px;letter-spacing:10px;margin-right:-10px;color:var(--gold)}
-#hint{font-size:10px;letter-spacing:2px;color:var(--dim)}
+/* the reactor and its words keep their own look, whatever the panels do (Amber, 22 Dec: "do not change anything with reactor") */
+#mode,#hint{font-family:"SF Mono",Menlo,ui-monospace,monospace}
+#mode{font-size:16px;letter-spacing:10px;margin-right:-10px;color:#ffb454}
+#hint{font-size:10px;letter-spacing:2px;color:#a87454}
 /* the transcript keeps its size: the box scrolls, it never pushes the row taller */
 .tbox{display:flex;flex-direction:column}
 .scroll{flex:1 1 0;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--edge) transparent;padding-right:4px}
 .scroll::-webkit-scrollbar{width:6px}.scroll::-webkit-scrollbar-thumb{background:var(--edge);border-radius:3px}
-.talk-log{display:flex;flex-direction:column;gap:9px;font-size:12px;line-height:1.5}.talk-log p{margin:0}#live:not(:empty){margin-top:9px}
+.talk-log{display:flex;flex-direction:column;gap:8px;font-size:13px;line-height:1.45}.talk-log p{margin:0}#live:not(:empty){margin-top:9px}
 .you{color:var(--soft)}.fri{color:var(--text)}
-.item{display:flex;gap:12px;align-items:flex-start;padding:7px 10px;border:1px solid var(--track);border-radius:6px;background:var(--well)}
-.item .ico{margin-top:2px}.item div{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
-.item b{font-weight:400;font-size:13px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.item span{font-size:11px;color:var(--soft)}
-.tag{font-size:10px;letter-spacing:2px;border:1px solid currentColor;border-radius:3px;padding:1px 5px;white-space:nowrap}
-.more{display:block;margin-top:10px;font-size:12px;letter-spacing:2px;text-align:right;color:var(--gold)}
+.item{display:flex;gap:12px;align-items:flex-start;padding:5px 12px;border-radius:12px;background:var(--well)}
+.item .ico{margin-top:2px}.item div{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.item b{font-weight:500;font-size:13px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.item span{font-size:12px;color:var(--soft)}
+.tag{font-size:12px;white-space:nowrap}
 /* Tasks: one compact row per job (two short lines), so the panel fits beside Approvals */
-.cards{display:flex;flex-direction:column;gap:6px}
-.card{border:1px solid var(--track);border-radius:6px;background:var(--well);padding:5px 10px;display:grid;grid-template-columns:16px minmax(0,1fr) auto;column-gap:9px;row-gap:1px;align-items:center;min-width:0}
-.card .ico{color:var(--glow)}.card b{font-weight:400;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.card .st{font-size:10px;letter-spacing:2px;white-space:nowrap}.card .rt{font-size:11px;color:var(--soft);white-space:nowrap}
-.card .low{grid-column:2;font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.more-n{font-size:10px;letter-spacing:2px;color:var(--dim);text-align:right}
+.cards{display:flex;flex-direction:column;gap:4px}
+.card{border-radius:12px;background:var(--well);padding:4px 10px;display:grid;grid-template-columns:16px minmax(0,1fr) auto;column-gap:9px;row-gap:1px;align-items:center;min-width:0}
+.card .ico{color:var(--dim)}.card b{font-weight:500;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .st{font-size:12px;white-space:nowrap}.card .rt{font-size:12px;color:var(--soft);white-space:nowrap}
+.card .low{grid-column:2;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.more-n{font-size:12px;color:var(--dim);text-align:right}
 /* Approvals: what waits for your yes, answered right here exactly as on the task's own card */
 .abox{display:flex;flex-direction:column}
-.appr{border:1px solid var(--rose);border-radius:6px;background:var(--well);padding:6px 10px;display:flex;flex-direction:column;gap:3px;min-width:0}
-.appr .at{display:flex;align-items:center;gap:8px;min-width:0}.appr .at .ico{color:var(--rose)}.appr .at b{flex:1;min-width:0;font-weight:400;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.appr .row{display:flex;align-items:center;gap:8px;min-width:0}.appr .aq{flex:1;min-width:0;font-size:11px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.appr{border-radius:12px;background:rgba(255,107,133,.10);padding:4px 10px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.appr .at{display:flex;align-items:center;gap:8px;min-width:0}.appr .at .ico{color:var(--rose)}.appr .at b{flex:1;min-width:0;font-weight:500;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.appr .row{display:flex;align-items:center;gap:8px;min-width:0}.appr .aq{flex:1;min-width:0;font-size:12px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .appr .ab{flex:none;display:flex;gap:6px}
-.abtn{min-height:22px;padding:0 10px;border:1px solid var(--edge);border-radius:4px;background:transparent;color:var(--text);font:10px "SF Mono",Menlo,monospace;letter-spacing:2px;cursor:pointer}
-.abtn.yes{border-color:var(--up);color:var(--up)}.abtn:hover,.abtn:focus-visible{background:#2a1910;outline:none}
-.limits{margin-top:auto;padding-top:6px;font-size:10px;letter-spacing:1px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.limits b{font-weight:400;color:var(--rose)}
-.when{display:grid;grid-template-columns:62px 12px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:12px}
-.when>span:first-child{color:var(--dim);letter-spacing:1px}.when i{width:8px;height:8px;border-radius:50%}
-.when div{display:flex;flex-direction:column;gap:5px;min-width:0}.when b{font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.when small{font-size:11px;color:var(--soft)}
-.when em{display:block;height:3px;background:var(--track);border-radius:2px}.when em u{display:block;height:3px;border-radius:2px}
-.when>span:last-child{color:var(--soft);font-size:11px;white-space:nowrap}
+.abtn{min-height:22px;padding:0 11px;border:0;border-radius:99px;background:var(--press);color:var(--text);font:12px -apple-system,Inter,system-ui,sans-serif;cursor:pointer}
+.abtn.yes{background:var(--up);color:#04210c;font-weight:600}.abtn:hover,.abtn:focus-visible{filter:brightness(1.25);outline:none}
+.limits{margin-top:auto;padding-top:4px;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.limits b{font-weight:400;color:var(--rose)}
+.when{display:grid;grid-template-columns:64px 12px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:13px}
+.when>span:first-child{color:var(--dim);white-space:nowrap}.when i{width:8px;height:8px;border-radius:50%}
+.when div{display:flex;flex-direction:column;gap:1px;min-width:0}.when b{font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.when small{font-size:12px;color:var(--soft)}
+.when>span:last-child{color:var(--soft);white-space:nowrap}
 .path{display:flex;flex-direction:column;gap:6px}.path .row{display:flex;justify-content:space-between;font-size:12px}.path .row span:first-child{letter-spacing:2px}.path .row span:last-child{color:var(--soft)}
 .bar{height:8px;background:var(--track);border-radius:4px;overflow:hidden}.bar u{display:block;height:100%;border-radius:4px;transition:width .6s}
-.song{font:600 20px "Avenir Next","Helvetica Neue",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.np{display:flex;flex-direction:column}.np h2{margin-bottom:6px}.np-h{display:flex;align-items:center;gap:10px}.np-h svg{width:18px;height:18px;fill:none;stroke:var(--glow);stroke-width:2;stroke-linecap:round}
+.song{font-size:18px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np{display:flex;flex-direction:column}.np h2{margin-bottom:6px}.np-h{display:flex;align-items:center;gap:10px}.np-h svg{width:18px;height:18px;fill:none;stroke:var(--dim);stroke-width:2;stroke-linecap:round}
 .np-row{display:flex;align-items:center;gap:14px;min-width:0}
-.art{flex:none;width:64px;height:64px;border-radius:8px;overflow:hidden;background:var(--track);display:flex;align-items:center;justify-content:center}
+.art{flex:none;width:64px;height:64px;border-radius:12px;overflow:hidden;background:var(--track);display:flex;align-items:center;justify-content:center}
 .art img{width:100%;height:100%;object-fit:cover;display:none}.art.has img{display:block}.art.has svg{display:none}
 .art svg{width:26px;height:26px;fill:none;stroke:var(--dim);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .np-txt{flex:1;min-width:0}
 .np-ctl{flex:none;display:flex;align-items:center;gap:8px}
-.mbtn{width:44px;height:44px;border-radius:50%;border:0;background:#1f140f;color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.mbtn{position:relative;width:44px;height:44px;border-radius:50%;border:0;background:var(--press);color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
 .mbtn svg{width:16px;height:16px;fill:currentColor;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .mbtn #pauseIcon,.mbtn.on #playIcon{display:none}.mbtn.on #pauseIcon{display:block}
-.mbtn.big{width:52px;height:52px;background:transparent;border:2px solid var(--gold);box-shadow:0 0 16px rgba(255,180,84,.25)}.mbtn.big svg{width:20px;height:20px}
-.mbtn:hover,.mbtn:focus-visible{background:#2a1910;outline:none}.mbtn:active{transform:scale(.95)}
-.seek{position:relative;margin-top:8px;padding:6px 0;cursor:pointer}.seek .bar{height:5px}
-#knob{position:absolute;top:50%;left:0;width:13px;height:13px;margin:-6.5px 0 0 -6.5px;border-radius:50%;background:var(--text);border:2px solid var(--gold);box-shadow:0 0 10px rgba(255,180,84,.6)}
+.mbtn.big{width:52px;height:52px;background:var(--edge)}.mbtn.big svg{width:20px;height:20px}
+.mbtn:hover,.mbtn:focus-visible{background:rgba(255,255,255,.3);outline:none}.mbtn:active{transform:scale(.95)}
+.seek{position:relative;margin-top:3px;padding:5px 0;cursor:pointer}.seek .bar{height:5px}
+#knob{position:absolute;top:50%;left:0;width:13px;height:13px;margin:-6.5px 0 0 -6.5px;border-radius:50%;background:var(--text);border:2px solid var(--soft)}
 .times{display:flex;justify-content:space-between;margin-top:2px}
-.muted{font-size:12px;letter-spacing:2px;color:var(--soft)}.small{font-size:11px;color:var(--dim)}
-.empty{color:var(--dim);font-size:12px}
-form{flex:none;margin-top:10px;display:flex;align-items:center;gap:10px;border:1px solid var(--glow);border-radius:22px;padding:0 16px;height:40px;background:var(--well);box-shadow:0 0 18px rgba(255,138,61,.15)}
-form label{font-size:12px;letter-spacing:3px;color:var(--gold);white-space:nowrap}
-input{flex:1;min-width:0;background:transparent;border:0;outline:none;color:var(--text);font:13px "SF Mono",Menlo,monospace;letter-spacing:1px}input::placeholder{color:var(--dim)}
+.muted{font-size:13px;color:var(--soft)}.small{font-size:12px;color:var(--dim)}
+.empty{color:var(--dim);font-size:13px}
+form{flex:none;margin-top:10px;display:flex;align-items:center;gap:10px;position:relative;border-radius:99px;padding:0 17px;height:40px;background:var(--press)}form:focus-within{background:var(--edge)}
+input{flex:1;min-width:0;background:transparent;border:0;outline:none;color:var(--text);font:14px -apple-system,Inter,system-ui,sans-serif}input::placeholder{color:var(--dim)}
 .fbox{display:flex;flex-direction:column}.fbox .btns{margin-top:auto;display:flex;gap:8px;justify-content:flex-end}.fbox .stack{margin-bottom:10px}
-.btn{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 14px;border:1px solid var(--edge);border-radius:6px;background:transparent;color:var(--text);font:11px "SF Mono",Menlo,monospace;letter-spacing:2px;cursor:pointer}.btn .ico{color:var(--gold)}
-.btn:hover,.btn:focus-visible{border-color:var(--glow);outline:none}
-.pill{cursor:pointer}.pill:hover,.pill:focus-visible{background:#2a1910;outline:none}
+.btn{position:relative;display:flex;align-items:center;gap:8px;min-height:34px;padding:0 14px;border:0;border-radius:99px;background:var(--press);color:var(--text);font:13px -apple-system,Inter,system-ui,sans-serif;white-space:nowrap;cursor:pointer}.btn .ico{color:var(--dim)}
+.btn:hover,.btn:focus-visible{background:var(--edge);outline:none}
+.pill{cursor:pointer}.pill:hover,.pill:focus-visible{background:var(--edge);outline:none}
 /* Activity & logs: the last day in one list, over the panels; Esc or CLOSE puts the panels back */
-.actv{position:fixed;top:64px;left:22px;right:22px;bottom:14px;z-index:5;display:flex;flex-direction:column;box-shadow:0 0 40px rgba(0,0,0,.7)}
+.actv{position:fixed;top:64px;left:22px;right:22px;bottom:14px;z-index:5;display:flex;flex-direction:column;background:var(--solid);box-shadow:0 0 40px rgba(0,0,0,.7)}   /* it covers the other panels, so it is solid: words over words would not read */
 .actv[hidden]{display:none}
 .actv h2 .af{display:flex;gap:6px;align-items:center}
-.fbtn{min-height:22px;padding:0 9px;border:1px solid var(--rule);border-radius:4px;background:transparent;color:var(--soft);font:10px "SF Mono",Menlo,monospace;letter-spacing:2px;cursor:pointer}
-.fbtn.on{border-color:var(--gold);color:var(--gold)}.fbtn:hover,.fbtn:focus-visible{background:#2a1910;outline:none}
+.fbtn{min-height:24px;padding:0 11px;border:0;border-radius:99px;background:var(--press);color:var(--soft);font:12px -apple-system,Inter,system-ui,sans-serif;cursor:pointer}
+.fbtn.on{background:rgba(255,255,255,.85);color:#111}.fbtn:hover,.fbtn:focus-visible{filter:brightness(1.25);outline:none}
 .act{display:grid;grid-template-columns:48px 86px minmax(0,1fr);gap:10px;align-items:baseline;padding:5px 4px;border-bottom:1px solid var(--track);font-size:12px}
 .act>span:first-child{color:var(--dim)}.act .tag{justify-self:start}.act div{min-width:0}.act b{font-weight:400;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.act em{font-style:normal;display:block;font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act em{font-style:normal;display:block;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .act.bad b{color:var(--rose)}.act.warn b{color:var(--gold)}.act.ok .tag{color:var(--up)}
 @keyframes spin{to{transform:rotate(360deg)}}@keyframes pulse{0%,100%{opacity:.85;transform:scale(1)}50%{opacity:1;transform:scale(1.08)}}
-@keyframes blink{50%{opacity:0}}@keyframes tape{to{transform:translateX(-50%)}}
-body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}
-@media (prefers-reduced-motion:reduce){.layer,.tape,.pill i{animation:none}}
+@keyframes blink{50%{opacity:0}}
+body.paused .layer,body.paused .pill i{animation-play-state:paused}
+@media (prefers-reduced-motion:reduce){.layer,.pill i{animation:none}.tape{transition:none}}
 </style></head>
 <body class="standby">
 <div class="wrap">
 <main>
 <header>
 <div class="brand"><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="none" stroke="#ff8a3d" stroke-width="2" stroke-dasharray="10 5 3 5"/><circle cx="20" cy="20" r="11" fill="none" stroke="#c2652a" stroke-width="1.5"/><circle cx="20" cy="20" r="5" fill="#ffd38a"/></svg>
-<div><b class="disp">F.R.I.D.A.Y.</b><small>CONTROL ROOM</small></div>
-<div class="pill" id="status" role="button" tabindex="0" title="Activity &amp; logs"><i></i><span id="statusText">CHECKING…</span></div></div>
+<div><b class="disp">F.R.I.D.A.Y.</b><small>Control Room</small></div>
+<div class="pill" id="status" role="button" tabindex="0" title="Activity &amp; logs"><i></i><span id="statusText">Checking…</span></div></div>
 <div class="clockbox"><span id="date"></span><span class="disp" id="clock">--:--:--<span id="ampm"></span></span></div>
-<div class="chips"><span class="chip" id="wchip">WEATHER –</span></div>
+<div class="chips"><span class="chip" id="wchip">Weather –</span></div>
 </header>
-<section class="tape-box" aria-label="Markets"><span>MARKETS</span><div class="tape-win"><div class="tape" id="tape"><span class="empty">LOADING PRICES…</span></div></div><em id="marketsAt">–</em></section>
+<section class="tape-box" aria-label="Markets"><span>Markets</span><div class="tape-win"><div class="tape" id="tape"><span class="empty">Loading prices…</span></div></div><em id="marketsAt">–</em></section>
 <div class="row3 r1">
-<section class="tbox"><h2>TRANSCRIPT</h2><div class="scroll" id="talkBox"><div class="talk-log" id="talk"><p class="empty">Nothing yet today.</p></div><div class="talk-log" id="live"></div></div>
-<form id="ask"><label class="disp" for="text">TALK</label><input id="text" placeholder="Type a message…" autocomplete="off"></form></section>
+<section class="tbox"><h2>Transcript</h2><div class="scroll" id="talkBox"><div class="talk-log" id="talk"><p class="empty">Nothing yet today.</p></div><div class="talk-log" id="live"></div></div>
+<form id="ask"><input id="text" aria-label="Type a message" placeholder="Type a message…" autocomplete="off"></form></section>
 <div class="center">
 <div class="reactor" aria-hidden="true"><svg class="layer base" viewBox="0 0 520 520"><circle cx="260" cy="260" r="246" fill="none" stroke="#8a4a22" stroke-width="1" stroke-dasharray="2 9"/>
 
 <path d="M 260 34 A 226 226 0 0 1 452 140" fill="none" stroke="#ff4f6d" stroke-width="3"/></svg><svg class="layer spec" id="spec" viewBox="0 0 520 520" stroke="#ffb454" stroke-width="2.5" stroke-linecap="round"><line x1="260.0" y1="24.0" x2="260.0" y2="24.0"/><line x1="275.4" y1="24.5" x2="275.4" y2="24.5"/><line x1="290.8" y1="26.0" x2="290.8" y2="26.0"/><line x1="306.0" y1="28.5" x2="306.0" y2="28.5"/><line x1="321.1" y1="32.0" x2="321.1" y2="32.0"/><line x1="335.9" y1="36.5" x2="335.9" y2="36.5"/><line x1="350.3" y1="42.0" x2="350.3" y2="42.0"/><line x1="364.4" y1="48.3" x2="364.4" y2="48.3"/><line x1="378.0" y1="55.6" x2="378.0" y2="55.6"/><line x1="391.1" y1="63.8" x2="391.1" y2="63.8"/><line x1="403.7" y1="72.8" x2="403.7" y2="72.8"/><line x1="415.6" y1="82.6" x2="415.6" y2="82.6"/><line x1="426.9" y1="93.1" x2="426.9" y2="93.1"/><line x1="437.4" y1="104.4" x2="437.4" y2="104.4"/><line x1="447.2" y1="116.3" x2="447.2" y2="116.3"/><line x1="456.2" y1="128.9" x2="456.2" y2="128.9"/><line x1="464.4" y1="142.0" x2="464.4" y2="142.0"/><line x1="471.7" y1="155.6" x2="471.7" y2="155.6"/><line x1="478.0" y1="169.7" x2="478.0" y2="169.7"/><line x1="483.5" y1="184.1" x2="483.5" y2="184.1"/><line x1="488.0" y1="198.9" x2="488.0" y2="198.9"/><line x1="491.5" y1="214.0" x2="491.5" y2="214.0"/><line x1="494.0" y1="229.2" x2="494.0" y2="229.2"/><line x1="495.5" y1="244.6" x2="495.5" y2="244.6"/><line x1="496.0" y1="260.0" x2="496.0" y2="260.0"/><line x1="495.5" y1="275.4" x2="495.5" y2="275.4"/><line x1="494.0" y1="290.8" x2="494.0" y2="290.8"/><line x1="491.5" y1="306.0" x2="491.5" y2="306.0"/><line x1="488.0" y1="321.1" x2="488.0" y2="321.1"/><line x1="483.5" y1="335.9" x2="483.5" y2="335.9"/><line x1="478.0" y1="350.3" x2="478.0" y2="350.3"/><line x1="471.7" y1="364.4" x2="471.7" y2="364.4"/><line x1="464.4" y1="378.0" x2="464.4" y2="378.0"/><line x1="456.2" y1="391.1" x2="456.2" y2="391.1"/><line x1="447.2" y1="403.7" x2="447.2" y2="403.7"/><line x1="437.4" y1="415.6" x2="437.4" y2="415.6"/><line x1="426.9" y1="426.9" x2="426.9" y2="426.9"/><line x1="415.6" y1="437.4" x2="415.6" y2="437.4"/><line x1="403.7" y1="447.2" x2="403.7" y2="447.2"/><line x1="391.1" y1="456.2" x2="391.1" y2="456.2"/><line x1="378.0" y1="464.4" x2="378.0" y2="464.4"/><line x1="364.4" y1="471.7" x2="364.4" y2="471.7"/><line x1="350.3" y1="478.0" x2="350.3" y2="478.0"/><line x1="335.9" y1="483.5" x2="335.9" y2="483.5"/><line x1="321.1" y1="488.0" x2="321.1" y2="488.0"/><line x1="306.0" y1="491.5" x2="306.0" y2="491.5"/><line x1="290.8" y1="494.0" x2="290.8" y2="494.0"/><line x1="275.4" y1="495.5" x2="275.4" y2="495.5"/><line x1="260.0" y1="496.0" x2="260.0" y2="496.0"/><line x1="244.6" y1="495.5" x2="244.6" y2="495.5"/><line x1="229.2" y1="494.0" x2="229.2" y2="494.0"/><line x1="214.0" y1="491.5" x2="214.0" y2="491.5"/><line x1="198.9" y1="488.0" x2="198.9" y2="488.0"/><line x1="184.1" y1="483.5" x2="184.1" y2="483.5"/><line x1="169.7" y1="478.0" x2="169.7" y2="478.0"/><line x1="155.6" y1="471.7" x2="155.6" y2="471.7"/><line x1="142.0" y1="464.4" x2="142.0" y2="464.4"/><line x1="128.9" y1="456.2" x2="128.9" y2="456.2"/><line x1="116.3" y1="447.2" x2="116.3" y2="447.2"/><line x1="104.4" y1="437.4" x2="104.4" y2="437.4"/><line x1="93.1" y1="426.9" x2="93.1" y2="426.9"/><line x1="82.6" y1="415.6" x2="82.6" y2="415.6"/><line x1="72.8" y1="403.7" x2="72.8" y2="403.7"/><line x1="63.8" y1="391.1" x2="63.8" y2="391.1"/><line x1="55.6" y1="378.0" x2="55.6" y2="378.0"/><line x1="48.3" y1="364.4" x2="48.3" y2="364.4"/><line x1="42.0" y1="350.3" x2="42.0" y2="350.3"/><line x1="36.5" y1="335.9" x2="36.5" y2="335.9"/><line x1="32.0" y1="321.1" x2="32.0" y2="321.1"/><line x1="28.5" y1="306.0" x2="28.5" y2="306.0"/><line x1="26.0" y1="290.8" x2="26.0" y2="290.8"/><line x1="24.5" y1="275.4" x2="24.5" y2="275.4"/><line x1="24.0" y1="260.0" x2="24.0" y2="260.0"/><line x1="24.5" y1="244.6" x2="24.5" y2="244.6"/><line x1="26.0" y1="229.2" x2="26.0" y2="229.2"/><line x1="28.5" y1="214.0" x2="28.5" y2="214.0"/><line x1="32.0" y1="198.9" x2="32.0" y2="198.9"/><line x1="36.5" y1="184.1" x2="36.5" y2="184.1"/><line x1="42.0" y1="169.7" x2="42.0" y2="169.7"/><line x1="48.3" y1="155.6" x2="48.3" y2="155.6"/><line x1="55.6" y1="142.0" x2="55.6" y2="142.0"/><line x1="63.8" y1="128.9" x2="63.8" y2="128.9"/><line x1="72.8" y1="116.3" x2="72.8" y2="116.3"/><line x1="82.6" y1="104.4" x2="82.6" y2="104.4"/><line x1="93.1" y1="93.1" x2="93.1" y2="93.1"/><line x1="104.4" y1="82.6" x2="104.4" y2="82.6"/><line x1="116.3" y1="72.8" x2="116.3" y2="72.8"/><line x1="128.9" y1="63.8" x2="128.9" y2="63.8"/><line x1="142.0" y1="55.6" x2="142.0" y2="55.6"/><line x1="155.6" y1="48.3" x2="155.6" y2="48.3"/><line x1="169.7" y1="42.0" x2="169.7" y2="42.0"/><line x1="184.1" y1="36.5" x2="184.1" y2="36.5"/><line x1="198.9" y1="32.0" x2="198.9" y2="32.0"/><line x1="214.0" y1="28.5" x2="214.0" y2="28.5"/><line x1="229.2" y1="26.0" x2="229.2" y2="26.0"/><line x1="244.6" y1="24.5" x2="244.6" y2="24.5"/></svg><svg class="layer r1l" viewBox="0 0 520 520"><path id="wave" d="M 486 260 A 226 226 0 1 1 34 260 A 226 226 0 1 1 486 260" fill="none" stroke="#ff8a3d" stroke-width="10" stroke-dasharray="34 22 8 22"/></svg><svg class="layer r2l" viewBox="0 0 520 520"><circle cx="260" cy="260" r="196" fill="none" stroke="#c2652a" stroke-width="2" stroke-dasharray="1 7"/><circle cx="260" cy="260" r="182" fill="none" stroke="#ff8a3d" stroke-width="6" stroke-dasharray="60 30"/></svg><svg class="layer r3l" viewBox="0 0 520 520"><circle cx="260" cy="260" r="150" fill="none" stroke="#ffb454" stroke-width="1.5" stroke-dasharray="90 18 4 18"/></svg><svg class="layer still" viewBox="0 0 520 520"><circle cx="260" cy="260" r="100" fill="#1f120c" stroke="#8a4a22" stroke-width="1"/></svg><svg class="layer lvl" viewBox="0 0 520 520"><line x1="260.0" y1="156.0" x2="260.0" y2="142.0" stroke="#ff4f6d" stroke-width="3" stroke-linecap="round"/><line x1="270.9" y1="156.6" x2="272.8" y2="138.4" stroke="#ff4f6d" stroke-width="3" stroke-linecap="round"/><line x1="281.6" y1="158.3" x2="285.4" y2="140.6" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="292.1" y1="161.1" x2="295.4" y2="151.0" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="302.3" y1="165.0" x2="305.8" y2="157.2" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="312.0" y1="169.9" x2="320.9" y2="154.5" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="321.1" y1="175.9" x2="329.7" y2="164.1" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="329.6" y1="182.7" x2="335.1" y2="176.6" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="337.3" y1="190.4" x2="351.4" y2="177.7" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="344.1" y1="198.9" x2="361.4" y2="186.3" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="350.1" y1="208.0" x2="366.4" y2="198.6" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="355.0" y1="217.7" x2="365.8" y2="212.9" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="358.9" y1="227.9" x2="370.0" y2="224.2" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="361.7" y1="238.4" x2="370.6" y2="236.5" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="363.4" y1="249.1" x2="371.6" y2="248.3" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="364.0" y1="260.0" x2="386.4" y2="260.0" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="363.4" y1="270.9" x2="384.0" y2="273.0" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="361.7" y1="281.6" x2="375.0" y2="284.4" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="358.9" y1="292.1" x2="372.4" y2="296.5" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="355.0" y1="302.3" x2="371.6" y2="309.7" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="350.1" y1="312.0" x2="366.2" y2="321.3" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="344.1" y1="321.1" x2="350.7" y2="325.9" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="337.3" y1="329.6" x2="345.6" y2="337.1" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="329.6" y1="337.3" x2="340.4" y2="349.3" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="321.1" y1="344.1" x2="328.5" y2="354.3" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="312.0" y1="350.1" x2="322.4" y2="368.0" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="302.3" y1="355.0" x2="311.1" y2="374.7" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="292.1" y1="358.9" x2="297.3" y2="374.8" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="281.6" y1="361.7" x2="283.4" y2="370.1" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="270.9" y1="363.4" x2="272.0" y2="374.4" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="260.0" y1="364.0" x2="260.0" y2="379.4" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="249.1" y1="363.4" x2="248.0" y2="373.7" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="238.4" y1="361.7" x2="235.6" y2="374.7" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="227.9" y1="358.9" x2="221.4" y2="378.9" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="217.7" y1="355.0" x2="210.3" y2="371.6" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="208.0" y1="350.1" x2="200.5" y2="363.1" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="198.9" y1="344.1" x2="189.2" y2="357.5" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="190.4" y1="337.3" x2="181.2" y2="347.5" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="182.7" y1="329.6" x2="176.5" y2="335.2" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="175.9" y1="321.1" x2="167.7" y2="327.1" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="169.9" y1="312.0" x2="150.4" y2="323.3" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="165.0" y1="302.3" x2="149.8" y2="309.1" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="161.1" y1="292.1" x2="152.2" y2="295.0" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="158.3" y1="281.6" x2="139.2" y2="285.7" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="156.6" y1="270.9" x2="137.5" y2="272.9" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="156.0" y1="260.0" x2="139.2" y2="260.0" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="156.6" y1="249.1" x2="146.7" y2="248.1" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="158.3" y1="238.4" x2="148.9" y2="236.4" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="161.1" y1="227.9" x2="149.1" y2="224.0" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="165.0" y1="217.7" x2="156.6" y2="213.9" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="169.9" y1="208.0" x2="148.1" y2="195.4" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="175.9" y1="198.9" x2="158.7" y2="186.4" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="182.7" y1="190.4" x2="173.7" y2="182.3" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="190.4" y1="182.7" x2="181.4" y2="172.7" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="198.9" y1="175.9" x2="190.7" y2="164.6" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="208.0" y1="169.9" x2="200.7" y2="157.2" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="217.7" y1="165.0" x2="214.2" y2="157.2" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="227.9" y1="161.1" x2="223.1" y2="146.4" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="238.4" y1="158.3" x2="234.4" y2="139.4" stroke="#ffb454" stroke-width="3" stroke-linecap="round"/><line x1="249.1" y1="156.6" x2="247.9" y2="144.5" stroke="#ff4f6d" stroke-width="3" stroke-linecap="round"/></svg><svg class="layer still" viewBox="0 0 520 520"><line x1="352.0" y1="260.0" x2="358.0" y2="260.0" stroke="#8a4a22" stroke-width="1"/><line x1="350.6" y1="276.0" x2="356.5" y2="277.0" stroke="#8a4a22" stroke-width="1"/><line x1="346.5" y1="291.5" x2="352.1" y2="293.5" stroke="#8a4a22" stroke-width="1"/><line x1="339.7" y1="306.0" x2="344.9" y2="309.0" stroke="#8a4a22" stroke-width="1"/><line x1="330.5" y1="319.1" x2="335.1" y2="323.0" stroke="#8a4a22" stroke-width="1"/><line x1="319.1" y1="330.5" x2="323.0" y2="335.1" stroke="#8a4a22" stroke-width="1"/><line x1="306.0" y1="339.7" x2="309.0" y2="344.9" stroke="#8a4a22" stroke-width="1"/><line x1="291.5" y1="346.5" x2="293.5" y2="352.1" stroke="#8a4a22" stroke-width="1"/><line x1="276.0" y1="350.6" x2="277.0" y2="356.5" stroke="#8a4a22" stroke-width="1"/><line x1="260.0" y1="352.0" x2="260.0" y2="358.0" stroke="#8a4a22" stroke-width="1"/><line x1="244.0" y1="350.6" x2="243.0" y2="356.5" stroke="#8a4a22" stroke-width="1"/><line x1="228.5" y1="346.5" x2="226.5" y2="352.1" stroke="#8a4a22" stroke-width="1"/><line x1="214.0" y1="339.7" x2="211.0" y2="344.9" stroke="#8a4a22" stroke-width="1"/><line x1="200.9" y1="330.5" x2="197.0" y2="335.1" stroke="#8a4a22" stroke-width="1"/><line x1="189.5" y1="319.1" x2="184.9" y2="323.0" stroke="#8a4a22" stroke-width="1"/><line x1="180.3" y1="306.0" x2="175.1" y2="309.0" stroke="#8a4a22" stroke-width="1"/><line x1="173.5" y1="291.5" x2="167.9" y2="293.5" stroke="#8a4a22" stroke-width="1"/><line x1="169.4" y1="276.0" x2="163.5" y2="277.0" stroke="#8a4a22" stroke-width="1"/><line x1="168.0" y1="260.0" x2="162.0" y2="260.0" stroke="#8a4a22" stroke-width="1"/><line x1="169.4" y1="244.0" x2="163.5" y2="243.0" stroke="#8a4a22" stroke-width="1"/><line x1="173.5" y1="228.5" x2="167.9" y2="226.5" stroke="#8a4a22" stroke-width="1"/><line x1="180.3" y1="214.0" x2="175.1" y2="211.0" stroke="#8a4a22" stroke-width="1"/><line x1="189.5" y1="200.9" x2="184.9" y2="197.0" stroke="#8a4a22" stroke-width="1"/><line x1="200.9" y1="189.5" x2="197.0" y2="184.9" stroke="#8a4a22" stroke-width="1"/><line x1="214.0" y1="180.3" x2="211.0" y2="175.1" stroke="#8a4a22" stroke-width="1"/><line x1="228.5" y1="173.5" x2="226.5" y2="167.9" stroke="#8a4a22" stroke-width="1"/><line x1="244.0" y1="169.4" x2="243.0" y2="163.5" stroke="#8a4a22" stroke-width="1"/><line x1="260.0" y1="168.0" x2="260.0" y2="162.0" stroke="#8a4a22" stroke-width="1"/><line x1="276.0" y1="169.4" x2="277.0" y2="163.5" stroke="#8a4a22" stroke-width="1"/><line x1="291.5" y1="173.5" x2="293.5" y2="167.9" stroke="#8a4a22" stroke-width="1"/><line x1="306.0" y1="180.3" x2="309.0" y2="175.1" stroke="#8a4a22" stroke-width="1"/><line x1="319.1" y1="189.5" x2="323.0" y2="184.9" stroke="#8a4a22" stroke-width="1"/><line x1="330.5" y1="200.9" x2="335.1" y2="197.0" stroke="#8a4a22" stroke-width="1"/><line x1="339.7" y1="214.0" x2="344.9" y2="211.0" stroke="#8a4a22" stroke-width="1"/><line x1="346.5" y1="228.5" x2="352.1" y2="226.5" stroke="#8a4a22" stroke-width="1"/><line x1="350.6" y1="244.0" x2="356.5" y2="243.0" stroke="#8a4a22" stroke-width="1"/></svg><svg class="layer r3l" viewBox="0 0 520 520"><path d="M 273.9 181.2 A 80 80 0 0 1 338.8 273.9" fill="none" stroke="#ff8a3d" stroke-width="7" stroke-linecap="round"/><path d="M 321.3 311.4 A 80 80 0 0 1 208.6 321.3" fill="none" stroke="#ff8a3d" stroke-width="7" stroke-linecap="round"/><path d="M 184.8 287.4 A 80 80 0 0 1 232.6 184.8" fill="none" stroke="#ff8a3d" stroke-width="7" stroke-linecap="round"/></svg><svg class="layer r2bl" viewBox="0 0 520 520"><path d="M 281.9 199.9 A 64 64 0 0 1 320.1 238.1" fill="none" stroke="#ffd38a" stroke-width="3"/><path d="M 320.1 281.9 A 64 64 0 0 1 281.9 320.1" fill="none" stroke="#ffd38a" stroke-width="3"/><path d="M 238.1 320.1 A 64 64 0 0 1 199.9 281.9" fill="none" stroke="#ffd38a" stroke-width="3"/><path d="M 199.9 238.1 A 64 64 0 0 1 238.1 199.9" fill="none" stroke="#ffd38a" stroke-width="3"/></svg><svg class="layer still" viewBox="0 0 520 520"><circle cx="260" cy="260" r="50" fill="#2e190f" stroke="#ff8a3d" stroke-width="1"/></svg><svg class="layer core" viewBox="0 0 520 520"><circle cx="260" cy="260" r="40" fill="#ff7a2f" opacity=".3"/><circle cx="260" cy="260" r="26" fill="#ffd38a"/><circle cx="260" cy="260" r="13" fill="#fff6e8"/></svg></div>
 <div id="mode">STANDING BY</div><div id="hint">SAY “FRIDAY” OR USE YOUR SHORTCUT</div>
 </div>
-<section class="fbox"><h2>LIVE FEED</h2><div class="stack" id="feed"><p class="empty">Nothing yet today.</p></div>
-<div class="btns"><button type="button" class="btn" id="actOpen"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>ACTIVITY &amp; LOGS</button><button type="button" class="btn" data-say="show my briefing"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg></span>LATEST BRIEFING</button></div></section>
+<section class="fbox"><h2>Live Feed <small id="feedN">Nothing yet today.</small></h2><div class="stack" id="feed"></div>
+<div class="btns"><button type="button" class="btn" id="actOpen"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>Activity &amp; Logs</button><button type="button" class="btn" data-say="show my briefing"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg></span>Latest Briefing</button></div></section>
 </div>
 <div class="row3 r2">
-<section><h2>TASKS <small id="running"></small></h2><div class="cards" id="agents"><p class="empty">Nothing running.</p></div></section>
-<section class="abox"><h2>APPROVALS <small id="waitingN"></small></h2><div class="stack" id="approvals" style="gap:6px"><p class="empty">Nothing waiting for your yes.</p></div><div class="limits" id="limits"></div></section>
-<section><h2>TODAY</h2><div class="stack" id="today" style="gap:10px"><p class="empty">Nothing scheduled.</p></div></section>
+<section><h2>Tasks <small id="running">Nothing running.</small></h2><div class="cards" id="agents"></div></section>
+<section class="abox"><h2>Approvals <small id="waitingN">Nothing waiting for your yes.</small></h2><div class="stack" id="approvals" style="gap:5px"></div><div class="limits" id="limits"></div></section>
+<section><h2>Today <small id="todayN">Nothing scheduled.</small></h2><div class="stack" id="today" style="gap:7px"></div></section>
 </div>
-<section class="actv" id="activity" hidden aria-label="Activity and logs"><h2>ACTIVITY &amp; LOGS · LAST 24 HOURS <span class="af" id="actFilters"></span></h2><div class="scroll" id="actList"></div></section>
+<section class="actv" id="activity" hidden aria-label="Activity and logs"><h2>Activity &amp; Logs · Last 24 Hours <span class="af" id="actFilters"></span></h2><div class="scroll" id="actList"></div></section>
 <div class="row3 r3">
-<section class="ov" aria-label="Health"><h2>HEALTH</h2><div class="ov-health" id="ovHealth"></div></section>
-<section class="np"><h2><span class="np-h"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M7 7v10M11 4v16M15 8v8M19 11v2"/></svg>NOW PLAYING</span><small>SPOTIFY</small></h2>
+<section class="ov" aria-label="Health"><h2>Health</h2><div class="ov-health" id="ovHealth"></div></section>
+<section class="np"><h2><span class="np-h"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M7 7v10M11 4v16M15 8v8M19 11v2"/></svg>Now Playing</span><small>Spotify</small></h2>
 <div class="np-row">
 <div class="art"><img id="art" alt="" onerror="this.removeAttribute('src');this.parentElement.classList.remove('has')"><svg id="artNone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
-<div class="np-txt"><div class="song" id="song">Nothing playing</div><div class="muted" id="artist">SAY “PLAY SOME MUSIC”</div></div>
+<div class="np-txt"><div class="song" id="song">Nothing playing</div><div class="muted" id="artist">Say “play some music”</div></div>
 <div class="np-ctl">
 <button type="button" class="mbtn" data-music="previous" aria-label="Previous song"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14"/><path d="M19 5L9 12l10 7z"/></svg></button>
 <button type="button" class="mbtn big" data-music="toggle" id="playBtn" aria-label="Play"><svg id="playIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg><svg id="pauseIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
 <button type="button" class="mbtn" data-music="next" aria-label="Next song"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14"/><path d="M5 5l10 7-10 7z"/></svg></button>
 </div></div>
-<div class="seek" id="seek" title="Click to jump to that point"><div class="bar"><u id="prog" style="width:0;background:#ffb454"></u></div><i id="knob"></i></div>
+<div class="seek" id="seek" title="Click to jump to that point"><div class="bar"><u id="prog" style="width:0;background:var(--soft)"></u></div><i id="knob"></i></div>
 <div class="small times"><span id="at"></span><span id="len"></span></div></section>
 </div>
 </main>
@@ -186,21 +192,21 @@ const plain = s => String(s ?? '').split(/(`[^`\n]+`)/).map((part, i) => i % 2 ?
   .replace(/\*\*(?=\S)([^\n]*?\S)\*\*/g, '$1').replace(/(^|[^\w_])__(?=\S)([^\n]*?\S)__(?![\w_])/gm, '$1$2')
   .replace(/(^|[^\w*])\*(?=[^\s*])([^*\n]*[^\s*])\*(?![\w*])/gm, '$1$2')
   .replace(/(^|\s)\*\*(?=\S)/g, '$1')).join('')   // an opening ** whose end has not streamed in yet
-const ago = s => s < 90 ? 'JUST NOW' : s < 3600 ? Math.round(s / 60) + ' MIN' : Math.round(s / 3600) + ' H'
+const ago = s => s < 90 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'
 const ICON = {"news": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M7 8h10M7 12h10M7 16h6\"/></svg>", "timer": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"13\" r=\"8\"/><path d=\"M12 9v4l2 2M9 2h6\"/></svg>", "play": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M7 5l12 7-12 7z\"/></svg>", "target": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"4\"/></svg>", "alert": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3l10 18H2z\"/><path d=\"M12 10v5M12 18h.01\"/></svg>", "x": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M9 9l6 6M15 9l-6 6\"/></svg>", "check": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M8 12l3 3 5-6\"/></svg>", "bot": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"4\" y=\"8\" width=\"16\" height=\"12\" rx=\"3\"/><path d=\"M12 4v4M9 13h.01M15 13h.01M9 17h6\"/></svg>", "cal": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 10h18M8 3v4M16 3v4\"/></svg>"}
 function tick() {
   const d = new Date(), t = d.toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit', second:'2-digit', hour12:true}).split(' ')
   $('clock').firstChild.textContent = t[0]; $('ampm').textContent = t[1] || ''
-  $('date').textContent = d.toLocaleDateString('en-US', {weekday:'long', day:'numeric', month:'long', year:'numeric'}).toUpperCase().replace(/,/g, '').replace(/^(\w+) (\w+) (\d+) (\d+)$/, '$1 · $3 $2 $4')
+  $('date').textContent = d.toLocaleDateString('en-US', {weekday:'long', day:'numeric', month:'long', year:'numeric'}).replace(/,/g, '').replace(/^(\w+) (\w+) (\d+) (\d+)$/, '$1 · $3 $2 $4')
 }
 setInterval(() => { tick(); if (np.playing) showPos() }, 1000); tick()
 const ART = /^https:\/\/(?:i\.scdn\.co\/image\/|mosaic\.scdn\.co\/|image-cdn-(?:ak|fa)\.spotifycdn\.com\/image\/)[\w\-./]+$/
 let np = {}
 function music(m) {   // Now Playing: art, words, the play/pause icon and where the song is
   if (m.title) {
-    $('song').textContent = m.title; $('artist').textContent = (m.artist || '').toUpperCase() + (m.playing ? '' : ' · PAUSED')
+    $('song').textContent = m.title; $('artist').textContent = (m.artist || '') + (m.playing ? '' : ' · Paused')
   } else {
-    $('song').textContent = 'Nothing playing'; $('artist').textContent = m.connected === false ? 'SPOTIFY NOT CONNECTED' : 'SAY “PLAY SOME MUSIC”'
+    $('song').textContent = 'Nothing playing'; $('artist').textContent = m.connected === false ? 'Spotify not connected' : 'Say “play some music”'
   }
   const art = ART.test(m.art || '') ? m.art : ''   // Spotify's own image servers only; the rule above stops the page loading anything else
   if ($('art').getAttribute('src') !== art) { if (art) $('art').setAttribute('src', art); else $('art').removeAttribute('src') }
@@ -217,90 +223,94 @@ function showPos() {   // between readings the bar moves on by itself, so it nev
   $('at').textContent = np.length ? mmss(at) : ''; $('len').textContent = np.length ? mmss(np.length) : ''
 }
 const ENDED = ['done', 'failed', 'cancelled']
-const TASK_COLOR = {running:'--gold', 'needs-you':'--rose', failed:'--rose', waiting:'--dim', queued:'--dim', done:'--dim', cancelled:'--dim'}
+const TASK_COLOR = {running:'--soft', 'needs-you':'--rose', failed:'--rose', waiting:'--dim', queued:'--dim', done:'--dim', cancelled:'--dim'}
 const KIND_ICON = {agent:'bot', newsroom:'news', timer:'timer'}
-function taskName(t) {
-  if (t.kind === 'timer') return 'TIMER · ' + t.title.replace(/ ?timer$/i, '').toUpperCase()
-  if (t.kind === 'newsroom') return 'NEWSROOM'
-  return t.title.toUpperCase()
-}
 function taskState(t) {
-  if (t.kind === 'timer' && t.left != null) return mmss(t.left * 1000) + ' LEFT'
-  if (t.status === 'running') return (t.step || 'running').toUpperCase()
-  if (t.status === 'done' && t.kind === 'timer') return 'WENT OFF'
-  return t.status === 'needs-you' ? 'NEEDS YOU' : t.status.toUpperCase()
+  if (t.kind === 'timer' && t.left != null) return mmss(t.left * 1000) + ' left'
+  if (t.status === 'running') return cap(t.step || 'running')
+  if (t.status === 'done' && t.kind === 'timer') return 'Went off'
+  return t.status === 'needs-you' ? 'Needs you' : cap(t.status)
 }
 function taskRows(s) {   // the Tasks rows: the one task list only (agents, briefings, timers), a failure with its reason
   const all = s.tasks || [], shown = all.slice(0, s.reading ? 2 : 3)
   const rows = shown.map(t => `<div class="card${ENDED.includes(t.status) ? ' ended' : ''}"><span class="ico">${ICON[KIND_ICON[t.kind]] || ICON.bot}</span><b>${esc(cap(t.title))}</b>` +
-    `<span class="st" style="color:var(${TASK_COLOR[t.status] || '--dim'})">${esc(t.status === 'needs-you' ? 'NEEDS YOU' : t.status.toUpperCase())}</span>` +
-    `<span class="low">${esc(t.kind.toUpperCase())} · ${esc(t.status === 'failed' && t.why ? t.why : t.step || (t.kind === 'timer' ? 'Counting down' : taskState(t)))}</span>` +
-    `<span class="rt">${esc(t.kind === 'timer' && t.left != null ? mmss(t.left * 1000) : t.retries ? 'RETRY ' + t.retries : '')}</span></div>`)
-  if (s.reading) rows.unshift(`<div class="card"><span class="ico">${ICON.news}</span><b>News briefing</b><span class="st" style="color:var(--gold)">READING ALOUD</span></div>`)
-  if (all.length > shown.length) rows.push(`<div class="more-n">+${all.length - shown.length} MORE IN THE AGENT VIEW</div>`)
-  return rows.length ? rows.join('') : '<p class="empty">Nothing running.</p>'
+    `<span class="st" style="color:var(${TASK_COLOR[t.status] || '--dim'})">${esc(t.status === 'needs-you' ? 'Needs you' : cap(t.status))}</span>` +
+    `<span class="low">${esc(cap(t.kind))} · ${esc(t.status === 'failed' && t.why ? t.why : t.step || (t.kind === 'timer' ? 'Counting down' : taskState(t)))}</span>` +
+    `<span class="rt">${esc(t.kind === 'timer' && t.left != null ? mmss(t.left * 1000) : t.retries ? 'Retry ' + t.retries : '')}</span></div>`)
+  if (s.reading) rows.unshift(`<div class="card"><span class="ico">${ICON.news}</span><b>News briefing</b><span class="st" style="color:var(--soft)">Reading aloud</span></div>`)
+  if (all.length > shown.length) rows.push(`<div class="more-n">+${all.length - shown.length} more in the Agent view</div>`)
+  return rows.join('')
 }
 function approvalRows(s) {   // the approvals inbox: a plain Allow card gets Allow / Don't Allow here; a pick or a setup opens its task
   const a = s.approvals || {}, waiting = a.waiting || [], shown = waiting.slice(0, 2), extra = waiting.length - shown.length + (a.more || 0)
-  $('waitingN').textContent = waiting.length ? (waiting.length + (a.more || 0)) + ' WAITING' : ''; $('waitingN').className = waiting.length ? 'hot' : ''
+  $('waitingN').textContent = waiting.length ? (waiting.length + (a.more || 0)) + ' waiting' : 'Nothing waiting for your yes.'; $('waitingN').className = waiting.length ? 'hot' : ''
   const limits = []
-  if ((a.restricted || []).length) limits.push('NEVER: <b>' + esc(a.restricted.join(', ').toUpperCase()) + '</b>')
-  if (a.refusedCount) limits.push(esc(a.refusedCount) + ' REFUSED TODAY' + (a.refused && a.refused[0] ? ' · LAST ' + esc(a.refused[0].at) : ''))
-  if ((a.auto || []).length) limits.push('NO ASKING: ' + esc(a.auto.join(', ').toUpperCase()))
-  $('limits').innerHTML = limits.length ? limits.join(' · ') : 'EVERY RISKY ACTION ASKS FIRST'
-  const rows = shown.map(w => `<div class="appr"><div class="at"><span class="ico">${ICON.alert}</span><b>${esc(cap(w.title))}</b>${w.category ? `<span class="tag" style="color:var(--rose)">${esc(w.category.split(' ')[0].toUpperCase())}</span>` : ''}</div>` +
+  if ((a.restricted || []).length) limits.push('Never: <b>' + esc(a.restricted.join(', ')) + '</b>')
+  if (a.refusedCount) limits.push(esc(a.refusedCount) + ' refused today' + (a.refused && a.refused[0] ? ' · last ' + esc(a.refused[0].at) : ''))
+  if ((a.auto || []).length) limits.push('No asking: ' + esc(a.auto.join(', ')))
+  $('limits').innerHTML = limits.length ? limits.join(' · ') : 'Every risky action asks first'
+  const rows = shown.map(w => `<div class="appr"><div class="at"><span class="ico">${ICON.alert}</span><b>${esc(cap(w.title))}</b>${w.category ? `<span class="tag" style="color:var(--rose)">${esc(cap(w.category.split(' ')[0]))}</span>` : ''}</div>` +
     `<div class="row"><div class="aq" title="${esc(w.q + (w.detail ? ' · ' + w.detail : ''))}">${esc(w.q)}${w.detail ? ' · ' + esc(w.detail.split('\n').join(' ')) : ''}</div><div class="ab">` +
-    (w.kind === 'allow' && w.question ? `<button type="button" class="abtn" data-approve="${esc(w.id)}" data-q="${esc(w.question)}" data-a="n">NO</button><button type="button" class="abtn yes" data-approve="${esc(w.id)}" data-q="${esc(w.question)}" data-a="y">ALLOW</button>`
-      : `<button type="button" class="abtn" data-open="${esc(w.id)}">OPEN</button>`) + '</div></div></div>')
-  if (extra > 0) rows.push(`<div class="more-n">+${extra} MORE WAITING</div>`)
-  return rows.length ? rows.join('') : '<p class="empty">Nothing waiting for your yes.</p>'
+    (w.kind === 'allow' && w.question ? `<button type="button" class="abtn" data-approve="${esc(w.id)}" data-q="${esc(w.question)}" data-a="n">Don’t Allow</button><button type="button" class="abtn yes" data-approve="${esc(w.id)}" data-q="${esc(w.question)}" data-a="y">Allow</button>`
+      : `<button type="button" class="abtn" data-open="${esc(w.id)}">Open</button>`) + '</div></div></div>')
+  if (extra > 0) rows.push(`<div class="more-n">+${extra} more waiting</div>`)
+  return rows.join('')
 }
-const FEED = {'needs-you':['alert','NEEDS YOU','--rose'], failed:['x','FAILED','--rose'], done:['check','DONE','--gold'], cancelled:['x','CANCELLED','--dim']}
+const FEED = {'needs-you':['alert','Needs you','--rose'], failed:['x','Failed','--rose'], done:['check','Done','--dim'], cancelled:['x','Cancelled','--dim']}
 function feedRows(s) {
   const now = Date.now() / 1000
-  const rows = (s.feed || []).map(f => { const [ic, tag, col] = FEED[f.status] || ['check', f.status.toUpperCase(), '--dim']
+  const rows = (s.feed || []).map(f => { const [ic, tag, col] = FEED[f.status] || ['check', cap(f.status), '--dim']
     return `<div class="item"><span class="ico" style="color:var(${col})">${ICON[ic]}</span><div><b>${esc(cap(f.title))}</b><span>${esc(f.sub)} · ${esc(ago(now - f.at))}</span></div><span class="tag" style="color:var(${col})">${esc(tag)}</span></div>` })
-  return rows.length ? rows.slice(0, 4).join('') : '<p class="empty">Nothing yet today.</p>'
+  $('feedN').textContent = rows.length ? '' : 'Nothing yet today.'   // an empty panel says so beside its title and takes no room
+  return rows.slice(0, 4).join('')
 }
 function todayRows(s) {
-  const now = Date.now() / 1000, col = {done:'#a87454', failed:'#ff4f6d', missed:'#a87454', next:'#ffb454', later:'#ff8a3d'}
+  const now = Date.now() / 1000, col = {failed:'var(--rose)', next:'var(--gold)'}   // only the next thing and a failure stand out
   const rows = (s.today || []).map(r => { const left = r.at - now
-    const state = r.state === 'failed' ? (r.kind === 'timer' ? 'DIDN’T GO OFF' : 'FAILED') : r.state === 'missed' ? 'NOT RUN' : r.state === 'done' ? (r.kind === 'timer' ? 'WENT OFF' : 'DONE') : left < 3600 ? 'IN ' + Math.max(1, Math.round(left / 60)) + ' MIN' : 'IN ' + Math.round(left / 3600) + ' H'
-    const fill = ['done', 'failed', 'missed'].includes(r.state) ? 100 : Math.max(4, Math.min(96, 100 - left / 432))
+    const state = r.state === 'failed' ? (r.kind === 'timer' ? 'Didn’t go off' : 'Failed') : r.state === 'missed' ? 'Not run' : r.state === 'done' ? (r.kind === 'timer' ? 'Went off' : 'Done') : left < 3600 ? 'In ' + Math.max(1, Math.round(left / 60)) + ' min' : 'In ' + Math.round(left / 3600) + ' h'
     const warn = r.headsUp ? 'Heads-up at ' + hm(r.headsUp) : r.said ? 'Heads-up given' : ''
-    return `<div class="when"><span>${esc(hm(r.at))}</span><i style="background:${col[r.state]}"></i><div><b>${esc(cap(r.title))}</b>${warn ? `<small>${esc(warn)}</small>` : ''}<em><u style="width:${fill.toFixed(0)}%;background:${col[r.state]}"></u></em></div><span>${esc(state)}</span></div>` })
-  return rows.length ? rows.join('') : '<p class="empty">Nothing scheduled.</p>'
+    return `<div class="when"><span>${esc(hm(r.at))}</span><i style="background:${col[r.state] || '#6b594c'}"></i><div><b>${esc(cap(r.title))}</b>${warn ? `<small>${esc(warn)}</small>` : ''}</div><span>${esc(state)}</span></div>` })
+  $('todayN').textContent = rows.length ? '' : 'Nothing scheduled.'
+  return rows.join('')
 }
 // Health: whether everything works, from local files (control_overview). Tasks and the schedule have their own panels, so they are not repeated here.
 let ovAt = null   // when Health last got a reading, so a picture of it can say it was not an empty page
 function overview(s) {
   if (s.overview) ovAt = Date.now() / 1000
-  $('ovHealth').innerHTML = ((s.overview || {}).health || []).map(h => `<em>${esc(h.name.toUpperCase())}</em><span class="${esc(h.tone || '')}" title="${esc(h.text)}"><i></i>${esc(h.text)}</span>`).join('')
+  $('ovHealth').innerHTML = ((s.overview || {}).health || []).map(h => `<em>${esc(h.name)}</em><span class="${esc(h.tone || '')}" title="${esc(h.text)}"><i></i>${esc(h.text)}</span>`).join('')
 }
 function marketTape(s) {
   const m = s.markets
-  if (!m || !(m.groups || []).length) { $('marketsAt').textContent = 'OFFLINE'; return '<span class="empty">NO PRICES YET</span>' }
-  $('marketsAt').textContent = 'UPDATED ' + hm(m.at)
+  if (!m || !(m.groups || []).length) { $('marketsAt').textContent = 'Offline'; return '<span class="empty">No prices yet</span>' }
+  $('marketsAt').textContent = 'Updated ' + hm(m.at)
   const fmt = v => Number(v).toLocaleString('en-US', {minimumFractionDigits: Math.abs(v) < 20 ? 4 : 2, maximumFractionDigits: Math.abs(v) < 20 ? 4 : 2})
-  const once = m.groups.map(g => `<span class="grp"><b>${esc(g.label)}</b>` + g.items.map(q => q.pct == null ? `<span class="q"><s>${esc(q.name)}</s><u>${esc(fmt(q.price))}</u></span>` :
-    `<span class="q"><s>${esc(q.name)}</s><u>${esc(fmt(q.price))}</u><span class="${q.pct >= 0 ? 'up' : 'down'}">${q.pct >= 0 ? '▲' : '▼'} ${esc(Math.abs(q.pct).toFixed(2))}%</span></span>`).join('') + '</span>').join('')
-  return once + once   // twice, so the strip loops without a gap
+  // the group's name sits inside its first price, so the two can never end up on different rows
+  return m.groups.map(g => g.items.map((q, i) => `<span class="q">${i ? '' : `<b>${esc(cap(g.label.toLowerCase()))}</b>`}<s>${esc(q.name)}</s><u>${esc(fmt(q.price))}</u>` +
+    (q.pct == null ? '' : `<span class="${q.pct >= 0 ? 'up' : 'down'}">${q.pct >= 0 ? '▲' : '▼'} ${esc(Math.abs(q.pct).toFixed(2))}%</span>`) + '</span>').join('')).join('')
 }
+const TAPE_ROW = 30   // the bar's height in the styles above
+let tapeRow = 0
+function tapeTurn(step) {   // show the next row of prices; step 0 keeps this one, after new prices or a new window size
+  const rows = Math.max(1, Math.round(($('tape').scrollHeight || 0) / TAPE_ROW))
+  tapeRow = (tapeRow + step) % rows
+  $('tape').style.transform = `translateY(${-tapeRow * TAPE_ROW}px)`
+}
+setInterval(() => { if (!document.body.classList.contains('paused') && !$('tape').matches(':hover')) tapeTurn(1) }, 8000)   // time to read a row; pointing at it holds it still
 // Activity & logs: everything from the last day in one list. Opened by its button, the status pill (problems first when
 // there are any) or "show my activity"; the list redraws with each reading while it is open.
 const act = { data: null, look: null, filter: 'all', seen: null }
-const ACT_TAGS = { ask: 'ASK', task: 'TASK', approval: 'APPROVAL', voice: 'SPOKEN', problem: 'PROBLEM' }
+const ACT_TAGS = { ask: 'Ask', task: 'Task', approval: 'Approval', voice: 'Spoken', problem: 'Problem' }
 function activityRows() {
   const look = act.look || [], d = act.data || {items: [], counts: {}}, c = d.counts || {}, all = Object.values(c).reduce((a, b) => a + b, 0)
-  $('actFilters').innerHTML = [['all', 'ALL', all], ['ask', 'ASKS', c.ask], ['task', 'TASKS', c.task], ['approval', 'APPROVALS', c.approval], ['voice', 'SPOKEN', c.voice], ['problem', 'PROBLEMS', look.length + (d.fixed || 0)]]
+  $('actFilters').innerHTML = [['all', 'All', all], ['ask', 'Asks', c.ask], ['task', 'Tasks', c.task], ['approval', 'Approvals', c.approval], ['voice', 'Spoken', c.voice], ['problem', 'Problems', look.length + (d.fixed || 0)]]
     .map(([k, label, n]) => `<button type="button" class="fbtn${act.filter === k ? ' on' : ''}" data-f="${k}">${label} ${n || 0}</button>`).join('') +
-    '<button type="button" class="fbtn" data-f="close">CLOSE ✕</button>'
+    '<button type="button" class="fbtn" data-f="close">Close ✕</button>'
   // Problems: what the pill counts comes first, in full (the list below stops at the newest 60), then what has fixed itself
   const rows = act.filter === 'problem' ? look.map(i => ({...i, tone: 'bad'})).concat((d.items || []).filter(i => i.kind === 'problem' && !i.open))
     : (d.items || []).filter(i => act.filter === 'all' || i.kind === act.filter)
   $('actList').innerHTML = rows.length ? rows.map(i => `<div class="act ${esc(i.tone || '')}"><span>${esc(i.at)}</span><span class="tag">${ACT_TAGS[i.kind] || esc(i.kind)}</span>` +
     `<div><b title="${esc(i.text)}">${esc(i.text)}</b>${i.sub ? `<em title="${esc(i.sub)}">${esc(i.sub)}</em>` : ''}</div></div>`).join('') +
-    (d.more ? `<div class="more-n">+${d.more} OLDER NOT SHOWN</div>` : '') : '<p class="empty">Nothing here in the last 24 hours.</p>'
+    (d.more ? `<div class="more-n">+${d.more} older not shown</div>` : '') : '<p class="empty">Nothing here in the last 24 hours.</p>'
 }
 function activityShow(on, filter) {
   if (filter) act.filter = filter
@@ -318,36 +328,36 @@ window.control = {
   update(s) {
     const w = s.weather
     if (w && w.temp != null) {
-      $('wchip').innerHTML = `${esc((w.place || 'Weather').toUpperCase())} · <b>${esc(w.temp + '°' + w.unit)}</b> ${esc(w.sky || '')}`
-    } else if (w === null) $('wchip').textContent = 'WEATHER OFFLINE'
+      $('wchip').innerHTML = `${esc(cap(w.place || 'Weather'))} · <b>${esc(w.temp + '°' + w.unit)}</b> ${esc(cap((w.sky || '').toLowerCase()))}`
+    } else if (w === null) $('wchip').textContent = 'Weather offline'
     music(s.music || {})
     const t = s.transcript || []
     if (t.length && liveDone(t[t.length - 1])) window.control.live('reset', '')   // the finished turn is in the log now
-    $('talk').innerHTML = t.length ? t.map(r => `<p class="you">YOU › ${esc(r.you)}</p><p class="fri">» ${esc(plain(r.friday))}</p>`).join('') : '<p class="empty">Nothing yet today.</p>'
+    $('talk').innerHTML = t.length ? t.map(r => `<p class="you">You › ${esc(r.you)}</p><p class="fri">» ${esc(plain(r.friday))}</p>`).join('') : '<p class="empty">Nothing yet today.</p>'
     stick()
     $('agents').innerHTML = taskRows(s)
     const active = (s.tasks || []).filter(x => !ENDED.includes(x.status)), needs = active.filter(x => x.status === 'needs-you').length
-    $('running').textContent = needs ? needs + ' NEED YOU' : active.length ? active.length + ' ACTIVE' : ''; $('running').className = needs ? 'hot' : ''
+    $('running').textContent = needs ? needs + ' need you' : active.length ? active.length + ' active' : (s.tasks || []).length || s.reading ? '' : 'Nothing running.'; $('running').className = needs ? 'hot' : ''
     $('feed').innerHTML = feedRows(s)
     $('approvals').innerHTML = approvalRows(s)
     $('today').innerHTML = todayRows(s)
     overview(s)
     $('tape').innerHTML = marketTape(s)
-    $('tape').style.animationDuration = Math.max(30, Math.round($('tape').scrollWidth / 2 / 40)) + 's'   // a steady 40 px a second, however many tickers
+    tapeTurn(0)
     act.look = Array.isArray(s.needsLook) ? s.needsLook : null
     activityUpdate(s.activity)
     // One number, one place: the pill counts what is broken now, and pressing it opens exactly those rows. No list at all means
     // the check itself failed, which must not read as "all is well".
     const n = act.look ? act.look.length : -1
-    $('status').className = 'pill' + (n ? ' warn' : '')
-    $('statusText').textContent = n < 0 ? 'COULDN’T CHECK ITSELF' : n ? n + (n === 1 ? ' THING NEEDS A LOOK' : ' THINGS NEED A LOOK') : 'ALL SYSTEMS NOMINAL'
+    $('status').className = 'pill' + (n ? ' warn' : ' ok')
+    $('statusText').textContent = n < 0 ? 'Couldn’t check itself' : n ? n + (n === 1 ? ' thing needs a look' : ' things need a look') : 'All systems nominal'
   },
   live(kind, text) {   // the conversation as it happens: what you said, then her answer as it streams
     if (kind === 'reset') { live.heard = live.answer = ''; live.streaming = false }
     if (text && (kind === 'heard' ? !live.heard || live.answer : !live.heard && !live.answer)) live.began = Date.now() / 1000   // a new turn starts here
     if (kind === 'heard') { live.heard = text; live.answer = ''; live.streaming = false }
     if (kind === 'answer') { live.answer = text; live.streaming = true; clearTimeout(live.done); live.done = setTimeout(() => { live.streaming = false }, 4000) }
-    $('live').innerHTML = (live.heard ? `<p class="you">YOU › ${esc(live.heard)}</p>` : '') + (live.answer ? `<p class="fri">» ${esc(plain(live.answer))}</p>` : '')
+    $('live').innerHTML = (live.heard ? `<p class="you">You › ${esc(live.heard)}</p>` : '') + (live.answer ? `<p class="fri">» ${esc(plain(live.answer))}</p>` : '')
     stick()
   },
   overviewInfo() {   // for the test file's picture: where the panel is and exactly what it shows, line by line, as she sees it
@@ -355,10 +365,14 @@ window.control = {
     const r = ov.getBoundingClientRect(), clip = e => e.scrollWidth > e.clientWidth + 1
     const lines = e => e.innerText.split('\n').map(l => l.trim()).filter(Boolean).join(' · ')   // Safari adds blank lines around a paragraph; Chrome does not
     return { x: r.left, y: r.top, width: r.width, height: r.height, window: [innerWidth, innerHeight], updated: ovAt, pill: $('statusText').textContent, talk: [...$('talkBox').querySelectorAll('p')].map(lines),
+             scroll: document.documentElement.scrollHeight - innerHeight, solid: document.body.classList.contains('solid'),
+      glass: [...document.querySelectorAll('main section:not(.actv)')].map(e => +(getComputedStyle(e).backgroundColor.match(/[\d.]+/g)[3] ?? 1) < 1), prices: document.querySelectorAll('.tape .q').length,
+             pricesCut: [...document.querySelectorAll('.tape .q')].filter(e => e.getBoundingClientRect().right > document.querySelector('.tape-win').getBoundingClientRect().right + 1).length,
              page: lines(document.querySelector('main')), box: $('text').placeholder, today: [...$('today').children].map(lines),   // the whole window's words, so the test can count what shows twice
              health: [...$('ovHealth').querySelectorAll('span')].map(e => ({ name: e.previousElementSibling.textContent, text: e.textContent, tone: e.className, cut: clip(e) })),
              spills: [...ov.querySelectorAll('*')].filter(e => { const q = e.getBoundingClientRect(); return q.width && (q.right > r.right + 1 || q.bottom > r.bottom + 1) }).length }
   },
+  solid(on) { document.body.classList.toggle('solid', !!on) },   // the app passes on her Mac's Reduce transparency setting
   pause(on) {   // the window is hidden, minimized or covered: stop every animation; back on, pick up where it was
     document.body.classList.toggle('paused', on)
     if (!on && wave.target) startWave()
@@ -423,7 +437,7 @@ $('seek').addEventListener('click', e => {   // jump to the point you clicked
 })
 $('approvals').addEventListener('click', e => {   // one press, one answer: the buttons go away until the next reading
   const b = e.target.closest && e.target.closest('button'); if (!b) return
-  if (b.dataset.approve) { post({approve:b.dataset.approve, question:b.dataset.q, answer:b.dataset.a}); b.parentElement.innerHTML = '<span class="small">' + (b.dataset.a === 'y' ? 'ALLOWED' : 'NOT ALLOWED') + '</span>' }
+  if (b.dataset.approve) { post({approve:b.dataset.approve, question:b.dataset.q, answer:b.dataset.a}); b.parentElement.innerHTML = '<span class="small">' + (b.dataset.a === 'y' ? 'Allowed' : 'Not allowed') + '</span>' }
   else if (b.dataset.open) post({openTask:b.dataset.open})
 })
 $('ask').addEventListener('submit', e => { e.preventDefault(); const t = $('text').value.trim(); if (t) { post({send:t}); $('text').value = '' } })
