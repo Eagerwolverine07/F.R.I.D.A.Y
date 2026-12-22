@@ -87,7 +87,7 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(PAGE.count('<line x1'), PAGE.count('<line x1'))
         self.assertIn('id="spec"', PAGE); self.assertNotIn("setAttribute('d'", PAGE)   # the outer ring itself never bends
         self.assertIn("prefers-reduced-motion: reduce)').matches", PAGE)
-        for field in ('r.you', 'r.friday', 'live.heard', 'live.answer', 'cap(t.title)', 'cap(f.title)', 'cap(r.title)', 'f.sub', 'g.label', 'q.name', 'm.title'):
+        for field in ('r.you', 'plain(r.friday)', 'live.heard', 'plain(live.answer)', 'cap(t.title)', 'cap(f.title)', 'cap(r.title)', 'f.sub', 'g.label', 'q.name', 'm.title'):
             self.assertIn('esc(' + field + ')', PAGE)   # every word from her data is escaped (the page tests run it too)
 
     def test_wake_word_stays_in_the_control_room(self):
@@ -100,7 +100,7 @@ class WiringTests(unittest.TestCase):
         relay = SWIFT[SWIFT.index('func relay('):SWIFT.index('func windowWillClose(_ n: Notification) { rest() }')]
         for kind in ('"reset"', '"heard"', '"answer"'): self.assertIn(kind, relay)
         self.assertIn('JSONSerialization.data(withJSONObject: [kind, text])', relay)   # words reach the page as data, never as code
-        self.assertIn('live(kind, text)', PAGE); self.assertIn('esc(live.heard)', PAGE); self.assertIn('esc(live.answer)', PAGE)
+        self.assertIn('live(kind, text)', PAGE); self.assertIn('esc(live.heard)', PAGE); self.assertIn('esc(plain(live.answer))', PAGE)
 
     def test_stays_light_on_the_mac(self):
         # spinning parts are separate layers turned by the GPU; the ripple only runs while she speaks; hidden means paused
