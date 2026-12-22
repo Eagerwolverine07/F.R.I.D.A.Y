@@ -8927,7 +8927,7 @@ if CommandLine.arguments == [CommandLine.arguments[0], "--raise"] || CommandLine
     DistributedNotificationCenter.default().postNotificationName(.init("atticus.raise"), object: CommandLine.arguments.count == 3 ? "user" : nil, deliverImmediately: true); usleep(50_000); exit(0)
 }
 if CommandLine.arguments.count >= 2, CommandLine.arguments[1] == "--control-room" {   // F.R.I.D.A.Y: open, full screen, exit full screen or close the Control Room
-    let action = CommandLine.arguments.count > 2 && ["full", "exit", "close"].contains(CommandLine.arguments[2]) ? CommandLine.arguments[2] : nil
+    let action = CommandLine.arguments.count > 2 && ["full", "exit", "close", "picture"].contains(CommandLine.arguments[2]) ? CommandLine.arguments[2] : nil
     DistributedNotificationCenter.default().postNotificationName(.init("friday.control"), object: action, deliverImmediately: true); usleep(50_000); exit(0)
 }
 if CommandLine.arguments.dropFirst() == ["--briefing"] {   // F.R.I.D.A.Y Newsroom: tell the running app a briefing is ready
@@ -9104,6 +9104,7 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
             case "full": open(); if window?.styleMask.contains(.fullScreen) == false { window?.toggleFullScreen(nil) }
             case "exit": if window?.styleMask.contains(.fullScreen) == true { window?.toggleFullScreen(nil) }
             case "close": window?.performClose(nil)
+            case "picture": open(); DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.picture(tries: 10) }
             default: open()
             }
         }
@@ -9209,6 +9210,35 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
         }
     }
     func windowWillClose(_ n: Notification) { rest() }
+    // For the Overview test file: the window itself takes the picture, so Terminal needs no Screen Recording permission, and the
+    // panel's own words are saved beside it so the test can check them against the logs. Waits for the first reading to arrive.
+    func picture(tries: Int) {
+        let dir = (Prefs.path as NSString).deletingLastPathComponent
+        guard let web else { return }
+        web.evaluateJavaScript("control.overviewInfo()") { [weak self] result, _ in
+            guard let info = result as? [String: Any], let x = (info["x"] as? NSNumber)?.doubleValue, let y = (info["y"] as? NSNumber)?.doubleValue,
+                  let w = (info["width"] as? NSNumber)?.doubleValue, let h = (info["height"] as? NSNumber)?.doubleValue, w > 0, h > 0 else {
+                NSLog("Control Room picture: no Overview panel on the page"); return
+            }
+            if info["updated"] is NSNull || info["updated"] == nil {
+                if tries > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self?.picture(tries: tries - 1) } }
+                else { NSLog("Control Room picture: the Overview never got a reading") }
+                return
+            }
+            let config = WKSnapshotConfiguration(); config.rect = CGRect(x: x, y: y, width: w, height: h)
+            web.takeSnapshot(with: config) { image, error in
+                guard let image, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                      let png = rep.representation(using: .png, properties: [:]) else {
+                    NSLog("Control Room picture failed: %@", error?.localizedDescription ?? "no image"); return
+                }
+                do {
+                    try png.write(to: URL(fileURLWithPath: dir + "/control-overview.png"))
+                    try JSONSerialization.data(withJSONObject: info).write(to: URL(fileURLWithPath: dir + "/control-overview.json"))
+                    NSLog("Control Room picture: saved")
+                } catch { NSLog("Control Room picture failed: %@", error.localizedDescription) }
+            }
+        }
+    }
 }
 
 let app = App()

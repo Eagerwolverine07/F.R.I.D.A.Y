@@ -253,5 +253,45 @@ const { chromium } = require('playwright')
         self.assertEqual(o['bold'], 0)   # words from the logs are shown as words, never as page markup
         self.assertEqual(o['spill'], 0); self.assertLessEqual(o['scroll'], 0); self.assertEqual(o['gone'], 0)
 
+    def test_what_the_picture_reads(self):
+        script = r"""
+const { chromium } = require('playwright')
+;(async () => {
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1410, height: 880 } })
+  await p.addInitScript(() => { window.webkit = { messageHandlers: { control: { postMessage: m => 0 } } } })
+  await p.goto('file://' + process.argv[1]); const before = await p.evaluate(() => control.overviewInfo())
+  await p.evaluate(s => control.update(s), JSON.parse(process.argv[2]))
+  process.stdout.write(JSON.stringify([before, await p.evaluate(() => control.overviewInfo())])); await b.close()
+})().catch(e => { console.error(e); process.exit(1) })
+"""
+        out = subprocess.run(['node', '-e', script, str(test_activity.ROOT / 'ui' / 'control.html'), json.dumps(self.STATE)],
+                             capture_output=True, text=True, timeout=90, env={**os.environ, 'NODE_PATH': test_activity.NODE_PATH})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        before, after = json.loads(out.stdout)
+        self.assertIsNone(before['updated'])   # an empty page is never pictured as if it were her data
+        self.assertGreater(after['updated'], NOW - 60); self.assertEqual(after['window'], [1410, 880]); self.assertEqual(after['spills'], 0)
+        self.assertEqual(after['running'], ['Tailor my resume for the Acme SDR role · Writing the summary', 'Reply to Kyle · Needs you',
+                                            'Holding 2 lines · Why: on a call (Zoom)'])
+        self.assertTrue(after['next'].startswith('Amber Sahu - Jr SDR Interview · At '))
+        self.assertEqual(after['health'][0], {'name': 'VOICE', 'text': 'Pandora (Deepgram)', 'tone': 'ok', 'cut': False})
+        self.assertEqual(len(after['health']), 8); self.assertEqual(after['note'], '1 ISSUE')
+        self.assertGreater(after['width'], 600); self.assertGreater(after['height'], 100)
+
+
+class TheAppTakesThePicture(unittest.TestCase):
+    """Swift compiles only on her Mac: its source is read. The window pictures itself, so no Screen Recording is needed."""
+    SWIFT = (test_activity.ROOT / 'Atticus.swift').read_text()
+
+    def test_the_word_reaches_the_window(self):
+        self.assertIn('["full", "exit", "close", "picture"].contains(CommandLine.arguments[2])', self.SWIFT)
+        self.assertIn('case "picture": open()', self.SWIFT)
+
+    def test_it_waits_for_a_reading_then_saves_both_files(self):
+        body = self.SWIFT[self.SWIFT.index('func picture(tries: Int) {'):]; body = body[:body.index('\n    }\n}')]
+        for piece in ('control.overviewInfo()', 'info["updated"] is NSNull', 'picture(tries: tries - 1)', 'web.takeSnapshot(with: config)',
+                      '"/control-overview.png"', '"/control-overview.json"', 'NSLog("Control Room picture: saved")',
+                      'NSLog("Control Room picture failed', 'NSLog("Control Room picture: the Overview never got a reading")'):
+            self.assertIn(piece, body)
+
 
 if __name__ == '__main__': unittest.main()

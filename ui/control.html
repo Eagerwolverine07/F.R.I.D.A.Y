@@ -273,7 +273,9 @@ function todayRows(s) {
   return rows.length ? rows.join('') : '<p class="empty">Nothing scheduled.</p>'
 }
 // The Overview: what she is doing, what is coming, and whether everything works. All from local files (control_overview).
+let ovAt = null   // when the Overview last got a reading, so a picture of it can say it was not an empty page
 function overview(s) {
+  if (s.overview) ovAt = Date.now() / 1000
   const o = s.overview || {}, run = o.running || [], held = o.holding, next = o.next
   const item = (b, span) => `<div class="ov-item"><b title="${esc(b)}">${esc(b)}</b>${span ? `<span title="${esc(span)}">${esc(span)}</span>` : ''}</div>`
   const rows = run.map(t => item(cap(t.title), t.status === 'needs-you' ? 'Needs you' : cap(t.step)))
@@ -349,6 +351,14 @@ window.control = {
     if (kind === 'answer') { live.answer = text; live.streaming = true; clearTimeout(live.done); live.done = setTimeout(() => { live.streaming = false }, 4000) }
     $('live').innerHTML = (live.heard ? `<p class="you">YOU › ${esc(live.heard)}</p>` : '') + (live.answer ? `<p class="fri">» ${esc(live.answer)}</p>` : '')
     stick()
+  },
+  overviewInfo() {   // for the test file's picture: where the panel is and exactly what it shows, line by line, as she sees it
+    const ov = document.querySelector('section.ov'); if (!ov) return null
+    const r = ov.getBoundingClientRect(), clip = e => e.scrollWidth > e.clientWidth + 1
+    return { x: r.left, y: r.top, width: r.width, height: r.height, window: [innerWidth, innerHeight], updated: ovAt, note: $('ovNote').textContent,
+             running: [...$('ovRun').children].map(e => e.innerText.replace(/\n/g, ' · ')), next: $('ovNext').innerText.replace(/\n/g, ' · '),
+             health: [...$('ovHealth').querySelectorAll('span')].map(e => ({ name: e.previousElementSibling.textContent, text: e.textContent, tone: e.className, cut: clip(e) })),
+             spills: [...ov.querySelectorAll('*')].filter(e => { const q = e.getBoundingClientRect(); return q.width && (q.right > r.right + 1 || q.bottom > r.bottom + 1) }).length }
   },
   pause(on) {   // the window is hidden, minimized or covered: stop every animation; back on, pick up where it was
     document.body.classList.toggle('paused', on)
