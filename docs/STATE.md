@@ -2,6 +2,16 @@
 
 Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fixes 1 to 3, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs 333b938 = fixes 1 to 3, installed 22 Dec 14:54, all checks passed).
 
+## One-week Whisper trial (branch `claude/project-thread-ynvsj6`, not merged; file delivered 2026-12-22, not yet run)
+
+Amber, 22 Dec: "let try whisper for a week". Built on 64f7e8c (what the Mac runs), so it does NOT hold fix 4 (`8wgzxn` 9550a96):
+whoever builds the next install file must merge this branch first, or the trial's safety net goes. Whisper (Turbo, English) is
+whisper.cpp through Settings' existing engine. New: Apple listens whenever Whisper isn't set up or fails (10 minute rest, one line in
+tasks-problems.log), and every utterance adds a line to `~/.config/atticus/hearing.jsonl` (engine, seconds, wait, words; dictated words
+left out). Wake word and Meeting Copilot stay Apple. Files: `whisper-trial/Start F.R.I.D.A.Y Whisper Week.command` and `Go Back To Apple
+Hearing.command` in the project files. Review on 29 Dec: compare hearing.jsonl with routes.jsonl from 3 to 22 Dec (about 20 of 80 asks
+had a wrong word), then she decides: keep or go back.
+
 ## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; fixes 1 to 3 installed 2026-12-22 14:54): newest, base new work here
 
 Amber's list of 22 Dec: repeated information, visual clutter, things that look broken. Each fix is agreed with Amber before it is made.
