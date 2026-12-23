@@ -1,11 +1,16 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-23 (market bar on `claude/project-thread-8wgzxn`, the newest branch, on top of the news brief fix `claude/project-thread-kup3vc`, which the Mac has run as 4dfbc3a since 23 Dec 13:58, all checks passed. Before that, 22 Dec: Control Room declutter, fixes 1 to 4 and the glass look, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs a7c2c3b = all of that, installed 22 Dec 18:33, all checks passed).
+Updated by whichever session changes it. Last updated: 2026-12-23.
 
-## One-week Whisper trial (branch `claude/project-thread-ynvsj6`, not merged; file in Downloads, not yet run)
+**Now:** on 2026-12-23 Amber asked to merge everything finished, so main holds all work up to fe2defe (`claude/project-thread-8wgzxn`), which is
+exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14:15, and both file checksums match. Base new work on main.
+No finished work is waiting on a branch. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
+hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
+
+## One-week Whisper trial (branch `claude/project-thread-ynvsj6`, merged to main 2026-12-23; running on the Mac since 22 Dec)
 
 Amber, 22 Dec: "let try whisper for a week". `ynvsj6` holds all of `8wgzxn` (both looks) as of f9eb5e6, so its file installs on top of the
-glass look she has and removes nothing. It is the newest branch: base new work here. Whisper (Turbo, English) is
+glass look she has and removes nothing. Whisper (Turbo, English) is
 whisper.cpp through Settings' existing engine. New: Apple listens whenever Whisper isn't set up or fails (10 minute rest, one line in
 tasks-problems.log), and every utterance adds a line to `~/.config/atticus/hearing.jsonl` (engine, seconds, wait, words; dictated words
 left out). Wake word and Meeting Copilot stay Apple. Files: `whisper-trial/Start F.R.I.D.A.Y Whisper Week.command` and `Go Back To Apple
@@ -22,7 +27,7 @@ and the agent's done line says how to hear it. `tests/test_read_brief.py`, 12 of
 Amber then said all wordings should do this: "get/give me/play the daily brief (ready)", "read the full briefing", "read the results from
 newsroom" are now caught by the instant path too, so they no longer start her Newsroom agent ("run newsroom" and "brief me" unchanged).
 
-## News brief read aloud, any wording (branch `claude/project-thread-kup3vc`, on top of `ynvsj6`; not merged, installed 23 Dec 13:58)
+## News brief read aloud, any wording (branch `claude/project-thread-kup3vc`, on top of `ynvsj6`; merged to main 2026-12-23, installed 23 Dec 13:58)
 
 23 Dec: "make my daily brief ready" and "read my brief" got a summary. Cause, from log.jsonl: only "Brief me" (and "... briefing") ever
 reached the code that reads aloud; other wordings went to the AI. "Brief Me" still worked at 13:41 the same day. The 22 Dec fix on
@@ -32,7 +37,7 @@ being made no longer starts a second. A brief that fails is said aloud. A crash 
 tasks-problems.log (before, it silently went to the AI). `tests/test_read_brief.py`, 18 of 18 mutations caught.
 Installer: `Friday 2.1 News Brief.command` (project files, news-brief/). From 23 Dec Amber wants installers named "Friday 2.N <what>", counting up. It leaves the Whisper trial setting alone.
 
-## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; all four fixes and the glass look installed 2026-12-22 18:33, all checks passed)
+## Control Room declutter (branch `claude/project-thread-8wgzxn`, merged to main 2026-12-23; all four fixes and the glass look installed 2026-12-22 18:33, all checks passed)
 
 Amber's list of 22 Dec: repeated information, visual clutter, things that look broken. Each fix is agreed with Amber before it is made.
 
@@ -68,7 +73,7 @@ reactor. An empty panel says so beside its title and takes one line
 every 8 s (`tapeTurn()`), so a price is whole or not there; it waits while hidden or pointed at. Gone too: the progress bars in Today and
 the TALK word. With every panel full nothing scrolls at 1249x818, 1410x818 or 1410x880. The reactor's code is pinned by a hash in
 `test_the_reactor_is_untouched`: changing it needs Amber's yes. Test file: `Test F.R.I.D.A.Y Calm Look.command`, covers fixes 1 to 4.
-31 of 31 mutations caught. Not installed yet. That was the last item on Amber's list.
+31 of 31 mutations caught. That was the last item on Amber's list.
 
 Glass look (Amber, 22 Dec: "glassy apple style", with "its own warm glow" behind it, reactor unchanged). `ui/control.html`: see-through
 panels with a 20 px corner and a bright rim over one still, soft glow (`body::before`). There is no `backdrop-filter`: the glow is already
@@ -82,11 +87,11 @@ Market bar (Amber, 23 Dec: "sliding and not like before", then chose "Run sidewa
 seconds are gone. The prices are one line again, running left at 40 px a second with soft fades at both ends (`tapeFill` in
 `ui/control.html`). New since the old bar: a changed price never makes the line jump, a few prices stand still, and pointing at the bar
 holds it wherever you point (the reactor's unseen corners used to cover its middle). 18 of 18 mutations caught. File: "Friday 2.2 Market
-Bar.command". Not installed yet.
+Bar.command". Installed as fe2defe on 23 Dec 14:15, all checks passed.
 The one-week Whisper trial (`claude/project-thread-ynvsj6`, 5abf7d5) is merged in, so this branch holds both; it was merged after that install, so her Mac does not have the trial from here.
 
 
-## Phase 3, step 4: Overview panel, since reduced to Health by declutter fix 3 above (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-22 13:32)
+## Phase 3, step 4: Overview panel, since reduced to Health by declutter fix 3 above (same branch `claude/project-thread-l1uj6i`, merged to main 2026-12-23, installed 2026-12-22 13:32)
 
 The Control Room's SYSTEM rings and ASK PATHS are replaced by one OVERVIEW section spanning two columns of the bottom row:
 RUNNING NOW (up to 3 live tasks, plus "Holding N lines, why"), COMING NEXT (the next timed event and when its heads-up is due,
@@ -102,7 +107,7 @@ browser at 1410x880 and the refresh timed under 0.1 s; 28 of 28 mutations caught
 (project files, overview/): installs, proves the reading starts no program and goes nowhere online, opens the real Control Room,
 takes the picture (Downloads/friday-overview.png) and checks every line against her logs, worked out separately.
 
-## Voice fix: retry a timed-out sentence, log the Mac voice taking over (`claude/project-thread-aq308r`, merged into `claude/project-thread-l1uj6i` on 22 Dec; not merged to main, installed 2026-12-22 13:32)
+## Voice fix: retry a timed-out sentence, log the Mac voice taking over (`claude/project-thread-aq308r`, merged into `claude/project-thread-l1uj6i` on 22 Dec; merged to main 2026-12-23, installed 2026-12-22 13:32)
 
 21 Dec 1:11 PM local: every Deepgram sentence of one answer failed with curl 28, HTTP 000 (timed out, no reply; the key was not
 refused, no 401), so she heard Apple's voice. Only app.err knew why. Deepgram stayed switched on; the next answer would try it
@@ -113,7 +118,7 @@ always), which the Control Room shows as its newest problem. Tests: `NetworkBlip
 mutations caught). Test file: `Fix F.R.I.D.A.Y Voice.command` (project files, voice-fix/): first sends one real sentence to
 Deepgram with her saved key and says whether the key, the network or nothing is wrong, then installs and checks.
 
-## Phase 3, step 3: Calendar heads-ups (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-22 and passed)
+## Phase 3, step 3: Calendar heads-ups (same branch `claude/project-thread-l1uj6i`, merged to main 2026-12-23, installed 2026-12-22 and passed)
 
 About 10 minutes before each timed event (pref `headsUpMinutes`, default 10, 0 = off) she says "Boss, <title> starts in N
 minutes." The app's own agent manager (`Agents(headsups=True)` in `agents_service` only; tests and one-off managers never
@@ -130,7 +135,7 @@ Installed 2026-12-22 12:42 local (9a1318d): every check passed (366 tests; her t
 before; the real heads-up was said). Rereading the calendar from Terminal failed (Terminal has no calendar permission) and logged
 one problem line at 12:45:57; the test file now restores the old copy and lets the app reread it instead.
 
-## Phase 3, step 2: Bundled updates (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-17 and passed)
+## Phase 3, step 2: Bundled updates (same branch `claude/project-thread-l1uj6i`, merged to main 2026-12-23, installed 2026-12-17 and passed)
 
 When `pump_ping` lets lines out, two or more lines, or one held back by a call, meeting, sharing, away or full screen (not merely
 "talking to F.R.I.D.A.Y"), become one `say` line from `bundle_line()`: "While you were on your call, boss: <parts>" or
@@ -143,7 +148,7 @@ one two-part test line out loud.
 Installed 2026-12-17 17:30 local (f75de36): every check passed (346 tests on the Mac; all 8 of her past lines kept word for word;
 the two test lines said as one).
 
-## Phase 3, step 1: Manners (branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-17 and passed)
+## Phase 3, step 1: Manners (branch `claude/project-thread-l1uj6i`, merged to main 2026-12-23, installed 2026-12-17 and passed)
 
 On 2026-12-17 Amber started roadmap v2 Phase 3, "She speaks up" (brief: Claude Doc "Phase 3 brief: She speaks up"; order:
 manners, bundled report-backs, calendar heads-ups, Overview panel, faster first words, talk over her). Built on
@@ -163,7 +168,7 @@ Test file: `Test F.R.I.D.A.Y Manners.command` (project files, manners/); it says
 Installed 2026-12-17 16:37 local (0fd1ad0): every check passed (336 tests on the Mac, the real test line said and recorded under
 SPOKEN, Control Room reading 0.17 s). app.err then showed "Manners: holding unasked lines (in a full-screen app)" at 16:52.
 
-## Combined update (branch `claude/project-thread-bxrleg`, not merged, installed 2026-12-17) — read this first
+## Combined update (branch `claude/project-thread-bxrleg`, merged to main 2026-12-23, installed 2026-12-17)
 
 On 2026-12-17 Amber asked which updates she had not installed. Every unmerged branch had its own test file, and each file installs
 its own branch, so running them one by one undid the one before. Evidence: the Mac runs d20df4a (atticus.py checksum, installed 2026-12-15 18:35
@@ -177,7 +182,7 @@ Installed 2026-12-17 14:36 local (4c257ec): sections 1-4 of the report all passe
 "listening" 24 s after launch). The window was closed during section 5, so the report stops there, but control-*.last show
 calendar, weather, markets and music all read "ok" in the background at 14:38-14:39 and tasks-problems.log got no new line.
 
-## Shorter spoken replies to short tasks (branch `claude/project-thread-v44xg3`, on top of bxrleg, not merged, not yet installed)
+## Shorter spoken replies to short tasks (branch `claude/project-thread-v44xg3`, on top of bxrleg, merged to main 2026-12-23, installed)
 
 Amber (2026-12-17): "it speaks longer for even short tasks". Evidence from log.jsonl: answers that went through the AI (median 9 s,
 vs 1.7 s for instant ones) confirmed calendar adds in 35-55 words, mostly housekeeping read aloud: the length the AI picked
@@ -199,7 +204,7 @@ Deepgram hearing. Reinstalled at 1694ff4 on 2026-12-10; all 23 checks passed, De
 At Amber's request the whole branch was then merged to main (e1f7b41), so main and the Mac now match: main no
 longer has Deepgram hearing.
 
-## Control Room problems fix (branch `claude/project-thread-rv9vje`, not merged, not yet installed)
+## Control Room problems fix (branch `claude/project-thread-rv9vje`, merged to main 2026-12-23, installed)
 
 Evidence (12 Dec): the panel said "5 recording problems today". tasks-problems.log held three Spotify "handshake timed out"
 lines in 30 s and a 20 s give-up while the Wi-Fi was down (Deepgram curl 28 in app.err at the same minute), and a give-up
@@ -297,7 +302,7 @@ nothing sends without a yes.
 - **Phase 2 is fully built.** Everything above is on `claude/project-thread-xf0sio`; the restart/repeat rules and voice
   approvals and the Activity view are installed and passed on the Mac; all of it was merged to main on 2026-12-10 (4fc3f8c). Next is roadmap v2 Phase 3, She speaks up.
 
-## Background tasks can use her helper (branch `claude/project-thread-fbj0fd`, not merged, not yet installed)
+## Background tasks can use her helper (branch `claude/project-thread-fbj0fd`, merged to main 2026-12-23, installed)
 
 Done before Phase 3 at Amber's request. Evidence (her `agents/*/log.jsonl`, Nov 14-25): every helper read a background task
 made (`--read`, `--search`, `--history`; 16 of 16) was refused by Claude Code in 0 s "because it is running in don't ask mode",
@@ -324,7 +329,7 @@ Control Room extras, suggested and not yet decided (not Phase 2): compacting the
 into one Vitals panel, Headlines / Next up / Mode panels, and tinting the Now Playing glow
 to match the album art.
 
-## Resume agent and "Done, boss" (branch `claude/project-thread-7r2omq`, not merged, not yet installed)
+## Resume agent and "Done, boss" (branch `claude/project-thread-7r2omq`, merged to main 2026-12-23, installed)
 
 On 2026-12-11 the permissions fix (`claude/project-thread-0giin0`) was merged into this branch, so installing it keeps her
 permissions; `Test F.R.I.D.A.Y Resume Agent.command` fails loudly if the install is not signed with the Atticus certificate.
@@ -372,7 +377,7 @@ Agent 1 is the resume agent; agent 2 is not named yet.
 - Tests: `tests/test_announce.py`, `tests/test_resume_agent.py`, live case in `tests/test_agent_tools_live.py`.
   Test file: `Test F.R.I.D.A.Y Resume Agent.command` (project files, resume-agent/).
 
-## Permissions that survive reinstalls (branch `claude/project-thread-0giin0`, not merged, not yet installed)
+## Permissions that survive reinstalls (branch `claude/project-thread-0giin0`, merged to main 2026-12-23, installed)
 
 Built on `claude/project-thread-7r2omq` (so it carries the resume agent and the tool fix). Evidence (2026-12-11): Amber
 switched Screen Recording on for Atticus but she still could not see the screen; app.err showed "could not create image
@@ -389,7 +394,7 @@ start from this one (or from main once it is merged). Tests: `tests/test_signing
 Test file: `Fix F.R.I.D.A.Y Screen Permission.command` (project files, screen-permission/): installs, clears the stale
 grants (`tccutil reset All com.atticus.app`), reopens setup for her clicks, then reinstalls once more to prove the grant survives.
 
-## Window watches say "Boss, your <task> is done." (branch `claude/project-thread-qcrog1`, not merged; 5946a16 installed and passed 2026-12-11)
+## Window watches say "Boss, your <task> is done." (branch `claude/project-thread-qcrog1`, merged to main 2026-12-23; 5946a16 installed and passed 2026-12-11)
 Built on `claude/project-thread-7r2omq` (so it carries the resume agent, "Done, boss", the tool fix and the permissions fix).
 Evidence (her log.jsonl, 2026-12-11 00:20-00:24 UTC): "let me know when Claude finishes" started
 `--watch "Claude" "Build two background agents" gone "Running a command" "Tell the user Claude has finished..."`. It fired at
@@ -415,7 +420,7 @@ Test file: `Test F.R.I.D.A.Y Watch Announce.command` (project files, watch-annou
   working, or 12 readings (1 minute) if it never was. Her readings are the test fixture (`tests/fixtures/claude_window_readings.json`).
   Limit: it reads whichever thread the Claude window is showing.
 
-## Voice wake-up stayed off behind a setup window (branch `claude/project-thread-ysgs2o`, not merged, not yet installed)
+## Voice wake-up stayed off behind a setup window (branch `claude/project-thread-ysgs2o`, merged to main 2026-12-23, installed)
 
 Reported 2026-12-11 about 8:50 PM local: "suddenly voice wakeup is not working". Evidence in app.err: at every launch since
 10 Dec the launch-time Claude check (`atticus.py --check`) failed and the setup window opened by itself; she usually closed it
@@ -429,7 +434,7 @@ app.err ("Setup check failed at launch: need=... text=..."). Why the check fails
 lines and section 3 of the test file will show it. Test file: `Test F.R.I.D.A.Y Wake Word.command`
 (report `friday-wake-word-test.txt`); `tests/test_wake_setup.py` (native checks build Swift on the Mac).
 
-## Morning hello comes on her real mornings (branch `claude/project-thread-ji0754`, not merged, not yet installed)
+## Morning hello comes on her real mornings (branch `claude/project-thread-ji0754`, merged to main 2026-12-23, installed)
 
 Built on `claude/project-thread-qcrog1` (so it carries everything above, signing fix included).
 Evidence (2026-12-11, her logs): her first use of the day in log.jsonl/routes.jsonl was before noon on only 5 of 22 days
