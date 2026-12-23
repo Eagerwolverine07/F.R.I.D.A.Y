@@ -180,7 +180,7 @@ class AgentsLoop(Scratch):
         real = manager.tick; manager.tick = lambda: (real(), ticks.append(1))
         thread = threading.Thread(target=a.agents_watch, args=(manager,), daemon=True); thread.start()
         self.addCleanup(lambda: (setattr(manager, 'closed', True), thread.join(5)))
-        (inbox / ('a' * 32 + '.json')).write_text('[]')
+        a.private_json(str(inbox / ('a' * 32 + '.json')), [])   # in one step, as the app writes it: the loop could otherwise catch the file still empty
         end = time.monotonic() + 5
         while time.monotonic() < end and not a.task_problems(): time.sleep(.05)
         done = len(ticks); time.sleep(.6)

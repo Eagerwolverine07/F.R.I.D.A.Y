@@ -195,7 +195,7 @@ enum Prefs {
             ["name": "Friendly", "text": "Warm and conversational, like talking to a colleague. Simple words."]],
         "selection": true, "ahead": true, "aheadDelay": 0.7, "live": true, "screen": "auto", "openOn": "here", "workIn": "back", "miniScreen": true, "draw": true, "guideSteps": "auto", "pageJS": false,
         "speak": false, "voiceMode": true, "voiceStudioOn": false, "voiceStudioName": "Friday final", "showAnswers": "stream", "autoCopy": false, "hideWhenSharing": true, "menuIcon": true, "autoUpdate": true,
-        "learn": true, "safe": true, "pointer": false, "meeting": false, "meetingSave": true, "meetingAuto": "sure", "meetingNudge": false, "meetingDetect": true, "learnMe": true, "saveChats": true, "stats": true, "tips": true, "support": true, "comeBack": true, "askMe": true, "meetingSummary": true, "input": "voice", "talkMode": "hold", "uiLanguage": "auto", "speechModel": "speech", "whisperModel": "turbo", "whisperLanguage": "auto", "improve": false, "improveAsked": false, "draftInsert": "ask",
+        "learn": true, "safe": true, "pointer": false, "meeting": false, "meetingSave": true, "meetingAuto": "sure", "meetingNudge": false, "meetingDetect": true, "learnMe": true, "saveChats": true, "stats": false, "tips": true, "support": true, "comeBack": true, "askMe": true, "meetingSummary": true, "input": "voice", "talkMode": "hold", "uiLanguage": "auto", "speechModel": "speech", "whisperModel": "turbo", "whisperLanguage": "auto", "improve": false, "improveAsked": false, "draftInsert": "ask",
         "dictateHotkeyCode": -1, "dictateHotkeyMods": 0, "dictateHotkeyLabel": "", "dictateMode": "cleanup", "dictateHistory": true, "dictateLearn": true, "dictateWords": [], "dictateFixes": [String: String](), "boxW": 500, "boxH": 420]
     static let retiredKeys = ["quietAudio", "quietLevel", "autoCopy", "askMe", "corner", "linger", "soundStart", "soundRelease", "soundDone", "soundStop",
         "instant", "live", "ahead", "aheadDelay", "learn", "selection", "guideSteps", "workIn", "openOn", "miniScreen", "draftInsert",
@@ -2548,7 +2548,7 @@ final class App: NSObject, WKScriptMessageHandler {
         var all = DictationData.words
         all.append("Atticus")
         // F.R.I.D.A.Y: names it kept mishearing — the wake word, its own name, Spotify and the user's playlists
-        all += [Prefs.str("wakeWordName"), "Friday", "F.R.I.D.A.Y", "Spotify", "Liked Songs", "Control Room", "full screen", "ElevenLabs", "Kokoro", "Deepgram", "Pandora"]
+        all += [Prefs.str("wakeWordName"), "Friday", "F.R.I.D.A.Y", "Spotify", "Liked Songs", "Control Room", "full screen", "Kokoro", "Deepgram", "Pandora"]
         let lists = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: config + "/spotify-playlists.json")))) as? [[String: Any]] ?? []
         all += lists.compactMap { $0["name"] as? String }.prefix(40)
         let fixes = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: config + "/friday-fixes.json")))) as? [String: String] ?? [:]
@@ -2646,12 +2646,12 @@ final class App: NSObject, WKScriptMessageHandler {
     var studioClips: [String: VoiceClip] = [:], studioQueue: [String] = [], studioRound = 0, studioBusy = false
     var studioSteps = true, studioLast = Date.distantPast   // 8 passes, not the default 16; off once an engine rejects it
     var studioVoiceID: String?, studioVoiceAt = Date.distantPast, studioNamesShown = ""
-    var studioOn: Bool { kokoroOn || deepgramOn || elevenOn || Prefs.bool("voiceStudioOn") && !Prefs.str("voiceStudioName").isEmpty }
+    var studioOn: Bool { kokoroOn || deepgramOn || Prefs.bool("voiceStudioOn") && !Prefs.str("voiceStudioName").isEmpty }
     // F.R.I.D.A.Y Kokoro voice: free and local. friday_kokoro.py serves 127.0.0.1:3901 (LaunchAgent com.friday.kokoro, set up by
-    // "Install Kokoro Voice"); kokoro.json says {"on", "voice"}. It wins over ElevenLabs when both are on; any failure → the Mac voice.
+    // "Install Kokoro Voice"); kokoro.json says {"on", "voice"}. Any failure → the Mac voice.
     var kokoroCache: (Date, [String: Any])? = nil, kokoroPausedUntil = Date.distantPast
     var kokoro: [String: Any] {
-        let file = elevenDir + "/kokoro.json"
+        let file = voiceDir + "/kokoro.json"
         let changed = (try? FileManager.default.attributesOfItem(atPath: file)[.modificationDate] as? Date) ?? .distantPast
         if let c = kokoroCache, c.0 == changed { return c.1 }
         let data = (try? Data(contentsOf: URL(fileURLWithPath: file))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
@@ -2659,23 +2659,12 @@ final class App: NSObject, WKScriptMessageHandler {
     }
     var kokoroOn: Bool { kokoro["on"] as? Bool == true && Date() > kokoroPausedUntil }
     var kokoroVoice: String { let v = kokoro["voice"] as? String ?? ""; return v.range(of: #"^[a-z]{2}_[a-z]{2,12}$"#, options: .regularExpression) != nil ? v : "af_heart" }
-    // F.R.I.D.A.Y ElevenLabs voice: `atticus.py --eleven-connect` saves elevenlabs.json ({"on", "voice_id", "voice"}) and
-    // elevenlabs.curl (the key as a curl header, 0600, so it never shows in a process list). Any failure — no internet, out of
-    // free credits — falls back to the Mac voice through the same path as VoiceStudio; a refusal pauses ElevenLabs for an hour.
-    var elevenPausedUntil = Date.distantPast, elevenCache: (Date, [String: Any])? = nil
-    var elevenDir: String { (Prefs.path as NSString).deletingLastPathComponent }
-    var eleven: [String: Any] {
-        let file = elevenDir + "/elevenlabs.json"
-        let changed = (try? FileManager.default.attributesOfItem(atPath: file)[.modificationDate] as? Date) ?? .distantPast
-        if let c = elevenCache, c.0 == changed { return c.1 }
-        let data = (try? Data(contentsOf: URL(fileURLWithPath: file))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-        elevenCache = (changed, data); return data
-    }
+    var voiceDir: String { (Prefs.path as NSString).deletingLastPathComponent }
     // F.R.I.D.A.Y Deepgram voice (Aura-2): `atticus.py --deepgram-connect` saves deepgram.json ({"on", "voice", "name"}) and
-    // deepgram.curl (the key as a curl header, 0600). Wins over ElevenLabs, loses to Kokoro; a refusal pauses it for an hour.
+    // deepgram.curl (the key as a curl header, 0600). Loses to Kokoro; a refusal pauses it for an hour.
     var deepgramPausedUntil = Date.distantPast, deepgramCache: (Date, [String: Any])? = nil
     var deepgram: [String: Any] {
-        let file = elevenDir + "/deepgram.json"
+        let file = voiceDir + "/deepgram.json"
         let changed = (try? FileManager.default.attributesOfItem(atPath: file)[.modificationDate] as? Date) ?? .distantPast
         if let c = deepgramCache, c.0 == changed { return c.1 }
         let data = (try? Data(contentsOf: URL(fileURLWithPath: file))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
@@ -2683,11 +2672,11 @@ final class App: NSObject, WKScriptMessageHandler {
     }
     var deepgramVoice: String { let v = deepgram["voice"] as? String ?? ""; return v.range(of: #"^aura-2-[a-z]{2,12}-en$"#, options: .regularExpression) != nil ? v : "aura-2-pandora-en" }
     var deepgramOn: Bool {
-        !kokoroOn && deepgram["on"] as? Bool == true && FileManager.default.fileExists(atPath: elevenDir + "/deepgram.curl") && Date() > deepgramPausedUntil
+        !kokoroOn && deepgram["on"] as? Bool == true && FileManager.default.fileExists(atPath: voiceDir + "/deepgram.curl") && Date() > deepgramPausedUntil
     }
     // Characters sent so far, so "how much credit is left" has an estimate even when the key may not read the balance.
     func deepgramCount(_ n: Int) {
-        let file = elevenDir + "/deepgram-usage.json"
+        let file = voiceDir + "/deepgram-usage.json"
         var used = (try? Data(contentsOf: URL(fileURLWithPath: file))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         used["total"] = (used["total"] as? Int ?? 0) + n
         if let data = try? JSONSerialization.data(withJSONObject: used) { FileManager.default.createFile(atPath: file, contents: data, attributes: [.posixPermissions: 0o600]) }
@@ -2761,7 +2750,7 @@ final class App: NSObject, WKScriptMessageHandler {
         let body = (try? JSONSerialization.data(withJSONObject: ["text": p.text])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         let proc = Process(); proc.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
         proc.arguments = ["-q", "--silent", "--no-buffer", "--fail", "--connect-timeout", connectWait, "--max-time", "90", "--speed-limit", "2000", "--speed-time", "5",
-                          "-w", "%{stderr}%{http_code}", "-K", elevenDir + "/deepgram.curl", "-H", "Content-Type: application/json", "--data-binary", body,
+                          "-w", "%{stderr}%{http_code}", "-K", voiceDir + "/deepgram.curl", "-H", "Content-Type: application/json", "--data-binary", body,
                           "https://api.deepgram.com/v1/speak?model=\(deepgramVoice)&encoding=linear16&container=none&sample_rate=24000"]
         let out = Pipe(), err = Pipe(); proc.standardOutput = out; proc.standardError = err; proc.standardInput = FileHandle.nullDevice
         do { try proc.run() } catch { pieceRunning -= 1; p.finished = true; return }
@@ -2819,7 +2808,7 @@ final class App: NSObject, WKScriptMessageHandler {
         guard force || Date().timeIntervalSince(voiceProblemAt) > 600 else { return }
         voiceProblemAt = Date()
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        let path = elevenDir + "/tasks-problems.log"
+        let path = voiceDir + "/tasks-problems.log"
         if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600]) }
         guard let h = FileHandle(forWritingAtPath: path) else { return }
         h.seekToEndOfFile(); h.write((f.string(from: Date()) + " " + line + "\n").data(using: .utf8)!); h.closeFile()
@@ -2955,15 +2944,14 @@ final class App: NSObject, WKScriptMessageHandler {
     var fillerEngine: String? {   // the voice the phrases are made in; nil: none (the Mac voice speaks at once anyway)
         if kokoroOn { return "kokoro-" + kokoroVoice }
         if deepgramOn { return "deepgram-" + deepgramVoice }
-        if elevenOn, let id = eleven["voice_id"] as? String { return "eleven-" + id }
         return nil
     }
-    func fillerDir(_ engine: String) -> String { elevenDir + "/fillers/" + engine }
+    func fillerDir(_ engine: String) -> String { voiceDir + "/fillers/" + engine }
     func fillerHush() { fillerToken += 1; fillerThen = nil; fillerPlayer.hushNow() }
     func fillerArm(_ ask: String) {
         fillerToken += 1; let token = fillerToken
         guard talksBack, !drawing.active, let engine = fillerEngine else { return }
-        let style = (try? Data(contentsOf: URL(fileURLWithPath: elevenDir + "/friday-style.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        let style = (try? Data(contentsOf: URL(fileURLWithPath: voiceDir + "/friday-style.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         guard style["focus"] as? Bool != true else { return }   // Focus mode: plain and brief, no fillers
         fillerMake(engine)
         let group = Self.fillerGroup(ask, followUp: conversing && Date().timeIntervalSince(lastDone) < 90)
@@ -2976,7 +2964,7 @@ final class App: NSObject, WKScriptMessageHandler {
         let wit = (group == "task" || group == "question") && Int.random(in: 0..<10) == 0   // a dry one now and then
         let ready = Self.fillerPhrases.filter { ($0.group == group || wit && $0.group == "wit") && !fillerRecent.contains($0.text) }
             .compactMap { phrase -> (String, URL)? in
-                let url = URL(fileURLWithPath: dir + "/" + Self.fillerFile(phrase.text) + (engine.hasPrefix("eleven-") ? ".mp3" : ".wav"))
+                let url = URL(fileURLWithPath: dir + "/" + Self.fillerFile(phrase.text) + ".wav")
                 return FileManager.default.fileExists(atPath: url.path) ? (phrase.text, url) : nil
             }
         guard let pick = ready.randomElement(), fillerPlayer.sound(pick.1) else { return }
@@ -2985,24 +2973,20 @@ final class App: NSObject, WKScriptMessageHandler {
     // Make the phrases this voice doesn't have yet, one at a time, in the background (about 600 characters, once per voice).
     func fillerMake(_ engine: String) {
         guard !fillerMaking.contains(engine) else { return }
-        let dir = fillerDir(engine), mp3 = engine.hasPrefix("eleven-")
-        let missing = Self.fillerPhrases.map(\.text).filter { !FileManager.default.fileExists(atPath: dir + "/" + Self.fillerFile($0) + (mp3 ? ".mp3" : ".wav")) }
+        let dir = fillerDir(engine)
+        let missing = Self.fillerPhrases.map(\.text).filter { !FileManager.default.fileExists(atPath: dir + "/" + Self.fillerFile($0) + ".wav") }
         guard !missing.isEmpty else { return }
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         fillerMaking.insert(engine)
         let who = engine.split(separator: "-", maxSplits: 1).last.map(String.init) ?? ""
         func next(_ rest: [String]) {
             guard let text = rest.first else { fillerMaking.remove(engine); return }
-            let target = dir + "/" + Self.fillerFile(text) + (mp3 ? ".mp3" : ".wav"), tmp = target + ".part"
+            let target = dir + "/" + Self.fillerFile(text) + ".wav", tmp = target + ".part"
             let args: [String]
             if engine.hasPrefix("deepgram-") {
                 let body = (try? JSONSerialization.data(withJSONObject: ["text": text])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-                args = ["--connect-timeout", "5", "--max-time", "30", "--fail", "-o", tmp, "-K", elevenDir + "/deepgram.curl", "-H", "Content-Type: application/json",
+                args = ["--connect-timeout", "5", "--max-time", "30", "--fail", "-o", tmp, "-K", voiceDir + "/deepgram.curl", "-H", "Content-Type: application/json",
                         "--data-binary", body, "https://api.deepgram.com/v1/speak?model=\(who)&encoding=linear16&container=wav&sample_rate=24000"]
-            } else if mp3 {
-                let body = (try? JSONSerialization.data(withJSONObject: ["text": text, "model_id": "eleven_flash_v2_5"])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-                args = ["--connect-timeout", "5", "--max-time", "30", "--fail", "-o", tmp, "-K", elevenDir + "/elevenlabs.curl", "-H", "Content-Type: application/json",
-                        "-H", "Accept: audio/mpeg", "--data-binary", body, "https://api.elevenlabs.io/v1/text-to-speech/\(who)?output_format=mp3_44100_128"]
             } else {
                 let body = (try? JSONSerialization.data(withJSONObject: ["input": text, "voice": who])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
                 args = ["--max-time", "60", "--fail", "-o", tmp, "-H", "Content-Type: application/json", "--data-binary", body, "http://127.0.0.1:3901/v1/audio/speech"]
@@ -3014,24 +2998,11 @@ final class App: NSObject, WKScriptMessageHandler {
                     try? FileManager.default.removeItem(atPath: tmp); self.fillerMaking.remove(engine); return
                 }
                 try? FileManager.default.removeItem(atPath: target); try? FileManager.default.moveItem(atPath: tmp, toPath: target)
-                if engine.hasPrefix("deepgram-") { self.deepgramCount(text.count) } else if mp3 { self.elevenCount(text.count) }
+                if engine.hasPrefix("deepgram-") { self.deepgramCount(text.count) }
                 next(Array(rest.dropFirst()))
             }
         }
         next(missing)
-    }
-    // Characters sent this month, so "how many credits are left" has an answer even when the key may not read the balance.
-    func elevenCount(_ n: Int) {
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM"; let month = f.string(from: Date())
-        let file = elevenDir + "/elevenlabs-usage.json"
-        var used = (try? Data(contentsOf: URL(fileURLWithPath: file))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-        if used["month"] as? String != month { used = ["month": month, "chars": 0] }
-        used["chars"] = (used["chars"] as? Int ?? 0) + n
-        if let data = try? JSONSerialization.data(withJSONObject: used) { FileManager.default.createFile(atPath: file, contents: data, attributes: [.posixPermissions: 0o600]) }
-    }
-    var elevenOn: Bool {
-        !kokoroOn && !deepgramOn && eleven["on"] as? Bool == true && (eleven["voice_id"] as? String ?? "").range(of: #"^[A-Za-z0-9]{8,40}$"#, options: .regularExpression) != nil &&
-            FileManager.default.fileExists(atPath: elevenDir + "/elevenlabs.curl") && Date() > elevenPausedUntil
     }
     static func voiceChunks(_ words: String, closedOnly: Bool = false) -> [String] {
         var parts: [String] = [], current = ""
@@ -3068,7 +3039,6 @@ final class App: NSObject, WKScriptMessageHandler {
     func studioVoice(_ found: @escaping (String?) -> Void) {
         if kokoroOn { return found(kokoroVoice) }
         if deepgramOn { return found(deepgramVoice) }
-        if elevenOn { return found(eleven["voice_id"] as? String) }
         if let id = studioVoiceID, Date().timeIntervalSince(studioVoiceAt) < 60 { return found(id) }
         let wanted = Prefs.str("voiceStudioName").trimmingCharacters(in: .whitespaces).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
         _ = studioCurl(["--max-time", "5", "http://127.0.0.1:3900/v1/audio/voices"]) { [weak self] status, text in
@@ -3093,7 +3063,7 @@ final class App: NSObject, WKScriptMessageHandler {
     // Queue one sentence; VoiceStudio makes them one at a time, in order.
     @discardableResult func studioClip(_ text: String) -> VoiceClip {
         if let clip = studioClips[text] { return clip }
-        let clip = VoiceClip(NSTemporaryDirectory() + "friday-voice-\(studioRound)-\(studioClips.count)." + (elevenOn || deepgramOn ? "mp3" : "wav"))
+        let clip = VoiceClip(NSTemporaryDirectory() + "friday-voice-\(studioRound)-\(studioClips.count)." + (deepgramOn ? "mp3" : "wav"))
         studioClips[text] = clip
         studioQueue.append(text)
         if !studioBusy { studioNext() }
@@ -3129,25 +3099,6 @@ final class App: NSObject, WKScriptMessageHandler {
             if self.deepgramOn {   // switched to Deepgram while this sentence waited in the queue: it streams instead
                 self.studioBusy = false; self.studioQueue.removeFirst(); clip.done = true; clip.waiters.forEach { $0(false) }; clip.waiters = []; return self.studioNext()
             }
-            if self.elevenOn {
-                let body = (try? JSONSerialization.data(withJSONObject: ["text": text, "model_id": "eleven_flash_v2_5"])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-                self.studioFetch = self.studioCurl(["--max-time", "30", "-o", clip.file, "-w", "%{http_code}", "-K", self.elevenDir + "/elevenlabs.curl",
-                                                    "-H", "Content-Type: application/json", "-H", "Accept: audio/mpeg", "--data-binary", body,
-                                                    "https://api.elevenlabs.io/v1/text-to-speech/\(id)?output_format=mp3_44100_128"]) { [weak self] status, code in
-                    guard let self, round == self.studioRound else { try? FileManager.default.removeItem(atPath: clip.file); return }
-                    self.studioFetch = nil; self.studioBusy = false; self.studioQueue.removeFirst()
-                    let size = (try? FileManager.default.attributesOfItem(atPath: clip.file)[.size] as? Int) ?? 0
-                    clip.ok = status == 0 && code == "200" && size > 1000; clip.done = true
-                    if clip.ok { self.elevenCount(text.count) }
-                    if ["401", "402", "403", "429"].contains(code) {   // bad key or out of free credits: the Mac voice for an hour, without trying each sentence
-                        self.elevenPausedUntil = Date().addingTimeInterval(3600)
-                        NSLog("ElevenLabs refused (HTTP %@): Mac voice for an hour", code)
-                    } else if !clip.ok { NSLog("ElevenLabs failed (curl %d, HTTP %@)", status, code) }
-                    clip.waiters.forEach { $0(clip.ok) }; clip.waiters = []
-                    self.studioNext()
-                }
-                return
-            }
             var fields: [String: Any] = ["model": "tts-1", "voice": id, "input": text, "response_format": "wav"]
             let steps = self.studioSteps
             if steps { fields["num_step"] = 8 }
@@ -3170,7 +3121,7 @@ final class App: NSObject, WKScriptMessageHandler {
     }
     // While the answer streams in: start making each finished sentence before the answer is done.
     func studioPrefetch(_ partial: String) {
-        guard studioOn, talksBack, !(elevenOn && partial.count > 700 && eleven["long"] as? Bool != true) else { return }   // a long answer goes to the Mac voice: make nothing ahead
+        guard studioOn, talksBack else { return }
         for part in Self.voiceChunks(spoken(partial), closedOnly: true) { if deepgramOn { deepgramPiece(part) } else { studioClip(part) } }
     }
     // VoiceStudio unloads its model after 15 idle minutes and reloading takes seconds: start loading it as the user starts talking.
@@ -3179,7 +3130,7 @@ final class App: NSObject, WKScriptMessageHandler {
             guard Date().timeIntervalSince(studioLast) > 300 else { return }
             studioLast = Date(); _ = studioCurl(["--max-time", "2", "-X", "POST", "http://127.0.0.1:3901/warm"]) { _, _ in }; return
         }
-        guard studioOn, !elevenOn, !deepgramOn, Date().timeIntervalSince(studioLast) > 600 else { return }
+        guard studioOn, !deepgramOn, Date().timeIntervalSince(studioLast) > 600 else { return }
         studioLast = Date()
         studioVoice { [weak self] id in
             guard let self, let id, !self.studioBusy else { return }
@@ -3259,8 +3210,7 @@ final class App: NSObject, WKScriptMessageHandler {
             let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/say"); p.arguments = readAloudArguments(words) { self.voiceQualityTip() }
             self.play(p)
         }
-        let saveCredits = elevenOn && words.count > 700 && eleven["long"] as? Bool != true   // a briefing would use a big share of the free month
-        if studioOn && !saveCredits { studioSpeak(words, fallback: mac) } else { mac() }
+        if studioOn { studioSpeak(words, fallback: mac) } else { mac() }
     }
     // A background task ended: say so out loud. speak() cuts off whatever is playing, so wait until she is not talking,
     // listening or answering; after two minutes the chip and notification are enough and the line is dropped.
@@ -4699,7 +4649,7 @@ final class App: NSObject, WKScriptMessageHandler {
         }
     }
 
-    func typed(_ t: String, keep: Bool = false, heard: Bool = false) {   // the typing box (keep: it stays open for the next one; heard: spoken about a drawing, its turn already shows)
+    func typed(_ t: String, keep: Bool = false, heard: Bool = false, refused: () -> Void = {}) {   // the typing box (keep: it stays open for the next one; heard: spoken about a drawing, its turn already shows)
         if drawing.active {   // a follow-up keeps the drawing; only a new drawing replaces it
             if transcriptKey(t) == "next" { drawing.next(); return }
             drawing.hold()
@@ -4707,7 +4657,7 @@ final class App: NSObject, WKScriptMessageHandler {
         }
         if retryOffer && !askFile.isEmpty { js("respond", t); return }
         if quietFollowUp { hush() }
-        guard !busy, !engine.isRunning else { return }
+        guard !busy, !engine.isRunning else { refused(); return }
         if ["report feedback", "report a bug"].contains(transcriptKey(t)) { Atticus.settings.open(tab:"feedback"); return }
         if selectionPending {
             let id = selectionID
@@ -6362,7 +6312,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
             var result = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any]; result?["revision"] = revision
             DispatchQueue.main.async { [weak self] in
                 guard let self, feedbackJob == job, web != nil else { return }
-                guard let result, let text = result["url"] as? String, let url = URL(string:text), url.host == "github.com", url.path == "/SaarthurR/atticus-mac/issues/new" else { send("feedback", ["error":"Could not prepare feedback. Try again.","revision":revision]); return }
+                guard let result, let text = result["url"] as? String, let url = URL(string:text), url.host == "github.com", url.path == "/Eagerwolverine07/F.R.I.D.A.Y/issues/new" else { send("feedback", ["error":"Could not prepare feedback. Try again.","revision":revision]); return }
                 feedbackURL = url; send("feedback", result)
             }
         }
@@ -6593,7 +6543,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         case "routineRemove":
             guard let id = b["id"] as? String else { return }
             DispatchQueue.global().async { [weak self] in self?.helper(["--routine","remove",id]); DispatchQueue.main.async { self?.push() } }
-        case "github": NSWorkspace.shared.open(URL(string: "https://github.com/SaarthurR/atticus-mac")!)
+        case "github": NSWorkspace.shared.open(URL(string: "https://github.com/Eagerwolverine07/F.R.I.D.A.Y")!)
         case "kofi": openTipJar("settings")
         case "resetHotkey":
             done((49, controlKey | optionKey, "⌃⌥Space"))   // same rollback and warning as a recorded shortcut
@@ -9184,6 +9134,7 @@ Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in checkMic() }
 // for its readings and mirrors the main voice's state (listening, thinking, speaking) onto its core.
 final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     var window: NSWindow?, web: WKWebView?, poll: Timer?, pulse: Timer?, fetching = false, lastMode = ""
+    var missed = 0, lastGood: Date?, lastWhy = "", toldAt = Date.distantPast
     override init() {
         super.init()
         DistributedNotificationCenter.default().addObserver(forName: .init("friday.control"), object: nil, queue: .main) { [weak self] n in
@@ -9220,6 +9171,7 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     // Hidden, minimized or fully covered: no polling and no animation, so the wake word and hotkey never wait on the HUD.
     func wake() {
         guard poll == nil else { return }
+        missed = 0   // hidden until now: the wait before this was no fault
         web?.evaluateJavaScript("control.pause(false)")
         poll = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refresh() }
         pulse = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in self?.mirror() }
@@ -9236,22 +9188,48 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     func windowDidDeminiaturize(_ n: Notification) { wake() }
     var openMark: String { (Prefs.path as NSString).deletingLastPathComponent + "/control-open" }   // tells atticus.py that "make it full screen" means this window
     func refresh() {   // one helper at a time; a slow network part is cached on the Python side
-        guard !fetching, window?.isVisible == true else { return }
+        guard window?.isVisible == true else { return }
+        // Counted here, not when a reading ends, so one that never ends is noticed too. Counted in rounds, not minutes, so the Mac
+        // waking from sleep is not mistaken for a fault.
+        missed += 1
+        if missed > 5 { stalled() }
+        guard !fetching else { return }
         FileManager.default.createFile(atPath: openMark, contents: Data())
         fetching = true
-        let p = py(["--control-state"]), out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        let p = py(["--control-state"]), out = Pipe(), err = Pipe(); p.standardOutput = out; p.standardError = err
         p.qualityOfService = .background   // readings never compete with listening
-        p.terminationHandler = { [weak self] _ in
-            let data = out.fileHandleForReading.readDataToEndOfFile()
+        do { try p.run() } catch { fetching = false; lastWhy = error.localizedDescription; return }
+        DispatchQueue.global(qos: .utility).async { [weak self] in   // read while it runs: a full pipe would hold the helper, and this window, for good
+            let data = out.fileHandleForReading.readDataToEndOfFile(), said = err.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.fetching = false
                 guard let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), text.hasPrefix("{"),
-                      (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil else { return }   // only a whole JSON object reaches the page
-                self.web?.evaluateJavaScript("control.update(\(text)); control.solid(\(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency))")
+                      (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil else {   // only a whole JSON object reaches the page
+                    let last = String(decoding: said, as: UTF8.self).split(separator: "\n").last.map(String.init) ?? "it said nothing"
+                    self.lastWhy = "exit \(p.terminationStatus), " + String(last.prefix(200)); return
+                }
+                self.web?.evaluateJavaScript("control.update(\(text)); control.solid(\(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency))") { [weak self] _, error in
+                    if let error {
+                        let said = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
+                        self?.lastWhy = "the page failed, " + String(said.prefix(200)); return
+                    }
+                    self?.missed = 0; self?.lastGood = Date()
+                }
             }
         }
-        do { try p.run() } catch { fetching = false }
+    }
+    // About half a minute without one good reading: say so on the page and in the problems log, at most once every 10 minutes.
+    func stalled() {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "h:mm a"
+        let since = lastGood.map { f.string(from: $0) } ?? ""
+        web?.evaluateJavaScript("control.stale('\(since)')")
+        guard Date().timeIntervalSince(toldAt) > 600 else { return }
+        toldAt = Date(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let why = lastWhy.isEmpty ? "no reading came back" : lastWhy.replacingOccurrences(of: "\n", with: " ")
+        NSLog("Control Room stopped updating: %@", why)
+        Whisper.append(f.string(from: Date()) + " Control Room stopped updating: " + why, to: Whisper.folder + "/tasks-problems.log")
     }
     func mirror() {
         let mode = app.voice?.isRunning == true ? "talk" : app.engine.isRunning ? "hear" : app.busy ? "busy" : "standby"
@@ -9261,7 +9239,14 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let b = m.body as? [String: Any] else { return }
         if b["ready"] != nil { lastMode = ""; refresh(); mirror() }
-        if let t = b["send"] as? String, !t.trimmingCharacters(in: .whitespaces).isEmpty { app.typed(String(t.prefix(4000)), keep: true) }
+        if let t = b["send"] as? String, !t.trimmingCharacters(in: .whitespaces).isEmpty {
+            let words = String(t.prefix(4000)); var taken = true
+            app.typed(words, keep: true, refused: { taken = false })
+            // The page empties its box only once the words were really taken; it used to empty it first, and they were gone.
+            if let data = try? JSONSerialization.data(withJSONObject: [taken, words] as [Any]), let args = String(data: data, encoding: .utf8) {
+                web?.evaluateJavaScript("control.sent(...\(args))")
+            }
+        }
         if let action = b["music"] as? String, ["previous", "toggle", "next", "seek"].contains(action) {   // Now Playing's buttons: straight to Spotify, no spoken reply
             let ms = (b["ms"] as? NSNumber)?.intValue ?? 0
             let p = py(action == "seek" ? ["--music", action, String(max(0, ms))] : ["--music", action])

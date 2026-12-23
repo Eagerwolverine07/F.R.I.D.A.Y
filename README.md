@@ -53,7 +53,7 @@ Every feature in detail: **[the guide](docs/GUIDE.md)**.
 
 ## Privacy
 
-Speech is turned into text on your Mac, and audio never leaves it. Anonymous usage counts send a random ID and feature names, never your words, files or screen. Turn them off in Settings → Account & Access. [Full details](docs/GUIDE.md#anonymous-usage).
+Speech is turned into text on your Mac, and audio never leaves it. No usage counts or failure reports are sent anywhere.
 
 ## Contributing
 

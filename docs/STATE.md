@@ -4,13 +4,28 @@ Updated by whichever session changes it. Last updated: 2026-12-23.
 
 **Now:** on 2026-12-23 Amber asked to merge everything finished, so main holds all work up to fe2defe (`claude/project-thread-8wgzxn`), which is
 exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14:15, and both file checksums match. Base new work on main.
-Waiting on a branch: the audit fixes (`claude/project-thread-e5k1iw`, next section). Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
+Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
+
+## Audit findings 7 to 10, and ElevenLabs removed (branch `claude/project-thread-8wgzxn`, on top of e5k1iw 3a9cc14; not merged, not yet installed)
+
+23 Dec, Amber: "fix 6 -10 and remove eleven labs". 6 was already done on e5k1iw.
+7. Nothing is sent to Atticus's maker: `POSTHOG_KEY` is empty, so neither usage counts nor failure reports leave the Mac whatever her saved
+   settings say. Both switches and the setup page about it are gone. Feedback and Source code open Eagerwolverine07/F.R.I.D.A.Y. That
+   repo has Issues turned off (GitHub's default for a fork), so the feedback page needs Issues switched on there to work.
+8. `typed(..., refused:)` reports when she cannot take the words; the page empties its box only on `control.sent(true, words)`, and
+   otherwise shows "Still working on the last one".
+9. `ControlRoom.refresh()` counts rounds without a reading the page really drew (crash, hang, bad output or a page error). After five
+   (25 s, longer than CONTROL_DEADLINE) the pill says "Not updating since 2:14 PM" and tasks-problems.log gets the reason, once per 10 minutes.
+10. `use_voice(engine)` in atticus.py is the only place that switches voices; it turns the other engine off and keeps its settings.
+ElevenLabs is out of atticus.py, Atticus.swift and the tests; `elevenDir` became `voiceDir`. The installer deletes its files, including the saved key.
+`tests/test_control_honest.py`, 26 of 26 mutations caught. Installer: `Friday 2.4 Audit 7 to 10.command` (project files, audit-7-10/); it also does
+2.3's work (code and Kokoro's files), so 2.3 need not be run.
 
 ## Audit must-fixes and Kokoro's files (branch `claude/project-thread-e5k1iw`, on top of main 51db70e; not merged, not yet installed)
 
 23 Dec: Amber asked for a whole-code audit (Claude Doc "F.R.I.D.A.Y code audit", 18 findings), then "do the must fixed one and remove the
-kokoro voice". Findings 1 to 6 are done here; 7 to 17 are not started.
+kokoro voice". Findings 1 to 6 are done here; 7 to 10 are on 8wgzxn (above); 11 to 18 are not started.
 1. Alarms: "in 20 minutes", "tomorrow morning", "half past seven", "seven thirty" now give the right time (`spoken_clock`, `alarm_time`). Anything
    with more than one plain time, a weekday or "every day" goes to the AI. Before 5 AM, "tomorrow" means after this sleep.
 2. A timer waits for the clock, not for seconds, so sleep no longer delays it; `caffeinate -i` keeps an open Mac awake until it rings. A closed

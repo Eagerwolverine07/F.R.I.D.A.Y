@@ -46,7 +46,7 @@ GUMROAD_PRODUCT = ''   # Gumroad product ID (4o1C13Q132kPu-TW7b-sAA== when sales
 BUY = 'https://3370759087892.gumroad.com/l/atticus'
 KEY_FILE = os.path.join(DIR, 'license')
 # Anonymous counts, timings and error locations under a random install ID; never asks or screen content. Off in Settings → Privacy. Empty key = off.
-POSTHOG_KEY = os.environ.get('ATTICUS_POSTHOG_KEY', 'phc_mGpLLzJtYTToBF8uSkqkUxMMG9ANmQWKDBnpsRDmzy6P')   # public capture token; empty override disables
+POSTHOG_KEY = os.environ.get('ATTICUS_POSTHOG_KEY', '')   # empty: no usage count or failure report ever leaves this Mac (the original's token sent them to Atticus's maker)
 APP_COMMIT = 'unknown'
 try:
     APP_VERSION = Path(ME).with_name('VERSION').read_text().strip()
@@ -544,7 +544,7 @@ Tools:
 - Installed CLIs: use attached help; verify destination content. Prompt sends: JSON accepted/queued + Enter means sent; never retry for an unseen turn start. Confirm in one short line. Blocked files: read the app window; change permissions only when a tool asks.
 - Personal data: {shlex.quote(ME)} --me <category>|find "<words>". Categories: basics, contact, places, school_work, links, preferences, people, notes. Forget a found fact: --me drop <id> "<exact user words>". People: --contacts "<name/relationship>" or the app address book; missing/ambiguous: choices, never guess. Calendar (any language): --calendar --help for JSON list/add/move/delete; always use it (picks ambiguous events, confirms edits).
 - Spotify: {PLAY} "<name>" plays; {QUEUE} "<track>" queues; {ME} --spotify-link [ID] links.
-- Voice keys: only via "connect ElevenLabs/Deepgram" (private box).
+- Voice keys: only via "connect Deepgram" (private box).
 - Past asks: {HISTORY} "<words, day or date>". Past meetings: {shlex.quote(ME)} --meeting-history "<words, weekday or date>".
 - Watch: {WATCH} "<app>" "<title words>" <gone|shows|settled> "<phrase>" | cmd '<exit 0 = done>', then ["<request: real work only>"] --name "<2-5 word task>". No AI till done. Stop: {shlex.quote(ME)} --unwatch.
 - Routines: {ROUTINE} add time HH:MM daily|weekdays "<ask>" [mode] | add interval SECONDS "<ask>" [mode] | list | remove listed-ID.
@@ -3730,7 +3730,7 @@ def quick_wiki(t):
 QUICK_HINT = re.compile(r"\b(?:text.to.speech|weather|forecast|rain|raining|snow|snowing|temperature|degrees|cold|hot|time|date|day is|timers?|alarms?|wake me|percent|plus|minus|"
                         r"times|divided|square root|power of|squared|cubed|how many|convert|dollars?|euros?|pounds?|yen|rupees?|battery|volume|louder|quieter|"
                         r"mute|unmute|brightness|brighter|dimmer|sunrise|sunset|sun|air quality|aqi|mean|define|definition|meaning|who is|who's|who was|"
-                        r"what is|what's|whats|tell me about|track|left|longer|spotify|playing|song|phone|speaker|tv|hear|heard|brief|briefing|news|newsroom|headlines|world|stop|enough|quiet|shut|pause|music|tunes|jams|left off|recently played|control room|command center|hud|dashboard|full ?screen|fullscreen|maximi[sz]e|mode|normal|morning|voice|voices|eleven ?labs?|11 ?labs?|credits|kokoro|cocoro|deep ?gram|city|location|live in|where am i)\b|\d", re.I)
+                        r"what is|what's|whats|tell me about|track|left|longer|spotify|playing|song|phone|speaker|tv|hear|heard|brief|briefing|news|newsroom|headlines|world|stop|enough|quiet|shut|pause|music|tunes|jams|left off|recently played|control room|command center|hud|dashboard|full ?screen|fullscreen|maximi[sz]e|mode|normal|morning|voice|voices|credits|kokoro|cocoro|deep ?gram|city|location|live in|where am i)\b|\d", re.I)
 
 
 def quick_hint(t):
@@ -3906,7 +3906,7 @@ def control_tasks(now=None, limit=8):
 
 READING_PROBLEM = re.compile(r'Control Room could not (?:read|start the) (\w+)(?: fetch)?: ')
 # Checks that run over and over and write a line each time they fail: once the lines stop, the check is working again.
-REPEATING_PROBLEMS = (('Control Room reading gave up', 'reading', 60), ('Calendar heads-up check failed', 'heads-ups', 120))
+REPEATING_PROBLEMS = (('Control Room reading gave up', 'reading', 60), ('Control Room stopped updating', 'updates', 60), ('Calendar heads-up check failed', 'heads-ups', 120))
 BACKGROUND_READINGS = ('markets', 'weather', 'music', 'calendar', 'system')
 
 
@@ -4358,7 +4358,6 @@ def voice_now():
         except (OSError, ValueError): return None
     if data := on('kokoro.json'): return str(data.get('voice') or '').split('_')[-1].title(), 'Kokoro'   # af_heart is Heart
     if data := on('deepgram.json'): return str(data.get('name') or ''), 'Deepgram'
-    if data := on('elevenlabs.json'): return str(data.get('voice') or ''), 'ElevenLabs'
     return '', ''
 
 
@@ -4385,7 +4384,7 @@ def control_overview(now=None, state=None):
         if isinstance(held, dict) and now - os.path.getmtime(os.path.join(DIR, SPEAK_UP_FILE)) < 86400:
             holding = {'why': str(held.get('hold') or '')[:60], 'count': int(held.get('waiting') or 0), 'line': str(held.get('line') or '')[:120]}
     except (OSError, ValueError, TypeError): pass
-    health, log = [], app_log_latest(('Wake word: ', 'Deepgram refused', 'Deepgram failed', 'Kokoro failed', 'ElevenLabs refused'))
+    health, log = [], app_log_latest(('Wake word: ', 'Deepgram refused', 'Deepgram failed', 'Kokoro failed'))
     def add(name, text, tone=''): health.append({'name': name, 'text': str(text)[:70], 'tone': tone})
     def recent(key, secs): return key in log and log[key][0] is not None and now - log[key][0] < secs
     name, service = voice_now()
@@ -4588,94 +4587,8 @@ def quick_morning(t):
 
 
 
-# ---- F.R.I.D.A.Y ElevenLabs voice (free plan friendly) ----
-# The key is typed into a private macOS dialog, never into chat or speech, and kept only in elevenlabs.curl (0600, as a curl
-# header). elevenlabs.json holds the chosen voice. Atticus.swift speaks through it and falls back to the Mac voice on any failure.
-ELEVEN, ELEVEN_CURL = os.path.join(DIR, 'elevenlabs.json'), os.path.join(DIR, 'elevenlabs.curl')
-ELEVEN_FAVORITES = ['Alice', 'Matilda', 'Lily', 'Sarah', 'Jessica', 'Laura', 'Charlotte', 'Rachel']   # calm, clear female voices to start with
-
-
-def eleven_settings():
-    try:
-        with open(ELEVEN) as f: data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError): return {}
-
-
-def eleven_key():
-    try:
-        with open(ELEVEN_CURL) as f: m = re.search(r'xi-api-key: ([A-Za-z0-9_\-]+)', f.read())
-        return m[1] if m else ''
-    except OSError: return ''
-
-
-def eleven_api(path, key=None):
-    return http_json('https://api.elevenlabs.io' + path, headers={'xi-api-key': key or eleven_key()}, timeout=10)
-
-
-def eleven_voices(key=None):
-    """[(name, voice_id)] in the account: the premade voices plus any designed or saved ones."""
-    rows = (eleven_api('/v1/voices', key) or {}).get('voices') or []
-    return [(str(v.get('name', '')).split(' - ')[0].strip(), v['voice_id']) for v in rows if isinstance(v, dict) and v.get('voice_id')]
-
-
-ELEVEN_DEFAULTS = [('Alice', 'Xb7hH8MSUJpSbSDYk0k2'), ('Matilda', 'XrExE9yKIg1WjnnlVkGX'), ('Rachel', '21m00Tcm4TlvDq8ikWAM')]   # ElevenLabs' public premade voices
-
-
-def eleven_notify(message):
-    """The connection result, shown and said aloud (an easy-to-miss banner alone hid a failed key), and kept for "is ElevenLabs connected"."""
-    private_json(os.path.join(DIR, 'elevenlabs-status.json'), {'at': time.time(), 'message': message})
-    subprocess.run(['osascript', '-e', f'display notification {json.dumps(message)} with title "F.R.I.D.A.Y voice"'], capture_output=True)
-    subprocess.run(['say', message], capture_output=True)
-
-
-def eleven_try_speech(key):
-    """For a key allowed to speak but not to list voices: a two-word sample with a public voice. (name, id) that worked, or None."""
-    for name, voice_id in ELEVEN_DEFAULTS:
-        try:
-            r = subprocess.run(['/usr/bin/curl', '-q', '--silent', '--max-time', '15', '-o', '/dev/null', '-w', '%{http_code}', '-K', '-',
-                                '-H', 'Content-Type: application/json', '--data-binary', json.dumps({'text': 'Hi boss.', 'model_id': 'eleven_flash_v2_5'}),
-                                f'https://api.elevenlabs.io/v1/text-to-speech/{voice_id}'], input=f'header = "xi-api-key: {key}"\n',
-                               capture_output=True, text=True, timeout=20)   # the key goes in on stdin, never on the command line
-        except (OSError, subprocess.SubprocessError): return None
-        if r.stdout.strip() == '200': return name, voice_id
-        if r.stdout.strip() in ('401', '403'): return None
-    return None
-
-
-def eleven_connect():
-    """--eleven-connect: ask for the key in a private dialog, check it, save it, pick a starting voice and switch to it."""
-    script = ('text returned of (display dialog "Paste your ElevenLabs API key. It stays private on this Mac." default answer "" '
-              'with hidden answer with title "F.R.I.D.A.Y voice" buttons {"Cancel", "Connect"} default button "Connect")')
-    try: key = subprocess.run(['osascript', '-e', script], capture_output=True, text=True, timeout=600).stdout.strip()
-    except (OSError, subprocess.SubprocessError): return
-    if not key: return   # cancelled
-    if not re.fullmatch(r'[A-Za-z0-9_\-]{20,200}', key):
-        return eleven_notify('That doesn’t look like an ElevenLabs key. Copy it again from ElevenLabs → Developers → API Keys.')
-    try:
-        voices = eleven_voices(key)
-        names = {n.lower(): (n, v) for n, v in voices}
-        picked = next((names[f.lower()] for f in ELEVEN_FAVORITES if f.lower() in names), voices[0] if voices else None)
-    except SpotifyError as e:
-        if e.status not in (401, 403): return eleven_notify(f'ElevenLabs said no, error {e.status}. Try again in a minute.')
-        picked = eleven_try_speech(key)   # many keys may speak but not list voices
-        if not picked:
-            return eleven_notify('ElevenLabs didn’t accept that key. Make a new key with the Text to Speech permission turned on, then say connect ElevenLabs again.')
-    except (OSError, ValueError):
-        return eleven_notify('I couldn’t reach ElevenLabs. Check the internet connection and try again.')
-    if not picked: return eleven_notify('The key works, but the account has no voices yet.')
-    name, voice_id = picked
-    os.makedirs(DIR, exist_ok=True)
-    fd = os.open(ELEVEN_CURL, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, 'w') as f: f.write(f'header = "xi-api-key: {key}"\n')
-    os.chmod(ELEVEN_CURL, 0o600)
-    private_json(ELEVEN, {**eleven_settings(), 'on': True, 'voice_id': voice_id, 'voice': name})
-    if deepgram_settings().get('on'): private_json(DEEPGRAM, {**deepgram_settings(), 'on': False})
-    eleven_notify(f'Connected. I now speak as {name}.')
-
-
 # ---- F.R.I.D.A.Y Deepgram voice (Aura-2, cloud, paid from the free $200 starting credit) ----
-# Same shape as ElevenLabs: the key is typed into a private macOS dialog and kept only in deepgram.curl (0600, a curl header);
+# The key is typed into a private macOS dialog and kept only in deepgram.curl (0600, a curl header);
 # deepgram.json holds {"on", "voice" (model id), "name"}. Atticus.swift speaks through it and falls back to the Mac voice.
 DEEPGRAM, DEEPGRAM_CURL = os.path.join(DIR, 'deepgram.json'), os.path.join(DIR, 'deepgram.curl')
 DEEPGRAM_VOICES = {   # first name -> (accent, woman/man); the model id is aura-2-<name>-en
@@ -4724,11 +4637,16 @@ def deepgram_try_speech(key, name=DEEPGRAM_START):
     return '' if code in ('', '000') else code
 
 
+def use_voice(engine, **chosen):
+    """Switch to one voice engine (its settings file; None is the Mac voice) and turn the rest off. Every switch goes through
+    here: when each had its own copy, one forgot an engine and the old voice kept talking."""
+    for path, now in ((DEEPGRAM, deepgram_settings()), (KOKORO, kokoro_settings())):
+        if path == engine: private_json(path, {**now, **chosen, 'on': True})
+        elif now.get('on'): private_json(path, {**now, 'on': False})
+
+
 def deepgram_use(name):
-    """Switch to a Deepgram voice by first name; the other cloud and local voices turn off (one engine at a time)."""
-    private_json(DEEPGRAM, {**deepgram_settings(), 'on': True, 'voice': f'aura-2-{name}-en', 'name': name.title()})
-    if eleven_settings().get('on'): private_json(ELEVEN, {**eleven_settings(), 'on': False})
-    if kokoro_settings().get('on'): private_json(KOKORO, {**kokoro_settings(), 'on': False})
+    use_voice(DEEPGRAM, voice=f'aura-2-{name}-en', name=name.title())
 
 
 def deepgram_connect():
@@ -4789,7 +4707,7 @@ def quick_deepgram(t):
         deepgram_use((deepgram_settings().get('name') or DEEPGRAM_START).lower())
         return f"Switched to Deepgram, as {deepgram_settings().get('name')}."
     if want:
-        if want in ('mac', 'ava', 'normal', 'deepgram', 'elevenlabs', 'kokoro', 'a', 'another', 'other', 'different'): return None
+        if want in ('mac', 'ava', 'normal', 'deepgram', 'kokoro', 'a', 'another', 'other', 'different'): return None
         if want not in DEEPGRAM_VOICES: return f'Deepgram has no voice called {want.title()}. Say “what Deepgram voices do you have” to hear the list.'
         deepgram_use(want)
         accent, kind = DEEPGRAM_VOICES[want]
@@ -4839,17 +4757,13 @@ def quick_kokoro(t):
         return None
     if not kokoro_installed(): return 'The Kokoro voice isn’t installed yet. Double-click “Install Kokoro Voice” in Downloads.'
     if re.fullmatch(r"(?:use|switch to|go back to|back to|try)(?: the)? kokoro(?: voice)?", t):
-        private_json(KOKORO, {**kokoro_settings(), 'on': True})
-        if eleven_settings().get('on'): private_json(ELEVEN, {**eleven_settings(), 'on': False})
-        if deepgram_settings().get('on'): private_json(DEEPGRAM, {**deepgram_settings(), 'on': False})
+        use_voice(KOKORO)
         return 'Switched to my Kokoro voice.'
     if named:
         want = (named[1] or named[2] or '').lower()
-        if want in ('mac', 'ava', 'normal', 'elevenlabs', 'kokoro', 'deepgram', 'a', 'another', 'other', 'different') or want in DEEPGRAM_VOICES: return None
+        if want in ('mac', 'ava', 'normal', 'kokoro', 'deepgram', 'a', 'another', 'other', 'different') or want in DEEPGRAM_VOICES: return None
         if want not in KOKORO_VOICES: return f'Kokoro has no voice called {want.title()}. Say “what Kokoro voices do you have” to hear the list.'
-        private_json(KOKORO, {**kokoro_settings(), 'on': True, 'voice': KOKORO_VOICES[want]})
-        if eleven_settings().get('on'): private_json(ELEVEN, {**eleven_settings(), 'on': False})
-        if deepgram_settings().get('on'): private_json(DEEPGRAM, {**deepgram_settings(), 'on': False})
+        use_voice(KOKORO, voice=KOKORO_VOICES[want])
         return f'Done. This is {want.title()}.'
     if re.fullmatch(r"(?:what|which)(?: are)?(?: the| your| my)?(?: kokoro)? voices.*|list(?: the)? kokoro voices", t):
         return 'Kokoro voices: American: Heart, Bella, Nicole, Sarah, Sky, Nova, River, Jessica, Kore, Aoede, Alloy. British: Emma, Alice, Isabella, Lily.'
@@ -4858,7 +4772,7 @@ def quick_kokoro(t):
 
 VOICE_TAIL = r"(?: right(?: now)?| now| at the moment| today| currently)?"   # "now" is already trimmed off when quick_voice asks
 # "which one" arrives as "which 1": quick_answer has already turned number words into digits.
-VOICE_ASKED = re.compile(r"(?:(?:which|what)(?: (?:kind|type) of)? (?:deepgram |kokoro |elevenlabs )?(?:text to speech )?(?:voice |speech )?(?:voice|model|service|one|1)|what)"
+VOICE_ASKED = re.compile(r"(?:(?:which|what)(?: (?:kind|type) of)? (?:deepgram |kokoro )?(?:text to speech )?(?:voice |speech )?(?:voice|model|service|one|1)|what)"
                          r" (?:are|do) (?:you|we) (?:using|use|speaking with|speaking in|speak with|speak in|have)(?: (?:for|as) (?:your|the|a) voice| to (?:speak|talk)(?: to me| with)?)?" + VOICE_TAIL +
                          r"|(?:what|which)(?:'s| is|s)? your (?:current )?voice(?: model| service)?(?: called| name)?" + VOICE_TAIL +
                          r"|(?:which|what|whose|who's|whos|who is)(?:'s| is)?(?: your)? voice is (?:this|that|it)|whose voice (?:is this|are you using|do you use|do you have)" + VOICE_TAIL)
@@ -4867,7 +4781,7 @@ VOICE_ASKED = re.compile(r"(?:(?:which|what)(?: (?:kind|type) of)? (?:deepgram |
 def quick_which_voice(t):
     """"Which voice are you using?" On 22 Dec it went to the AI, which cannot see her settings and said it didn't know."""
     t = re.sub(r"^(?:(?:no|actually|sorry|and|but|so|well)\s+)*(?:(?:i|i'm) (?:meant?|asking|said)(?: to ask)?\s+)?", '', t.replace('text-to-speech', 'text to speech'))
-    if not VOICE_ASKED.fullmatch(t) or not re.search(r'\bvoice|\b(?:deepgram|kokoro|elevenlabs|speak|speaking|speech|talk)\b', t): return None   # "which model are you using" alone is about the AI
+    if not VOICE_ASKED.fullmatch(t) or not re.search(r'\bvoice|\b(?:deepgram|kokoro|speak|speaking|speech|talk)\b', t): return None   # "which model are you using" alone is about the AI
     name, service = voice_now()
     if not service: return "I'm using the Mac's own voice, boss."
     if service == 'Deepgram' and voice_refused(app_log_latest(('Deepgram refused',)), time.time()):
@@ -4877,83 +4791,19 @@ def quick_which_voice(t):
 
 
 def quick_voice(t):
-    """Voice engine by voice: Deepgram, Kokoro or ElevenLabs, pick a voice, list voices, credits left, back to the Mac voice."""
+    """Voice engine by voice: Deepgram or Kokoro, pick a voice, list voices, credit left, back to the Mac voice."""
     t = re.sub(r"^(?:(?:ok|okay|hey|friday|please|can you|could you)\s+)+|(?:\s+(?:please|now|friday))+$", '', t).strip()
-    t = re.sub(r'\beleven ?labs?\b|\b11 ?labs?\b|\beleven laps\b', 'elevenlabs', t)
     t = re.sub(r'\b(?:cocoro|kokora|coco ?ro|kokoro\'s|kakoro)\b', 'kokoro', t)
     t = re.sub(r"\b(?:deep ?gram(?:'s|s)?|deep graham|deep grams?|d gram)\b", 'deepgram', t)
     t = t.replace(',', '').replace('’', "'")
     if said := quick_which_voice(t): return said
     if re.fullmatch(r"(?:use|switch to|go back to|back to)(?: the)? (?:mac|ava|normal|built in|built-in|old) voice", t):
-        if kokoro_settings().get('on'): private_json(KOKORO, {**kokoro_settings(), 'on': False})
-        if deepgram_settings().get('on'): private_json(DEEPGRAM, {**deepgram_settings(), 'on': False})
-    else:
-        answer = quick_deepgram(t) or quick_kokoro(t)
-        if answer: return answer
-    if re.fullmatch(r"(?:connect|set up|setup|link|add|sign in to|log in to)(?: to)? elevenlabs(?: voice)?", t):
-        subprocess.Popen(['/bin/sh', ME, '--eleven-connect'], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return 'A box is opening for your ElevenLabs key. Paste it there, not here.'
-    if re.fullmatch(r"(?:use|switch to|go back to|back to)(?: the)? (?:mac|ava|normal|built in|built-in|old) voice", t):
-        if eleven_settings(): private_json(ELEVEN, {**eleven_settings(), 'on': False})
+        use_voice(None)
         return 'Back to the Mac voice.'
-    if re.fullmatch(r"(?:is|are you)(?: the)? (?:elevenlabs|connected to elevenlabs|elevenlabs connected)(?: connected| working| set up)?|did (?:the |my )?elevenlabs(?: key)? (?:connect|work|save)|(?:is|are) you using elevenlabs", t):
-        if eleven_key(): return f"Yes. ElevenLabs is connected{', speaking as ' + eleven_settings().get('voice', '') if eleven_settings().get('on') else ', but I’m using the Mac voice right now'}."
-        try:
-            with open(os.path.join(DIR, 'elevenlabs-status.json')) as f: last = json.load(f).get('message', '')
-        except (OSError, ValueError, AttributeError): last = ''
-        return 'Not yet.' + (f' Last time: {last}' if last else ' Say “connect ElevenLabs”.')
-    if not eleven_key():
-        if re.fullmatch(r"(?:use|switch to|try)(?: the)? elevenlabs(?: voice)?.*|(?:what|which|list)(?: are)?(?: the| my)?(?: elevenlabs)? voices.*|how many (?:elevenlabs )?(?:credits|characters).*|(?:elevenlabs )?credits left", t):
-            return 'ElevenLabs isn’t connected yet. Say “connect ElevenLabs” first.'
-        return None
-    if re.fullmatch(r"(?:use|read) elevenlabs (?:for|on) (?:long|longer) (?:answers|replies|readings|briefings)(?: too)?|(?:read|use elevenlabs for) (?:the |my )?briefings?(?: with elevenlabs)?(?: too)?", t):
-        private_json(ELEVEN, {**eleven_settings(), 'long': True}); return 'Long readings will use ElevenLabs too. That uses credits faster.'
-    if re.fullmatch(r"(?:save|keep|protect) (?:my |the )?credits|(?:use the mac voice|stop using elevenlabs) for (?:long|longer) (?:answers|replies|readings|briefings)", t):
-        private_json(ELEVEN, {**eleven_settings(), 'long': False}); return 'Long readings go back to the Mac voice, to save credits.'
-    if re.fullmatch(r"(?:use|switch to|go back to|back to)(?: the)? elevenlabs(?: voice)?", t):
-        private_json(ELEVEN, {**eleven_settings(), 'on': True})
-        if kokoro_settings().get('on'): private_json(KOKORO, {**kokoro_settings(), 'on': False})
-        if deepgram_settings().get('on'): private_json(DEEPGRAM, {**deepgram_settings(), 'on': False})
-        return f"Switched to ElevenLabs{', as ' + eleven_settings().get('voice', '') if eleven_settings().get('voice') else ''}."
-    m = re.fullmatch(r"(?:use|switch to|try|change to)(?: the)?(?: elevenlabs)? voice(?: called| named)? (.{2,40})|(?:use|switch to|try)(?: the)? (.{2,40}?) (?:elevenlabs )?voice(?: from elevenlabs)?", t)
-    if m:
-        want = (m[1] or m[2] or '').strip().strip('"“”').lower()
-        if want in ('mac', 'ava', 'normal', 'elevenlabs', 'deepgram', 'kokoro', 'a different', 'another', 'other'): return None
-        try: voices = eleven_voices()
-        except SpotifyError as e: return 'Your ElevenLabs key isn’t allowed to read your voices. In ElevenLabs, edit the key and turn on Voices: Read.' if e.status in (401, 403) else 'ElevenLabs had a problem just now. Try again in a minute.'
-        except (OSError, ValueError): return 'I couldn’t reach ElevenLabs just now.'
-        found = next(((n, v) for n, v in voices if n.lower() == want), None) or next(((n, v) for n, v in voices if n.lower().startswith(want)), None)
-        if not found: return f'There’s no ElevenLabs voice called {want.title()}. Say “what ElevenLabs voices do you have” to hear the list.'
-        private_json(ELEVEN, {**eleven_settings(), 'on': True, 'voice_id': found[1], 'voice': found[0]})
-        if kokoro_settings().get('on'): private_json(KOKORO, {**kokoro_settings(), 'on': False})
-        if deepgram_settings().get('on'): private_json(DEEPGRAM, {**deepgram_settings(), 'on': False})
-        return f'Done. This is {found[0]}.'
-    if re.fullmatch(r"(?:what|which)(?: are)?(?: the| your| my)? (?:elevenlabs )?voices(?: do you have| are there| can you use| are available)?|list(?: the| my)? elevenlabs voices", t):
-        try: names = [n for n, _ in eleven_voices()]
-        except SpotifyError as e: return 'Your ElevenLabs key isn’t allowed to read your voices. In ElevenLabs, edit the key and turn on Voices: Read.' if e.status in (401, 403) else 'ElevenLabs had a problem just now. Try again in a minute.'
-        except (OSError, ValueError): return 'I couldn’t reach ElevenLabs just now.'
-        return 'Voices you can pick: ' + ', '.join(dict.fromkeys(names)) + '.'
-    if re.fullmatch(r"how many (?:elevenlabs )?(?:credits|characters)(?: do (?:i|we) have)?(?: are)?(?: left)?(?: this month)?|(?:elevenlabs )?credits left", t):
-        try:
-            sub = eleven_api('/v1/user/subscription') or {}
-            used, limit = sub.get('character_count'), sub.get('character_limit')
-            if isinstance(used, int) and isinstance(limit, int) and limit: return f'{max(0, limit - used):,} of {limit:,} credits left this month.'
-            why = ''
-        except SpotifyError as e: why = 'denied' if e.status in (401, 403) else ''
-        except (OSError, ValueError): why = 'offline'
-        try:   # Atticus.swift counts what it sends: an estimate when the balance can't be read
-            with open(os.path.join(DIR, 'elevenlabs-usage.json')) as f: usage = json.load(f)
-            sent = int(usage.get('chars') or 0) if usage.get('month') == datetime.now().strftime('%Y-%m') else 0
-        except (OSError, ValueError, TypeError, AttributeError): sent = 0
-        estimate = f'By my count I’ve used about {sent:,} credits this month, so roughly {max(0, 10000 - sent):,} of the free 10,000 are left.'
-        if why == 'denied': return estimate + ' For the exact number, turn on “User: read” for the key in ElevenLabs.'
-        if why == 'offline': return 'I couldn’t reach ElevenLabs. ' + estimate
-        return estimate
-    return None
+    return quick_deepgram(t) or quick_kokoro(t)
 
 
 CONTROL_NAME = r"(?:the |my )?(?:control room|command center|hud|dashboard)"
-
 
 def control_open():
     """True while the Control Room is on screen: Atticus.swift touches control-open every few seconds while it shows."""
@@ -7195,7 +7045,7 @@ def activate(key):
 
 
 def telemetry_enabled():
-    return bool(POSTHOG_KEY and pref('stats', True) and not os.environ.get('ATTICUS_DIR'))   # ATTICUS_DIR is the pure-test sandbox
+    return bool(POSTHOG_KEY and pref('stats', False) and not os.environ.get('ATTICUS_DIR'))   # ATTICUS_DIR is the pure-test sandbox
 
 
 def install_id():
@@ -11862,7 +11712,7 @@ def feedback(data):
         rows = [r for r in read_rows(os.path.join(DIR, 'log.jsonl')) if r.get('status') != 'not_handled' and isinstance(r.get('task'), str) and plain(r['task']) not in ('report feedback', 'report a bug')]
         body += '\n## My last ask\n' + (rows[-1]['task'] if rows else '(No previous ask)') + '\n'
     return {'body': body, 'include': data.get('include') is True,
-            'url': 'https://github.com/SaarthurR/atticus-mac/issues/new?' + urllib.parse.urlencode({'title': 'Atticus feedback', 'body': body})}
+            'url': 'https://github.com/Eagerwolverine07/F.R.I.D.A.Y/issues/new?' + urllib.parse.urlencode({'title': 'Atticus feedback', 'body': body})}
 
 
 def main():
@@ -12113,8 +11963,6 @@ def main():
         return print(reply or 'No matching Spotify result in web search; this does not search your full private library.')
     if args[:1] == ['--queue']:
         return print(queue(' '.join(args[1:])))
-    if args[:1] == ['--eleven-connect']:   # F.R.I.D.A.Y: the ElevenLabs key, typed into a private dialog
-        return eleven_connect()
     if args[:1] == ['--deepgram-connect']:   # F.R.I.D.A.Y: the Deepgram key, typed into a private dialog
         return deepgram_connect()
     if args[:1] == ['--morning']:   # F.R.I.D.A.Y: the day's hello, or nothing (already said today, quiet mode, outside 5 to 5)

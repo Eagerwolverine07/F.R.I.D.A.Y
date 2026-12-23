@@ -64,10 +64,10 @@ class WiringTests(unittest.TestCase):
 
     def test_made_once_per_voice(self):
         for piece in ('if kokoroOn { return "kokoro-" + kokoroVoice }', 'if deepgramOn { return "deepgram-" + deepgramVoice }',
-                      'if elevenOn, let id = eleven["voice_id"] as? String { return "eleven-" + id }', 'elevenDir + "/fillers/" + engine',
-                      'guard !fillerMaking.contains(engine) else { return }', 'tmp = target + ".part"', '"-K", elevenDir + "/deepgram.curl"',
-                      '"-K", elevenDir + "/elevenlabs.curl"', '"http://127.0.0.1:3901/v1/audio/speech"',
-                      'if engine.hasPrefix("deepgram-") { self.deepgramCount(text.count) } else if mp3 { self.elevenCount(text.count) }'):
+                      'voiceDir + "/fillers/" + engine',
+                      'guard !fillerMaking.contains(engine) else { return }', 'tmp = target + ".part"', '"-K", voiceDir + "/deepgram.curl"',
+                      '"http://127.0.0.1:3901/v1/audio/speech"',
+                      'if engine.hasPrefix("deepgram-") { self.deepgramCount(text.count) }'):
             self.assertIn(piece, SWIFT)
 
     def test_ready_before_the_first_ask(self):
@@ -75,7 +75,7 @@ class WiringTests(unittest.TestCase):
         self.assertIn('Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in if let e = app.fillerEngine { app.fillerMake(e) } }', SWIFT)
 
     def test_names_stay_clear_of_test_slices(self):
-        block = SWIFT[SWIFT.index('    // F.R.I.D.A.Y fillers'):SWIFT.index('    // Characters sent this month')]
+        block = SWIFT[SWIFT.index('    // F.R.I.D.A.Y fillers'):SWIFT.index('    static func voiceChunks')]
         for name in ('    func start(', '    func stop()', '    func say', '    func play('):
             self.assertNotIn(name, block)
 

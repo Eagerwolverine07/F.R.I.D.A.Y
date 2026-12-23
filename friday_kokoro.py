@@ -1,7 +1,7 @@
 """F.R.I.D.A.Y's local Kokoro voice: a tiny speech server on 127.0.0.1:3901, run by its own Python (~/.config/atticus/kokoro/venv).
 
 Atticus.swift sends each sentence to POST /v1/audio/speech ({"input", "voice", "speed"}) and plays the WAV it gets back, through the
-same pipeline as ElevenLabs and VoiceStudio (and falls back to the Mac voice if this server is down). POST /warm loads the model as the
+same pipeline as VoiceStudio (and falls back to the Mac voice if this server is down). POST /warm loads the model as the
 user starts talking; the model is dropped after 30 idle minutes to give the memory back. Only this Mac can reach it.
 
   --serve    run the server (the LaunchAgent com.friday.kokoro does this)

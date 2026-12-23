@@ -15,8 +15,7 @@ class Base(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         self.patches = [mock.patch.object(a, 'DIR', self.dir)] + [
             mock.patch.object(a, name, os.path.join(self.dir, file)) for name, file in (
-                ('DEEPGRAM', 'deepgram.json'), ('DEEPGRAM_CURL', 'deepgram.curl'), ('ELEVEN', 'elevenlabs.json'),
-                ('ELEVEN_CURL', 'elevenlabs.curl'), ('KOKORO', 'kokoro.json'))]
+                ('DEEPGRAM', 'deepgram.json'), ('DEEPGRAM_CURL', 'deepgram.curl'), ('KOKORO', 'kokoro.json'))]
         for p in self.patches: p.start()
 
     def tearDown(self):
@@ -38,7 +37,7 @@ class Base(unittest.TestCase):
 
 class ConnectTests(Base):
     def test_key_is_private_checked_and_saved(self):
-        a.private_json(a.ELEVEN, {'on': True, 'voice_id': 'Xb7hH8MSUJpSbSDYk0k2', 'voice': 'Alice'})
+        a.private_json(a.KOKORO, {'on': True, 'voice': 'af_heart'})
         calls = self.connect()
         self.assertIn('with hidden answer', calls[0][0][2])   # typed into a hidden macOS field, never chat
         curl = next(c for c in calls if c[0][0] == '/usr/bin/curl')
@@ -47,7 +46,7 @@ class ConnectTests(Base):
         self.assertEqual(stat.S_IMODE(os.stat(a.DEEPGRAM_CURL).st_mode), 0o600)
         self.assertEqual(open(a.DEEPGRAM_CURL).read(), f'header = "Authorization: Token {KEY}"\n')
         self.assertEqual(self.read(a.DEEPGRAM), {'on': True, 'voice': 'aura-2-pandora-en', 'name': 'Pandora'})
-        self.assertFalse(self.read(a.ELEVEN)['on'])   # one cloud voice at a time
+        self.assertEqual(self.read(a.KOKORO), {'on': False, 'voice': 'af_heart'})   # connecting turns the old voice off, and keeps its choice
         self.assertEqual(a.deepgram_key(), KEY)
         self.assertIn(['say', 'Connected. I now speak with Deepgram, as Pandora.'], [c[0] for c in calls])   # said aloud
 
@@ -102,10 +101,23 @@ class VoiceCommandTests(Base):
         self.assertEqual(a.quick_voice('use the pandora voice'), 'Done. This is Pandora, a British woman’s voice.')   # not "Kokoro has no voice called Pandora"
         self.assertFalse(self.read(a.KOKORO)['on']); self.assertTrue(self.read(a.DEEPGRAM)['on'])
         self.assertIsNone(a.quick_deepgram('use the voice emma'))   # a Kokoro name is not claimed by Deepgram
-        with open(a.ELEVEN_CURL, 'w') as f: f.write('header = "xi-api-key: sk_x"\n')
-        a.private_json(a.ELEVEN, {'on': False, 'voice_id': 'Xb7hH8MSUJpSbSDYk0k2', 'voice': 'Alice'})
-        self.assertEqual(a.quick_voice('use elevenlabs'), 'Switched to ElevenLabs, as Alice.')
-        self.assertFalse(self.read(a.DEEPGRAM)['on'])
+        self.assertEqual(a.quick_voice('use the voice emma'), None)   # Deepgram is on, and Emma is not one of its voices
+        self.assertTrue(self.read(a.DEEPGRAM)['on'])
+
+    def test_every_switch_leaves_exactly_one_voice_on(self):
+        self.connect()
+        os.makedirs(os.path.join(self.dir, 'kokoro', 'venv', 'bin')); open(os.path.join(self.dir, 'kokoro', 'venv', 'bin', 'python'), 'w').close()
+        on = lambda: [n for n in ('DEEPGRAM', 'KOKORO') if self.read(getattr(a, n)).get('on')]
+        for words, engine in (('use kokoro', ['KOKORO']), ('use deepgram', ['DEEPGRAM']), ('use the kokoro voice emma', ['KOKORO']),
+                              ('use the luna voice', ['DEEPGRAM']), ('use kokoro', ['KOKORO']), ('back to the mac voice', [])):
+            for path, now in ((a.DEEPGRAM, a.deepgram_settings()), (a.KOKORO, a.kokoro_settings())): a.private_json(path, {**now, 'on': True})   # the worst case: both left on
+            self.assertTrue(a.quick_voice(words), words); self.assertEqual(on(), engine, words)
+        self.assertEqual((self.read(a.DEEPGRAM)['name'], self.read(a.KOKORO)['voice']), ('Luna', 'bf_emma'))   # off, but her choice is kept
+
+    def test_elevenlabs_is_gone(self):
+        for words in ('connect elevenlabs', 'use elevenlabs', 'how many elevenlabs credits are left'): self.assertIsNone(a.quick_voice(words), words)
+        with open(os.path.join(ROOT, 'atticus.py')) as f: brain = f.read()
+        for text in (brain, SWIFT): self.assertNotRegex(text, r'(?i)eleven ?labs|xi-api-key|eleven_')
 
     def test_credit_left(self):
         self.connect()
@@ -133,9 +145,9 @@ class VoiceCommandTests(Base):
 class WiringTests(unittest.TestCase):
     def test_app_speaks_through_deepgram_and_falls_back(self):
         for piece in ('"https://api.deepgram.com/v1/speak?model=\\(deepgramVoice)&encoding=linear16&container=none&sample_rate=24000"',
-                      'elevenDir + "/deepgram.curl"', '"--fail"', '"%{stderr}%{http_code}"', '"--no-buffer"',
-                      'if deepgramOn { return found(deepgramVoice) }', '!kokoroOn && !deepgramOn && eleven["on"]',
-                      'var studioOn: Bool { kokoroOn || deepgramOn || elevenOn', 'self.deepgramPausedUntil = Date().addingTimeInterval(3600)',
+                      'voiceDir + "/deepgram.curl"', '"--fail"', '"%{stderr}%{http_code}"', '"--no-buffer"',
+                      'if deepgramOn { return found(deepgramVoice) }',
+                      'var studioOn: Bool { kokoroOn || deepgramOn || Prefs', 'self.deepgramPausedUntil = Date().addingTimeInterval(3600)',
                       'if text.count > 1900 { p.finished = true; return p }', 'if p.ok { self.deepgramCount(p.text.count) }',
                       'if pieceRunning < 6 { deepgramStart(p) } else { pieceWaiting.append(p) }',
                       'if deepgramOn { return deepgramSpeak(words, fallback: fallback) }',
@@ -155,14 +167,10 @@ class WiringTests(unittest.TestCase):
                       'end = min(even, j + Int(0.15 * pcmRate) * 2)', 'end &= ~1', 'let even = p.data.count & ~1'):
             self.assertIn(piece, body)
 
-    def test_engine_order_has_no_loop(self):
-        start = SWIFT.index('var deepgramOn: Bool {'); body = SWIFT[start:SWIFT.index('}', start)]
-        self.assertNotIn('elevenOn', body)   # deepgramOn must not ask elevenOn, which asks deepgramOn
-
     def test_command_line_and_prompt(self):
         src = open(os.path.join(ROOT, 'atticus.py')).read()
         self.assertIn("if args[:1] == ['--deepgram-connect']:", src)
-        self.assertIn('only via "connect ElevenLabs/Deepgram" (private box)', src)
+        self.assertIn('only via "connect Deepgram" (private box)', src)
 
 
 class NetworkBlipTests(unittest.TestCase):
@@ -195,7 +203,7 @@ class NetworkBlipTests(unittest.TestCase):
 
     def test_problem_lines_land_where_the_control_room_reads_them(self):
         start = SWIFT.index('    func voiceProblem('); body = SWIFT[start:SWIFT.index('\n    }\n', start)]
-        self.assertIn('let path = elevenDir + "/tasks-problems.log"', body)
+        self.assertIn('let path = voiceDir + "/tasks-problems.log"', body)
         self.assertIn('f.dateFormat = "yyyy-MM-dd HH:mm:ss"', body)
         self.assertIn('guard force || Date().timeIntervalSince(voiceProblemAt) > 600 else { return }', body)   # once per 10 minutes
         self.assertIn('h.seekToEndOfFile()', body)   # added to, never overwritten
@@ -219,7 +227,7 @@ class WhichVoiceTests(unittest.TestCase):
     """22 Dec: "No, I meant which one are you using for your voice?" went to the AI, which said it didn't know."""
     def setUp(self):
         d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); self.dir = d.name
-        for name, value in (('DIR', self.dir), ('DEEPGRAM', self.dir + '/deepgram.json'), ('KOKORO', self.dir + '/kokoro.json'), ('ELEVEN', self.dir + '/elevenlabs.json')):
+        for name, value in (('DIR', self.dir), ('DEEPGRAM', self.dir + '/deepgram.json'), ('KOKORO', self.dir + '/kokoro.json')):
             p = mock.patch.object(a, name, value); p.start(); self.addCleanup(p.stop)
         self.put('deepgram.json', {'on': True, 'voice': 'aura-2-pandora-en', 'name': 'Pandora'})
 
@@ -248,8 +256,7 @@ class WhichVoiceTests(unittest.TestCase):
     def test_it_follows_the_voice_that_is_on(self):
         self.put('kokoro.json', {'on': True, 'voice': 'bf_emma'}); self.assertEqual(self.ask('which voice are you using'), "I'm using Emma, from Kokoro, boss.")
         self.put('kokoro.json', {'on': False}); self.put('deepgram.json', {'on': False, 'name': 'Pandora'})
-        self.put('elevenlabs.json', {'on': True, 'voice': 'Sarah'}); self.assertEqual(self.ask('which voice are you using'), "I'm using Sarah, from ElevenLabs, boss.")
-        self.put('elevenlabs.json', '{broken'); self.assertEqual(self.ask('which voice are you using'), "I'm using the Mac's own voice, boss.")
+        self.put('kokoro.json', '{broken'); self.assertEqual(self.ask('which voice are you using'), "I'm using the Mac's own voice, boss.")
 
     def test_a_refused_key_is_said(self):
         self.put('app.err', time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time() - 600)) + '.1 Atticus[1:1] Deepgram refused (HTTP 401): Mac voice for an hour\n')

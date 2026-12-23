@@ -56,7 +56,7 @@ class TelemetryTests(unittest.TestCase):
     def test_failure_and_used_events_include_the_same_app_version_field(self):
         with tempfile.TemporaryDirectory() as root, patch.object(atticus, 'DIR', root), \
              patch.object(atticus, 'POSTHOG_KEY', 'fixture-token'), \
-             patch.object(atticus, 'pref', side_effect=lambda k, d: {'improve': True}.get(k, d)), \
+             patch.object(atticus, 'pref', side_effect=lambda k, d: {'improve': True, 'stats': True}.get(k, d)), \
              patch.object(atticus.subprocess, 'Popen') as send:
             atticus.report('Open the fixture', 'Could not open it', (), 1, 'error')
         payload = json.loads(send.call_args.args[0][4])
@@ -311,12 +311,22 @@ for (p, expected) in [(Worker(terminationReason: .exit, terminationStatus: 0), 0
             send.assert_not_called()
             self.assertEqual(list(Path(root).iterdir()), [])
 
-    def test_new_users_are_counted_by_default(self):
+    def test_nothing_is_sent_as_installed_whatever_the_settings_say(self):
+        """Audit finding 7: her saved settings still said yes, and the counts went to the original's maker."""
+        env = {k: v for k, v in os.environ.items() if k not in ('ATTICUS_POSTHOG_KEY', 'ATTICUS_DIR')}
+        said = subprocess.run([sys.executable, '-c', 'import atticus; atticus.pref = lambda k, d: True; print(repr(atticus.POSTHOG_KEY), atticus.telemetry_enabled())'],
+                              cwd=Path(atticus.__file__).parent, env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(said.stdout.strip(), "'' False", said.stderr)
+        for name in ('atticus.py', 'Atticus.swift'):
+            text = (Path(atticus.__file__).parent / name).read_text()
+            self.assertNotIn('phc_', text); self.assertNotIn('SaarthurR/atticus-mac', text)
+
+    def test_nobody_is_counted_by_default(self):
         with tempfile.TemporaryDirectory() as root, patch.object(atticus, 'DIR', root), \
              patch.object(atticus, 'PREFS', str(Path(root) / 'settings.json')), \
              patch.object(atticus, 'POSTHOG_KEY', 'fixture-token'), patch.object(atticus.subprocess, 'Popen') as send:
             atticus.ping()
-        send.assert_called_once()
+        send.assert_not_called()
 
 
 if __name__ == '__main__':

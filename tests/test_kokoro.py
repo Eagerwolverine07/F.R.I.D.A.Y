@@ -67,7 +67,7 @@ class CommandTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.patches = [mock.patch.object(a, 'DIR', self.dir), mock.patch.object(a, 'KOKORO', os.path.join(self.dir, 'kokoro.json')),
-                        mock.patch.object(a, 'ELEVEN', os.path.join(self.dir, 'elevenlabs.json')), mock.patch.object(a, 'ELEVEN_CURL', os.path.join(self.dir, 'elevenlabs.curl'))]
+                        mock.patch.object(a, 'DEEPGRAM', os.path.join(self.dir, 'deepgram.json')), mock.patch.object(a, 'DEEPGRAM_CURL', os.path.join(self.dir, 'deepgram.curl'))]
         for p in self.patches: p.start()
 
     def tearDown(self):
@@ -85,9 +85,9 @@ class CommandTests(unittest.TestCase):
 
     def test_switch_pick_and_list(self):
         self.install()
-        a.private_json(a.ELEVEN, {'on': True, 'voice_id': 'Xb7hH8MSUJpSbSDYk0k2', 'voice': 'Alice'})
+        a.private_json(a.DEEPGRAM, {'on': True, 'voice': 'aura-2-luna-en', 'name': 'Luna'})
         self.assertEqual(a.quick_voice('friday use cocoro please'), 'Switched to my Kokoro voice.')
-        self.assertFalse(self.read(a.ELEVEN)['on'])   # one engine at a time
+        self.assertFalse(self.read(a.DEEPGRAM)['on'])   # one engine at a time
         self.assertEqual(a.quick_voice('use the voice emma'), 'Done. This is Emma.')
         self.assertEqual(self.read(a.KOKORO)['voice'], 'bf_emma')
         self.assertEqual(a.quick_voice('try the lily voice'), 'Done. This is Lily.')
@@ -101,7 +101,7 @@ class CommandTests(unittest.TestCase):
 class WiringTests(unittest.TestCase):
     def test_app_uses_the_helper_and_falls_back(self):
         for piece in ('"http://127.0.0.1:3901/v1/audio/speech"', 'if kokoroOn { return found(kokoroVoice) }', '"http://127.0.0.1:3901/warm"',
-                      'if status == 7 { self.kokoroPausedUntil = Date().addingTimeInterval(60) }', '!kokoroOn && !deepgramOn && eleven["on"]'):
+                      'if status == 7 { self.kokoroPausedUntil = Date().addingTimeInterval(60) }'):
             self.assertIn(piece, SWIFT)
 
     def test_installer(self):

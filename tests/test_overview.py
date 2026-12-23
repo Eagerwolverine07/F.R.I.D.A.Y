@@ -31,7 +31,7 @@ def stamp(secs_ago):
 class Scratch(unittest.TestCase):
     def setUp(self):
         for name in ('speak-up.json', 'control-calendar.json', 'calendar-headsups.json', 'app.err', 'deepgram.json', 'kokoro.json',
-                     'elevenlabs.json', 'control-calendar.last', 'prefs.json', 'style.json'):
+                     'control-calendar.last', 'prefs.json', 'style.json'):
             Path(atticus.DIR, name).unlink(missing_ok=True)
 
     def health(self, **state):

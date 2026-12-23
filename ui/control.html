@@ -148,7 +148,7 @@ body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:pa
 <section class="tape-box" aria-label="Markets"><span>Markets</span><div class="tape-win"><div class="tape" id="tape"><span class="empty">Loading prices…</span></div></div><em id="marketsAt">–</em></section>
 <div class="row3 r1">
 <section class="tbox"><h2>Transcript</h2><div class="scroll" id="talkBox"><div class="talk-log" id="talk"><p class="empty">Nothing yet today.</p></div><div class="talk-log" id="live"></div></div>
-<form id="ask"><input id="text" aria-label="Type a message" placeholder="Type a message…" autocomplete="off"></form></section>
+<form id="ask"><input id="text" aria-label="Type a message" placeholder="Type a message…" autocomplete="off"><span class="small" id="wait" role="status"></span></form></section>
 <div class="center">
 <div class="reactor" aria-hidden="true"><svg class="layer base" viewBox="0 0 520 520"><circle cx="260" cy="260" r="246" fill="none" stroke="#8a4a22" stroke-width="1" stroke-dasharray="2 9"/>
 
@@ -374,6 +374,14 @@ window.control = {
              spills: [...ov.querySelectorAll('*')].filter(e => { const q = e.getBoundingClientRect(); return q.width && (q.right > r.right + 1 || q.bottom > r.bottom + 1) }).length }
   },
   solid(on) { document.body.classList.toggle('solid', !!on) },   // the app passes on her Mac's Reduce transparency setting
+  sent(ok, words) {   // did the app take what was typed (or a button's words)? If not, they stay in the box
+    if (ok && $('text').value.trim().startsWith(words)) $('text').value = ''
+    $('wait').textContent = ok ? '' : 'Still working on the last one'
+  },
+  stale(since) {   // the readings stopped: old numbers must not pass for current ones. The next good reading replaces this
+    $('status').className = 'pill warn'
+    $('statusText').textContent = since ? 'Not updating since ' + since : 'Not updating'
+  },
   pause(on) {   // the window is hidden, minimized or covered: stop every animation; back on, pick up where it was
     document.body.classList.toggle('paused', on)
     if (!on && wave.target) startWave()
@@ -382,6 +390,7 @@ window.control = {
     document.body.classList.remove('standby', 'hear', 'busy', 'talk'); document.body.classList.add(name)
     wave.target = name === 'talk' ? 20 : 0
     if (wave.target) startWave()
+    if (name === 'standby') $('wait').textContent = ''
     $('mode').textContent = {hear:'LISTENING', busy:'THINKING', talk:'SPEAKING'}[name] || 'STANDING BY'
   },
 }
@@ -441,7 +450,8 @@ $('approvals').addEventListener('click', e => {   // one press, one answer: the 
   if (b.dataset.approve) { post({approve:b.dataset.approve, question:b.dataset.q, answer:b.dataset.a}); b.parentElement.innerHTML = '<span class="small">' + (b.dataset.a === 'y' ? 'Allowed' : 'Not allowed') + '</span>' }
   else if (b.dataset.open) post({openTask:b.dataset.open})
 })
-$('ask').addEventListener('submit', e => { e.preventDefault(); const t = $('text').value.trim(); if (t) { post({send:t}); $('text').value = '' } })
+$('ask').addEventListener('submit', e => { e.preventDefault(); const t = $('text').value.trim(); if (t) post({send:t}) })   // the box empties when the app says it took the words: control.sent
+$('text').addEventListener('input', () => { $('wait').textContent = '' })
 $('actOpen').addEventListener('click', () => activityShow(true, 'all'))
 const pillOpen = () => activityShow(true, $('status').classList.contains('warn') ? 'problem' : 'all')
 $('status').addEventListener('click', pillOpen)
