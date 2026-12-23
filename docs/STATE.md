@@ -20,9 +20,9 @@ hearing setting decides whether it is used). Never merge the `friday-*` branches
 10. `use_voice(engine)` in atticus.py is the only place that switches voices; it turns the other engine off and keeps its settings.
 ElevenLabs is out of atticus.py, Atticus.swift and the tests; `elevenDir` became `voiceDir`. The installer deletes its files, including the saved key.
 `tests/test_control_honest.py`, 26 of 26 mutations caught. Installer: `Friday 2.4 Audit 7 to 10.command` (project files, audit-7-10/); it also does
-2.3's work (code and Kokoro's files), so 2.3 need not be run.
+2.3's work (code and Kokoro's files).
 
-## Audit must-fixes and Kokoro's files (branch `claude/project-thread-e5k1iw`, on top of main 51db70e; not merged, not yet installed)
+## Audit must-fixes and Kokoro's files (branch `claude/project-thread-e5k1iw`, on top of main 51db70e; not merged; installed on the Mac 23 Dec 15:43, all checks passed)
 
 23 Dec: Amber asked for a whole-code audit (Claude Doc "F.R.I.D.A.Y code audit", 18 findings), then "do the must fixed one and remove the
 kokoro voice". Findings 1 to 6 are done here; 7 to 10 are on 8wgzxn (above); 11 to 18 are not started.
