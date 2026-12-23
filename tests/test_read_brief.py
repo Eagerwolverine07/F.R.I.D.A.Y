@@ -35,7 +35,10 @@ class ReadBrief(unittest.TestCase):
     def test_reads_every_story_her_newsroom_agent_wrote_today(self):
         self.agent('a')
         for phrase in ('read the daily brief', 'read me the daily brief', "read today's news brief", 'read out the brief', 'read me the actual news',
-                       'read the daily briefing out', 'tell me the daily brief'):
+                       'read the daily briefing out', 'tell me the daily brief', 'get the daily brief ready', 'get the daily brief', 'daily brief',
+                       'give me the daily brief', 'give me my morning brief', 'play the news brief', 'read the daily briefing', 'what is in the daily brief',
+                       'i want you to read the full breifing', 'i want you to read the full briefing', 'read the results from newsroom agent',
+                       'read the results from news room', 'read me the news brief aloud'):
             self.popen.reset_mock()
             self.assertEqual(self.a.quick_news(phrase), 'Here it is, boss.', phrase)
             self.assertEqual(self.ran(), ['--newsroom-read'], phrase)
@@ -64,8 +67,15 @@ class ReadBrief(unittest.TestCase):
     def test_other_asks_are_left_alone(self):
         self.agent('a')
         self.assertIn('briefing together', self.a.quick_news('read me my morning briefing'))
-        for phrase in ('get the daily brief ready', 'read the brief from acme about pricing'):
+        for phrase in ('read the brief from acme about pricing', 'write a brief for the client', 'get the brief ready', 'read my email', 'read the results'):
             self.assertIsNone(self.a.quick_news(phrase), phrase)
+
+    def test_her_logged_words_go_through_the_whole_instant_path(self):
+        self.agent('a')
+        for words in ('Get the Daily Brief ready.', 'Get the daily brief ready.', 'Can you read me the daily brief, please?'):
+            self.assertEqual(self.a.fast(words), 'Here it is, boss.', words)
+        for words in ('Brief me.', 'brief me', 'Uh, brief me?'):
+            self.assertIn('briefing together', self.a.fast(words), words)
 
     def test_the_done_line_says_how_to_hear_it(self):
         line = self.a.announce_line({'status': 'done', 'title': 'Daily news brief', 'summary': 'Three stories.'})

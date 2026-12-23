@@ -19,6 +19,8 @@ real ask: "Couldn't confirm your words" (hearing.jsonl: 12.6 s of audio, gave up
 Also in this file (22 Dec evening): "read the daily brief" reads the stories aloud. Her Newsroom agent only saved them and said one
 summary line, and "brief" (not "briefing") matched no command. It now reads the newest brief of the last 18 hours (agent's or built-in),
 and the agent's done line says how to hear it. `tests/test_read_brief.py`, 12 of 12 mutations caught.
+Amber then said all wordings should do this: "get/give me/play the daily brief (ready)", "read the full briefing", "read the results from
+newsroom" are now caught by the instant path too, so they no longer start her Newsroom agent ("run newsroom" and "brief me" unchanged).
 
 ## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; all four fixes and the glass look installed 2026-12-22 18:33, all checks passed)
 

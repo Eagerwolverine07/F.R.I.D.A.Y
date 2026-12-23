@@ -5334,10 +5334,20 @@ def news_unschedule():
 # "read the daily brief" means the stories themselves, out loud. She also makes the brief with her own Newsroom agent, which only
 # saves it and says one line, so what that agent wrote today counts as the brief too.
 NEWS_TITLE = re.compile(r'\bnewsroom\b|\bnews\b.*\bbrief|\bbrief.*\bnews\b|\bdaily brief\b', re.I)
-READ_BRIEF = re.compile(r"(?:read|read me|read out|read aloud|tell me)(?: me| out| aloud)? "
-                        r"(?:(?:(?:the|my|today's|todays|daily|latest|news) ){0,3}(?:brief|actual news|full news|news stories)"
-                        r"|(?:(?:the|my|today's|todays|daily) ){0,2}(?<!me )(?<!me the )(?<!me my )briefing(?= out| aloud))"
-                        r"(?: out)?(?: aloud)?(?: to me)?")
+# Every way she asks for the brief, so none of them is left to the AI (which handed "get the daily brief ready" to her agent).
+# "brief me" and "... briefing" wordings below in quick_news still make a new one; these read today's if there is one.
+_HEAR = r"(?:read(?: me)?(?: out| aloud)?|tell me)"
+_WHOSE = r"(?:(?:the|my|a) )?"
+_TAIL = r"(?: ready| out| aloud| to me| for me| for today| today| now)*"
+READ_BRIEF = re.compile(
+    r"(?:(?:i want|i need) you to )?(?:"
+    rf"(?:(?:get(?: me)?|give me|play|run|prepare|start|let me hear|what's in|whats in|what is in|{_HEAR}) )?{_WHOSE}(?:(?:today's|todays|latest) )?"
+    rf"(?:daily|morning|news|today's|todays)(?: news)? brief{_TAIL}"
+    rf"|{_HEAR} {_WHOSE}(?:latest )?brief{_TAIL}"
+    rf"|{_HEAR} {_WHOSE}(?:(?:full|actual|whole) (?:daily )?(?:news|brief|briefing|breifing)|news stories){_TAIL}"
+    rf"|read(?: out| aloud)? {_WHOSE}(?:daily|today's|todays) briefing{_TAIL}"
+    rf"|{_HEAR} {_WHOSE}(?:results?|output) (?:from|of) (?:the )?news ?room(?: agent)?{_TAIL}"
+    r")")
 
 
 def brief_today(now=None):
