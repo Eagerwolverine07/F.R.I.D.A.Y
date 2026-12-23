@@ -5331,10 +5331,70 @@ def news_unschedule():
     except OSError: return False
 
 
+# "read the daily brief" means the stories themselves, out loud. She also makes the brief with her own Newsroom agent, which only
+# saves it and says one line, so what that agent wrote today counts as the brief too.
+NEWS_TITLE = re.compile(r'\bnewsroom\b|\bnews\b.*\bbrief|\bbrief.*\bnews\b|\bdaily brief\b', re.I)
+READ_BRIEF = re.compile(r"(?:read|read me|read out|read aloud|tell me)(?: me| out| aloud)? "
+                        r"(?:(?:(?:the|my|today's|todays|daily|latest|news) ){0,3}(?:brief|actual news|full news|news stories)"
+                        r"|(?:(?:the|my|today's|todays|daily) ){0,2}(?<!me )(?<!me the )(?<!me my )briefing(?= out| aloud))"
+                        r"(?: out)?(?: aloud)?(?: to me)?")
+
+
+def brief_today(now=None):
+    """The newest news brief of the last 18 hours (not the calendar day: she is often up past midnight): ('ready', text), ('writing', '') while her agent is still on it, or ('none', '')."""
+    since = (now or time.time()) - 18 * 3600
+    found, writing = [], False
+    root = os.path.join(DIR, 'agents')
+    for name in os.listdir(root) if os.path.isdir(root) else []:
+        try:
+            with open(os.path.join(root, name, 'state.json')) as f: row = json.load(f)
+            if not NEWS_TITLE.search(str(row.get('title') or '')): continue
+            started = float(row.get('created') or 0)
+            if started < since: continue
+        except (OSError, ValueError, TypeError, AttributeError): continue
+        if row.get('status') == 'done' and str(row.get('result') or '').strip(): found.append((started, str(row['result'])))
+        elif row.get('status') in ('running', 'queued', 'needs-you'): writing = True
+    if os.path.isdir(NEWS_DIR):
+        for name in os.listdir(NEWS_DIR):
+            if not name.endswith('.md'): continue
+            try:
+                made = os.path.getmtime(os.path.join(NEWS_DIR, name))
+                if made < since: continue
+                with open(os.path.join(NEWS_DIR, name)) as f: found.append((made, f.read()))
+            except OSError: continue
+    if found: return 'ready', max(found)[1]
+    return ('writing' if writing else 'none'), ''
+
+
+def brief_script(text):
+    """A saved brief as words to hear: every story, without links, list marks, the source list or where it was saved."""
+    said = []
+    for line in str(text).split('\n'):
+        line = line.strip()
+        if line.startswith('## Sources'): break
+        if line.startswith('Saved to') or re.match(r'(?:done, )?boss\b.*\bbrief\b', line, re.I): continue
+        line = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', line)
+        line = re.sub(r'https?://\S+', '', line)
+        line = re.sub(r'^(?:\d+\.|[-•])\s+|[*_`#]', '', line).strip()
+        if line: said.append(line if line[-1] in '.!?:"”' else line + '.')
+    return '\n'.join(said)
+
+
 def quick_news(t):
     """Newsroom by voice: run, stop, show, schedule, and standing rules."""
     t = re.sub(r"^(?:(?:ok|okay|so|um|uh|hey|friday|please|can you|could you|would you|will you)\s+)+", '', t)   # "okay friday brief me please"
     t = re.sub(r"(?:\s+(?:ok|okay|please|now|friday|thanks|thank you|right now))+$", '', t).strip()
+    if READ_BRIEF.fullmatch(t):
+        state, text = brief_today()
+        if state == 'writing': return 'Your brief is still being written, boss. Ask me again when I say it is ready.'
+        if state == 'ready':
+            os.makedirs(NEWS_DIR, exist_ok=True)
+            private_json(os.path.join(NEWS_DIR, 'reading.json'), {'text': text, 'script': brief_script(text)})
+            subprocess.Popen(['/bin/sh', ME, '--newsroom-read'], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return 'Here it is, boss.'
+        subprocess.Popen(['/bin/sh', ME, '--newsroom'], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        fast.cmds = []
+        return 'There is no brief yet today, so I am making one. It takes about a minute.'
     if re.fullmatch(r"(?:brief me|(?:give me |read me |play )?(?:my |the |a |today's |todays )?(?:morning |daily |news )?(?:news )?briefing|run (?:the )?newsroom|"
                     r"(?:what's|whats|what is) (?:happening|going on) in the world(?: today)?|(?:give me |tell me )?(?:the |today's |todays )?(?:news|headlines)(?: today)?|catch me up(?: on the news)?)", t):
         subprocess.Popen(['/bin/sh', ME, '--newsroom'], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -8146,6 +8206,8 @@ def announce_line(row):
         return text if len(text) <= most else text[:most].rsplit(' ', 1)[0] + '…'
     title = first(row.get('title') or 'Your task', 60).rstrip('.!?…') or 'Your task'
     if row.get('status') == 'done':
+        # one line of summary is not the news: say how to hear it
+        if NEWS_TITLE.search(str(row.get('title') or '')): return 'Done, boss. Your news brief is ready. Say "read the daily brief" to hear it.'
         # a resume's summary is written by this code (where it is, the fit scores), so all of it is said, not just its first sentence
         said = ' '.join(str(row.get('summary') or '').split())[:260] if row.get('resumeJob') else first(row.get('summary'))
         return 'Done, boss. ' + (said if said and said.lower().rstrip('.!') not in ('done', 'finished') else f'{title} is finished.')
@@ -11949,6 +12011,11 @@ def main():
         time.sleep(1.5)
         with open(args[1]) as f: text = f.read()
         if not news_in_app(text): subprocess.run(['open', args[1][:-3] + '.html' if os.path.exists(args[1][:-3] + '.html') else args[1]], capture_output=True)
+        return
+    if args[:1] == ['--newsroom-read']:   # after "read the daily brief": wait for that short answer, then show it and read it aloud
+        time.sleep(1.5)
+        with open(os.path.join(NEWS_DIR, 'reading.json')) as f: saved = json.load(f)
+        if not news_in_app(saved['text'], saved['script']): news_spoken(news_speak(saved['script']))
         return
     if args[:1] == ['--newsroom-test']:
         return newsroom_test(args[1] if len(args) > 1 else os.path.expanduser('~/Downloads/friday-newsroom-test.txt'))

@@ -16,6 +16,10 @@ First run 22 Dec 18:39 (23b6685): all passed but one stale Mac-only test harness
 real ask: "Couldn't confirm your words" (hearing.jsonl: 12.6 s of audio, gave up after 6.5 s, words right). Fixed: the wait is now 10 to
 20 s, giving up counts as a Whisper failure, and app.err logs each pass's time. Same .command file installs it.
 
+Also in this file (22 Dec evening): "read the daily brief" reads the stories aloud. Her Newsroom agent only saved them and said one
+summary line, and "brief" (not "briefing") matched no command. It now reads the newest brief of the last 18 hours (agent's or built-in),
+and the agent's done line says how to hear it. `tests/test_read_brief.py`, 12 of 12 mutations caught.
+
 ## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; all four fixes and the glass look installed 2026-12-22 18:33, all checks passed)
 
 Amber's list of 22 Dec: repeated information, visual clutter, things that look broken. Each fix is agreed with Amber before it is made.
