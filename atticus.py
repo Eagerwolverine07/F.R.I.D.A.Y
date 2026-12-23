@@ -31,7 +31,7 @@ import uuid
 import traceback
 from functools import lru_cache, wraps
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 HOME = os.path.expanduser('~')
@@ -5019,8 +5019,10 @@ def quick_answer(t):
     for answer in (quick_approval, quick_resume, quick_morning, quick_style, quick_home, quick_voice, quick_control, quick_news, quick_hearing_fix, spotify_quick, quick_time, quick_timer, quick_math, quick_currency, quick_units, quick_mac, quick_sun, quick_air, quick_define, quick_wiki):
         try:
             reply = answer(t)
-        except Exception:
+        except OSError:   # no network and the like: the AI can still try
             reply = None
+        except Exception as e:   # a bug here looks just like "not mine", so the AI quietly answers instead: leave a trace
+            reply = None; task_problem(f'Instant answer {getattr(answer, "__name__", answer)} crashed ({type(e).__name__}: {e}); the AI took the ask')
         if reply: return reply
     return None
 
@@ -5294,6 +5296,9 @@ def newsroom_task():
         path = newsroom()
     except BaseException as error:
         task_event('task.failed', identifier, why=f'It crashed ({type(error).__name__}).')
+        if isinstance(error, Exception):   # she promised it in a minute: silence would look like she forgot
+            message = 'Sorry, boss. I could not finish your news brief. Ask me again in a minute.'
+            if not news_in_app(message, message): news_spoken(news_speak(message))
         raise
     if path: task_event('task.completed', identifier, progress='Briefing ready')
     else: task_event('task.failed', identifier, why='No news source could be reached.')
@@ -5334,25 +5339,39 @@ def news_unschedule():
 # "read the daily brief" means the stories themselves, out loud. She also makes the brief with her own Newsroom agent, which only
 # saves it and says one line, so what that agent wrote today counts as the brief too.
 NEWS_TITLE = re.compile(r'\bnewsroom\b|\bnews\b.*\bbrief|\bbrief.*\bnews\b|\bdaily brief\b', re.I)
-# Every way she asks for the brief, so none of them is left to the AI (which handed "get the daily brief ready" to her agent).
-# "brief me" and "... briefing" wordings below in quick_news still make a new one; these read today's if there is one.
-_HEAR = r"(?:read(?: me)?(?: out| aloud)?|tell me)"
-_WHOSE = r"(?:(?:the|my|a) )?"
-_TAIL = r"(?: ready| out| aloud| to me| for me| for today| today| now)*"
-READ_BRIEF = re.compile(
-    r"(?:(?:i want|i need) you to )?(?:"
-    rf"(?:(?:get(?: me)?|give me|play|run|prepare|start|let me hear|what's in|whats in|what is in|{_HEAR}) )?{_WHOSE}(?:(?:today's|todays|latest) )?"
-    rf"(?:daily|morning|news|today's|todays)(?: news)? brief{_TAIL}"
-    rf"|{_HEAR} {_WHOSE}(?:latest )?brief{_TAIL}"
-    rf"|{_HEAR} {_WHOSE}(?:(?:full|actual|whole) (?:daily )?(?:news|brief|briefing|breifing)|news stories){_TAIL}"
-    rf"|read(?: out| aloud)? {_WHOSE}(?:daily|today's|todays) briefing{_TAIL}"
-    rf"|{_HEAR} {_WHOSE}(?:results?|output) (?:from|of) (?:the )?news ?room(?: agent)?{_TAIL}"
-    r")")
+# She words this differently every day ("can you make my daily brief ready", "can you read my brief"), and any wording missed here goes
+# to the AI, which only sums the brief up. So this goes by which words are used, not by whole phrases: a short ask made only of these
+# everyday words is hers; one other word ("the brief from Acme", "every day at 9", "don't") and it is left alone.
+BRIEF_WORDS = set("a an the my me us i i'm im want need would like i'd id to you can could will have get give read hear listen tell play run prepare make do "
+                  "start let lets let's show see put together create generate is what what's whats in on of for from with out aloud loud ready please now "
+                  "today today's todays this morning morning's daily news latest newest new quick full whole entire actual complete up story stories "
+                  "brief newsbrief newsroom".split())
+# "... briefing" wordings stay with quick_news below, where most make a new one; these few ask for the words themselves
+READ_BRIEF = re.compile(r"(?:i want you to |i need you to )?(?:(?:read(?: me)?(?: out| aloud)?|tell me) (?:the |my )?(?:"
+                        r"(?:full|actual|whole) (?:daily |news )?(?:briefing|breifing)|(?:results?|output) (?:from|of) (?:the )?news ?room(?: agent)?)"
+                        r"|read(?: out| aloud)? (?:the |my )?(?:daily|today's|todays) briefing)(?: out| aloud| to me| for me| today)*")
+
+
+def wants_brief(t):
+    """Is this an ask to hear the news brief ("make my daily brief ready", "read my brief")?"""
+    if READ_BRIEF.fullmatch(t): return True
+    words = t.split()
+    if len(words) > 14 or not set(words) <= BRIEF_WORDS: return False
+    if 'newsbrief' in words: return True
+    return 'brief' in words and bool({'news', 'daily', 'morning', "morning's", "today's", 'todays', 'my', 'read', 'hear', 'tell'} & set(words))   # "get the brief ready" alone could be any brief
+
+
+def wants_news(t):
+    """"read me the news", "what's the latest news": the same, without the word brief. "I have news for you" is not."""
+    words = set(t.split())
+    return len(t.split()) <= 14 and words <= BRIEF_WORDS and 'news' in words and 'tell you' not in t and bool(
+        {'read', 'hear', 'listen', 'play', 'give', 'get', 'tell', 'show', 'want', 'what', "what's", 'whats', 'latest', "today's", 'todays'} & words)
 
 
 def brief_today(now=None):
-    """The newest news brief of the last 18 hours (not the calendar day: she is often up past midnight): ('ready', text), ('writing', '') while her agent is still on it, or ('none', '')."""
-    since = (now or time.time()) - 18 * 3600
+    """Today's newest news brief: ('ready', text), ('writing', '') while her agent is still on it, or ('none', '').
+    Her day turns at 5 AM, like the morning hello: at 1 AM last evening's brief still counts, at noon it is yesterday's news."""
+    since = (datetime.fromtimestamp(now or time.time()) - timedelta(hours=5)).replace(hour=5, minute=0, second=0, microsecond=0).timestamp()
     found, writing = [], False
     root = os.path.join(DIR, 'agents')
     for name in os.listdir(root) if os.path.isdir(root) else []:
@@ -5390,27 +5409,34 @@ def brief_script(text):
     return '\n'.join(said)
 
 
+def read_brief():
+    """Today's brief read aloud, or a new one made and read when there is none."""
+    state, text = brief_today()
+    if state != 'ready' and any(row['kind'] == 'newsroom' and row['status'] not in TASK_ENDED for row in task_fold(task_rows()).values()):   # asked again while it is being made: a second one would talk over the first
+        return 'Still putting it together, boss. I will read it to you as soon as it is ready.'
+    if state == 'writing': return 'Your brief is still being written, boss. Ask me again when I say it is ready.'
+    if state == 'ready':
+        os.makedirs(NEWS_DIR, exist_ok=True)
+        private_json(os.path.join(NEWS_DIR, 'reading.json'), {'text': text, 'script': brief_script(text)})
+        subprocess.Popen(['/bin/sh', ME, '--newsroom-read'], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return 'Here it is, boss.'
+    subprocess.Popen(['/bin/sh', ME, '--newsroom'], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    fast.cmds = []
+    return 'There is no brief yet today, so I am making one. It takes about a minute.'
+
+
 def quick_news(t):
     """Newsroom by voice: run, stop, show, schedule, and standing rules."""
     t = re.sub(r"^(?:(?:ok|okay|so|um|uh|hey|friday|please|can you|could you|would you|will you)\s+)+", '', t)   # "okay friday brief me please"
     t = re.sub(r"(?:\s+(?:ok|okay|please|now|friday|thanks|thank you|right now))+$", '', t).strip()
-    if READ_BRIEF.fullmatch(t):
-        state, text = brief_today()
-        if state == 'writing': return 'Your brief is still being written, boss. Ask me again when I say it is ready.'
-        if state == 'ready':
-            os.makedirs(NEWS_DIR, exist_ok=True)
-            private_json(os.path.join(NEWS_DIR, 'reading.json'), {'text': text, 'script': brief_script(text)})
-            subprocess.Popen(['/bin/sh', ME, '--newsroom-read'], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return 'Here it is, boss.'
-        subprocess.Popen(['/bin/sh', ME, '--newsroom'], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        fast.cmds = []
-        return 'There is no brief yet today, so I am making one. It takes about a minute.'
+    if wants_brief(t): return read_brief()
     if re.fullmatch(r"(?:brief me|(?:give me |read me |play )?(?:my |the |a |today's |todays )?(?:morning |daily |news )?(?:news )?briefing|run (?:the )?newsroom|"
                     r"(?:what's|whats|what is) (?:happening|going on) in the world(?: today)?|(?:give me |tell me )?(?:the |today's |todays )?(?:news|headlines)(?: today)?|catch me up(?: on the news)?)", t):
         subprocess.Popen(['/bin/sh', ME, '--newsroom'], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         fast.cmds = []
         return 'Putting your briefing together. It takes about a minute.'
-    if re.fullmatch(r'(?:stop|end|cancel|quiet|shut up|pause)(?: reading)?(?: the| my)? (?:news )?(?:briefing|news|newsroom)', t):
+    if wants_news(t): return read_brief()
+    if re.fullmatch(r'(?:stop|end|cancel|quiet|shut up|pause)(?: reading)?(?: the| my)? (?:daily |morning )?(?:news )?(?:briefing|brief|news|newsroom)', t):
         news_stop(); return 'Stopped.'
     if re.fullmatch(r"(?:ok |okay )?(?:stop|stop it|stop talking|stop reading|enough|that's enough|thats enough|be quiet|quiet|shut up|pause|skip it)(?: please)?", t):
         if news_stop(): return 'Stopped.'   # the app's own cut-off normally got there first: then just confirm it

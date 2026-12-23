@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-22 (Control Room declutter, fixes 1 to 4 and the glass look, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs a7c2c3b = all of that, installed 22 Dec 18:33, all checks passed).
+Updated by whichever session changes it. Last updated: 2026-12-23 (news brief fix on `claude/project-thread-kup3vc`, the newest branch. Before that, 22 Dec: Control Room declutter, fixes 1 to 4 and the glass look, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs a7c2c3b = all of that, installed 22 Dec 18:33, all checks passed).
 
 ## One-week Whisper trial (branch `claude/project-thread-ynvsj6`, not merged; file in Downloads, not yet run)
 
@@ -21,6 +21,16 @@ summary line, and "brief" (not "briefing") matched no command. It now reads the 
 and the agent's done line says how to hear it. `tests/test_read_brief.py`, 12 of 12 mutations caught.
 Amber then said all wordings should do this: "get/give me/play the daily brief (ready)", "read the full briefing", "read the results from
 newsroom" are now caught by the instant path too, so they no longer start her Newsroom agent ("run newsroom" and "brief me" unchanged).
+
+## News brief read aloud, any wording (branch `claude/project-thread-kup3vc`, on top of `ynvsj6`; not merged, not installed)
+
+23 Dec: "make my daily brief ready" and "read my brief" got a summary. Cause, from log.jsonl: only "Brief me" (and "... briefing") ever
+reached the code that reads aloud; other wordings went to the AI. "Brief Me" still worked at 13:41 the same day. The 22 Dec fix on
+`ynvsj6` was never installed (the Mac ran 23b6685) and listed whole phrases, so "make my daily brief ready" would still have missed.
+Now `wants_brief` / `wants_news` go by the words used, not by phrases. A brief counts as today's from 5 AM. Asking again while one is
+being made no longer starts a second. A brief that fails is said aloud. A crash inside any instant answer now goes to
+tasks-problems.log (before, it silently went to the AI). `tests/test_read_brief.py`, 18 of 18 mutations caught.
+Test file: `Test F.R.I.D.A.Y News Brief.command` (project files, news-brief/). It leaves the Whisper trial setting alone.
 
 ## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; all four fixes and the glass look installed 2026-12-22 18:33, all checks passed)
 
