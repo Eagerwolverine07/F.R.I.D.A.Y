@@ -79,7 +79,7 @@
           '';
           meta = with pkgs.lib; {
             description = "Atticus macOS app launcher";
-            homepage = "https://github.com/SaarthurR/atticus-mac";
+            homepage = "https://github.com/Eagerwolverine07/F.R.I.D.A.Y";
             license = licenses.mit;
             mainProgram = "atticus";
             platforms = targetSystems;

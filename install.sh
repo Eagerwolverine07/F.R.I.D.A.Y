@@ -1,6 +1,6 @@
 #!/bin/bash
 # Atticus installer. Paste in Terminal:
-#   curl -fsSL https://raw.githubusercontent.com/SaarthurR/atticus-mac/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Eagerwolverine07/F.R.I.D.A.Y/main/install.sh | bash
 # Downloads the source to ~/.atticus (Atticus updates itself from there), builds the app, opens it.
 set -e
 DIR="${ATTICUS_DIR:-$HOME/.atticus}"
@@ -13,9 +13,10 @@ if ! xcode-select -p >/dev/null 2>&1; then
   exit 1
 fi
 if [ -d "$DIR/.git" ]; then
+  git -C "$DIR" remote set-url origin https://github.com/Eagerwolverine07/F.R.I.D.A.Y.git   # an older install may still follow the original Atticus
   git -C "$DIR" pull -q --ff-only || { echo "Could not update $DIR. Delete that folder, then paste the install line again."; exit 1; }
 else
-  git clone -q --depth 1 https://github.com/SaarthurR/atticus-mac.git "$DIR"
+  git clone -q --depth 1 https://github.com/Eagerwolverine07/F.R.I.D.A.Y.git "$DIR"
 fi
 "$DIR/build.sh"
 open "$HOME/Applications/Atticus.app"

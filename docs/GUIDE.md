@@ -115,7 +115,7 @@ You need:
 Paste this in Terminal:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/SaarthurR/atticus-mac/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Eagerwolverine07/F.R.I.D.A.Y/main/install.sh | bash
 ```
 
 It checks your Mac, downloads Atticus to `~/.atticus`, builds `~/Applications/Atticus.app`, and opens it. Atticus starts at login and updates itself from there (turn that off in Settings → About & Updates).
@@ -125,10 +125,10 @@ It checks your Mac, downloads Atticus to `~/.atticus`, builds `~/Applications/At
 On macOS with Nix flakes enabled:
 
 ```bash
-nix run github:SaarthurR/atticus-mac
+nix run github:Eagerwolverine07/F.R.I.D.A.Y
 ```
 
-The flake installs its packaged Atticus version, so macOS 26+ and Apple's command line tools are still required. Run that command again to update. `nix profile add github:SaarthurR/atticus-mac` installs an `atticus` launcher; update it with `nix profile upgrade atticus`, then run `atticus`. Nix installations show this update path in Settings instead of using Atticus's Git updater.
+The flake installs its packaged Atticus version, so macOS 26+ and Apple's command line tools are still required. Run that command again to update. `nix profile add github:Eagerwolverine07/F.R.I.D.A.Y` installs an `atticus` launcher; update it with `nix profile upgrade atticus`, then run `atticus`. Nix installations show this update path in Settings instead of using Atticus's Git updater.
 
 Working on the code instead? Clone the repo anywhere and run `./build.sh` after each change. A Devbox environment is included for Python regression tests; run `devbox shell`, then `devbox run test`.
 

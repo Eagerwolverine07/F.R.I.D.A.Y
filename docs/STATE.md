@@ -4,8 +4,23 @@ Updated by whichever session changes it. Last updated: 2026-12-23.
 
 **Now:** on 2026-12-23 Amber asked to merge everything finished, so main holds all work up to fe2defe (`claude/project-thread-8wgzxn`), which is
 exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14:15, and both file checksums match. Base new work on main.
-No finished work is waiting on a branch. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
+Waiting on a branch: the audit fixes (`claude/project-thread-e5k1iw`, next section). Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
+
+## Audit must-fixes and Kokoro's files (branch `claude/project-thread-e5k1iw`, on top of main 51db70e; not merged, not yet installed)
+
+23 Dec: Amber asked for a whole-code audit (Claude Doc "F.R.I.D.A.Y code audit", 18 findings), then "do the must fixed one and remove the
+kokoro voice". Findings 1 to 6 are done here; 7 to 17 are not started.
+1. Alarms: "in 20 minutes", "tomorrow morning", "half past seven", "seven thirty" now give the right time (`spoken_clock`, `alarm_time`). Anything
+   with more than one plain time, a weekday or "every day" goes to the AI. Before 5 AM, "tomorrow" means after this sleep.
+2. A timer waits for the clock, not for seconds, so sleep no longer delays it; `caffeinate -i` keeps an open Mac awake until it rings. A closed
+   lid still sleeps, and the reply says so. `restore_timers()` runs when the app opens: it restarts what a reboot killed and says what was missed.
+3. "Cancel my daily briefing" turns the daily one off. "Stop" and "end" do too, unless one is being read, then only that stops.
+4. `agents_watch()`: an error in the agents' loop is logged (once per 10 minutes each) and the loop goes on.
+5. Safe mode asks before scripts (python, node, sh...), `xargs rm`, `sed -i`, cp, git reset --hard, crontab, launchctl and redirects after pbpaste/mdfind.
+6. README, GUIDE, install.sh and flake.nix point at this repo. The README's line works once this is merged to main.
+Kokoro: the installer deletes its files (about 1.2 GB) and the switch file. The code stays, so `Install Kokoro Voice.command` can bring it back.
+`tests/test_audit_fixes.py`, 42 of 42 mutations caught. Installer: `Friday 2.3 Audit Fixes.command` (project files, audit-fixes/).
 
 ## One-week Whisper trial (branch `claude/project-thread-ynvsj6`, merged to main 2026-12-23; running on the Mac since 22 Dec)
 

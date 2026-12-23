@@ -25,7 +25,7 @@ All requests and interrupted steps go to ~/.config/atticus/log.jsonl with their 
 import shlex
 import platform
 import fcntl
-import atexit, base64, difflib, hashlib, html, json, plistlib, shutil, threading, os, re, select, signal, stat, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+import atexit, base64, difflib, hashlib, html, json, math, plistlib, shutil, threading, os, re, select, signal, stat, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 import unicodedata
 import uuid
 import traceback
@@ -632,14 +632,22 @@ def helper_run(): return ['/bin/sh', ME]
 SAFE_OUT = ([f'{c} *' for c in ('osascript', 'open', 'mdfind', 'curl', 'head', 'tail', 'grep', 'sort', 'wc', 'echo', 'sleep', 'date', ME)] +
             [shlex.join(helper_run()) + ' *', 'pbpaste', 'date'] + [f'orca terminal {c} *' for c in ('list', 'read', 'send')])
 # What the user must OK first. Matched per command, so `open "…?q=buy shoes"` or a search for "delete" never asks.
-RISKY = [('Delete something?', r'\b(rm|rmdir|srm|unlink|shred|trash|mv)\s|\bdelete\b|empty\s+(the\s+)?trash'),
+# shortcut: a word list can never name every way to change a file; put main asks in the background tasks' sandbox when one slips through
+GIT = r'\bgit\s+(-\S+\s+\S+\s+)*?'
+RISKY = [('Delete something?', r'\b(rm|rmdir|srm|unlink|shred|trash|mv)(\s|$)|\bdelete\b|empty\s+(the\s+)?trash|'
+          + GIT + r'(reset\b.*--hard|clean\b|restore\b|rm\b|checkout\b.*\s(--|\.)(\s|$)|checkout\s+-f|branch\s+.*(?-i:-D)|stash\s+(drop|clear)|push\b.*(--force|\s-f\b))'),
          ('Send this?', r'\bsend\b|\bsendmail\b|curl\b.*\s((?-i:-[a-zA-Z]*X)\s*[\'"]?(POST|PUT|PATCH|DELETE)|--request[\s=]*[\'"]?(POST|PUT|PATCH|DELETE)|--data|--form|--json|--upload-file|(?-i:-[a-zA-Z]*[dFT]))'),
          ('Buy this?', r'\b(buy|purchase|checkout|check\s+out|place\s+(an\s+|the\s+)?order|pay)\b'),
          # every way curl, sort and AppleScript/JXA write a file: they run outside the sandbox
          ('Change a file?', r'(?<![0-9&])>>?\s*(?!/dev/null|&|/tmp/)\S|\btee\s|curl\b.*\s((?-i:-[a-zA-Z]*[oODcK])|--(output|remote-name|dump-header|cookie-jar|trace|stderr|libcurl|etag-save|hsts|alt-svc|config)\b)|%output\{'
+                            r'|(^|[\s/])sed\s(.*\s)?(?-i:-[a-zA-Z]*i|--in-place)|^\W*(\S*/)?(xargs\s+(-\S+\s+)*)?(cp|ditto|rsync|truncate|install|ln|dd|patch)\s'
                             r'|\bsort\b.*\s((?-i:-[a-zA-Z]*o)|--output)|\bwrite\b.*\bto\b|write\s+permission|writeTo(File|URL)'),
          # AppleScript and JXA can run shell text: Terminal's do script, do shell script, run/load script, ObjC tasks
-         ('Run a system command?', r'\bdo\s*(shell\s*)?script\b|\b(run|load)\s*script\b|\bNSTask\b|\$\.(system|popen)\b|\bsudo\b|\bkillall\b|\bdefaults\s+write\b')]
+         ('Run a system command?', r'\bdo\s*(shell\s*)?script\b|\b(run|load)\s*script\b|\bNSTask\b|\$\.(system|popen)\b|\bsudo\b|\bkillall\b|\bpkill\b|\bdefaults\s+write\b'
+                                    r'|^\W*(\S*/)?(crontab|diskutil|chmod|chown)\s|\blaunchctl\s+(?!list\b|print)')]
+# A program written on the spot, or a script file, can do anything and the gate cannot read what: it asks, wherever a command can start.
+SCRIPT = re.compile(r'(?:^|\$\(|`|\()[\s({!]*(?:(?:/\S*/)?(?:env|time|nohup|command|exec|xargs|then|do|else)\s+(?:-\S+\s+)*|\w+=\S*\s+)*(?:[^\s\'"=]*/)?'
+                    r'(?:python[\d.]*|node|deno|bun|ruby|perl|php|(?:ba|z|da|k)?sh|eval|source)(?=\s|$)(?!\s+(?:--version|-V)\s*$)(.*)', re.I | re.S)
 # Atticus.swift's riskyPattern: a raw System Events click asks for the same controls --hands does
 RISKY_LABEL = r"(?i)\b(buy|purchase|pay|payment|checkout|order|send|delete|remove|trash|submit|publish|post|sign.?out|log.?out|unsubscribe|subscribe|transfer|bid|erase|withdraw|donate|authorize|grant access|allow access|logout|book|reserve|merge|deploy|discard|wipe|format|apply(?! filters| changes| settings| coupon| code| promo| discount| theme| style| formatting)|confirm)\b"
 RUNS = ('.command', '.tool', '.terminal', '.sh', '.zsh', '.bash', '.app', '.workflow', '.action')   # macOS runs these when opened
@@ -680,8 +688,13 @@ def risky(cmd):
         if launches_program(part): return 'Run a program?'
         if re.search(r'(?:^|[\s/])osascript(?:\s|$)', part) and not re.search(r'\s-e\s', part) and '<<' not in cmd:
             return 'Run a script?'   # from a file or a pipe: the gate cannot read what it does
+        bare = re.sub(r'\\.|"(?:[^"\\]|\\.)*"|\'[^\']*\'', 'x', part)   # quoted words are not commands or redirects
+        whole = '"' not in bare and "'" not in bare   # a piece cut inside a quote is judged in the other split
         if part.startswith(QUIET) and '$(' not in part and '`' not in part:
+            if whole and re.search(r'(?<![0-9&])>>?\s*(?!/dev/null|&|/tmp/)\S', bare): return 'Change a file?'
             continue
+        script = SCRIPT.search(part) if whole else None
+        if script and shlex.quote(ME) != script[1].strip().split(' ')[0]: return 'Run a script?'   # her own helper run by its shell is not one
         for q, rx in RISKY:
             if re.search(rx, re.sub(r'"[^"$`]*"', '""', part) if q == 'Change a file?' else part, re.I):   # "View > Zoom" menu paths are not redirects
                 return q
@@ -3308,25 +3321,29 @@ def routes(limit=50, now=None):
     return out[-limit:]
 
 
-# Timers and alarms: a detached `sleep` that chimes, speaks and posts a notification; F.R.I.D.A.Y can quit meanwhile.
+# Timers and alarms: a detached shell that chimes, speaks and posts a notification; F.R.I.D.A.Y can quit meanwhile.
 def timers_path():
     return os.path.join(DIR, 'friday-timers.json')
 
 
-def timers():
+def saved_timers():
     try:
         with open(timers_path()) as f: rows = json.load(f)
     except (OSError, ValueError):
         rows = []
-    return [r for r in rows if isinstance(r, dict) and r.get('ends', 0) > time.time()]
+    return [r for r in rows if isinstance(r, dict) and isinstance(r.get('ends'), (int, float))]
+
+
+def timers():
+    return [r for r in saved_timers() if r['ends'] > time.time()]
 
 
 def save_timers(rows):
     try:
         os.makedirs(DIR, exist_ok=True)
-        with open(timers_path(), 'w') as f: json.dump(rows, f)
-    except OSError:
-        pass
+        private_json(timers_path(), rows)
+    except OSError as error:   # it still rings, but cannot be cancelled or brought back after a restart
+        task_problem(f'Could not save the timer list: {error}')
 
 
 def span(seconds):
@@ -3339,18 +3356,41 @@ def span(seconds):
     return ' and '.join(parts) or '0 seconds'
 
 
-def start_timer(seconds, label, done):
+def timer_shell(ends, done, identifier):
+    """Wait for the clock itself to reach `ends`, then ring. One long `sleep` stops counting while the Mac sleeps, so an
+    overnight alarm rang hours late; caffeinate keeps an open Mac from dozing off for as long as this shell lives."""
     chime = 'afplay /System/Library/Sounds/Glass.aiff'
     note = 'display notification ' + json.dumps(done) + ' with title "F.R.I.D.A.Y"'
-    identifier = task_id('timer')
-    script = (f'sleep {int(seconds)}; {chime}; {chime}; say {shlex.quote(done)}; osascript -e {shlex.quote(note)}; {chime}; '
+    script = (f'caffeinate -i -w $$ & while left=$(({math.ceil(ends)} - $(date +%s))); [ "$left" -gt 0 ]; do sleep $((left < 15 ? left : 15)); done; '
+              f'{chime}; {chime}; say {shlex.quote(done)}; osascript -e {shlex.quote(note)}; {chime}; '
               f'/bin/sh {shlex.quote(ME)} --timer-done {identifier}')   # the task list hears it went off
-    p = subprocess.Popen(['/bin/sh', '-c', script], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    ends = time.time() + seconds
-    save_timers(timers() + [{'pid': p.pid, 'ends': ends, 'label': label, 'task': identifier}])
+    return subprocess.Popen(['/bin/sh', '-c', script], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
+
+
+def start_timer(seconds, label, done):
+    identifier, ends = task_id('timer'), time.time() + seconds
+    save_timers(timers() + [{'pid': timer_shell(ends, done, identifier), 'ends': ends, 'label': label, 'task': identifier, 'done': done}])
     task_event('task.created', identifier, kind='timer', title=label, ends=round(ends, 3), deadline=round(ends + 300, 3))
     task_event('task.started', identifier, progress=f'Goes off at {datetime.fromtimestamp(ends).strftime("%-I:%M %p")}')
     fast.cmds = []
+
+
+def restore_timers():
+    """Run when the app opens: a restart of the Mac kills the waiting shells, so start again what is still to come, and say
+    what was missed."""
+    rows, known, changed = [], None, False
+    for row in saved_timers():
+        identifier, label = str(row.get('task')), str(row.get('label') or 'timer')
+        if not re.fullmatch(r'timer-[0-9a-f]{12}', identifier) or row['ends'] < time.time() - 86400: continue
+        if known is None: known = task_fold(task_rows(), now=0)
+        if known.get(identifier, {}).get('status') in TASK_ENDED: continue
+        running = subprocess.run(['ps', '-ww', '-o', 'command=', '-p', str(row.get('pid'))], capture_output=True, text=True).stdout
+        if identifier not in running:   # a pid alone proves nothing after a restart: another program may have it now
+            done = row.get('done') or f'Your {label} is done.'
+            if row['ends'] <= time.time(): done = f'You missed your {label}. The Mac was off when it was due.'
+            row['pid'] = timer_shell(row['ends'], done, identifier); changed = True
+        rows.append(row)
+    if changed: save_timers(rows)
 
 
 TIMER_FOLLOWUP = re.compile(r"(?:how (?:can|do) i (?:track|check|see|follow) (?:it|that|this)|how (?:much )?(?:long|longer|time)(?: is| do i have)?(?: left| remaining)?"
@@ -3371,9 +3411,55 @@ def timer_context():
             '. They chime and speak when done; the user can say "how much time is left" or "cancel my timer".')
 
 
+TIMER_SPAN = r'(\d+(?:\.\d+)?)\s*-?\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b'
+CLOCK_TIME = r"\b(\d{1,2})(?:[: ]?([0-5]\d))?(?: ?o['’]? ?clock)?\s*(a\.?\s?m|p\.?\s?m)?\b"   # spoken "6:30" may arrive as "630"
+HOUR_WORDS = 'one two three four five six seven eight nine ten eleven twelve'.split()
+
+
+def spoken_clock(t):
+    """"half past seven" -> "7 30", "seven thirty" -> "7 30", "quarter to eight" -> "7 45". Before spoken_numbers, which would add seven and thirty."""
+    if not re.search(r'\b(?:alarm|wake me)\b', t): return t
+    hour = lambda w: int(w) if w.isdigit() else HOUR_WORDS.index(w) + 1
+    any_hour = r'(\d{1,2}|' + '|'.join(HOUR_WORDS) + r')\b'
+    t = re.sub(r'\bnoon\b', '12 pm', re.sub(r'\bmidnight\b', '12 am', t))
+    t = re.sub(r'\b(half|(?:a )?quarter) (?:past|after) ' + any_hour, lambda m: f"{hour(m[2])} {30 if m[1] == 'half' else 15}", t)
+    t = re.sub(r'\b(?:a )?quarter (?:to|till|of) ' + any_hour, lambda m: f'{(hour(m[1]) - 2) % 12 + 1} 45', t)
+    tens, ones = 'twenty thirty forty fifty'.split(), HOUR_WORDS[:9]
+    def minutes(m):
+        words = m[2].replace('-', ' ').split()
+        value = sum(NUMBER_WORDS.get(w, 0) for w in words)   # "oh five" is 5
+        return f'{hour(m[1])} {value:02d}'
+    return re.sub(r'\b(' + '|'.join(HOUR_WORDS) + r')[ -]((?:oh|o) (?:' + '|'.join(ones) + r')|(?:' + '|'.join(tens) + r')(?:[ -](?:' + '|'.join(ones) +
+                  r'))?|ten|eleven|twelve|\w+teen|fifteen)\b(?! (?:hour|minute|min|second|sec)s?\b)', minutes, t)
+
+
+def alarm_time(t, now):
+    """The moment an alarm is for, or None when the words say more than one plain time: a wrong alarm is worse than none."""
+    if re.search(r'\b(?:alarms|every|each|daily|week\w*|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|before|after|past|\d (?:to|till) \d|'
+                 r'(?:january|february|march|april|june|july|august|september|october|november|december)|may \d)\b', t): return None
+    times = [m for m in re.finditer(CLOCK_TIME, t)]
+    if len(times) > 1: times = [m for m in times if re.search(r'\b(?:at|for|to)\s+$', t[:m.start()])]   # "wake me at 7 for my 9 am class"
+    if len(times) != 1: return None
+    m = times[0]; hour, minute, half = int(m[1]), int(m[2] or 0), (m[3] or '')[:1]
+    if hour > 23: return None
+    if not half and hour <= 12:
+        if re.search(r'\bmorning\b', t): half = 'a'
+        elif re.search(r'\b(?:afternoon|evening)\b', t): half = 'p'
+        elif re.search(r'\b(?:night|tonight)\b', t): half = 'p' if 5 <= hour <= 11 else 'a'   # "2 at night" is 2 AM
+    if half == 'p' and hour < 12: hour += 12
+    if half == 'a' and hour == 12: hour = 0
+    target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if 'tomorrow' in t and now.hour >= 5: return target + timedelta(days=1)   # before 5 AM "tomorrow morning" is the one after this sleep
+    if not half and 1 <= hour <= 12:   # "7" means the next 7 o'clock, morning or evening
+        both = [target, target.replace(hour=(hour + 12) % 24)]
+        return min(d for d in both + [d + timedelta(days=1) for d in both] if d > now)
+    return target if target > now else target + timedelta(days=1)
+
+
 def quick_timer(t):
     if TIMER_FOLLOWUP.fullmatch(t.strip()) and timers(): return timer_status()   # "how can I track it?" right after setting one
     if not re.search(r'\b(?:timer|alarm|wake me)\b', t): return None
+    if re.search(r"\b(?:don['’]?t|do not|never) (?:\w+ ){0,2}?(?:cancel|stop|delete|remove|clear|turn off|set|start|wake)\b", t): return timer_status()
     if re.search(r'\b(?:cancel|stop|delete|remove|clear|turn off)\b', t):
         rows = timers()
         for r in rows:
@@ -3385,27 +3471,18 @@ def quick_timer(t):
         return f"Cancelled {len(rows)} timers and alarms." if len(rows) > 1 else f"Cancelled your {rows[0]['label']}."
     if re.search(r'\b(?:how (?:much|long)|left|remaining|track|check|status)\b', t):
         return timer_status()
-    if 'alarm' in t or 'wake me' in t:
-        m = re.search(r'\b(\d{1,2}):?(\d{2})?\s*(a\.?\s?m|p\.?\s?m)?\b', t)   # spoken "6:30" may arrive as "630\"
-        if not m or int(m[1]) > 23: return None
-        hour, minute, half = int(m[1]), int(m[2] or 0), (m[3] or '').replace('.', '').replace(' ', '')
-        if minute > 59: return None
-        now = datetime.now()
-        if half == 'pm' and hour < 12: hour += 12
-        if half == 'am' and hour == 12: hour = 0
-        target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        if not half and hour <= 12:   # "7" means the next 7 o'clock, morning or evening
-            for option in (target, target.replace(hour=(hour + 12) % 24)):
-                if option > now: target = option; break
-        while target <= now: target = target.fromtimestamp(target.timestamp() + 86400)
-        label = f'{clock(target)} alarm'
-        start_timer((target - now).total_seconds(), label, f"It's {clock(target)}. This is your alarm.")
-        return f"Alarm set for {clock(target)}, {span((target - now).total_seconds())} from now."
     text = re.sub(r'\bhalf an hour\b', '30 minutes', t)
     text = re.sub(r'\b(?:an|a|one) (hour|minute|second)\b', r'1 \1', text)
     text = re.sub(r'\b(\d+) and a half (hour|minute)s?\b|\b(\d+) (hour|minute)s? and a half\b', lambda m: f'{m[1] or m[3]}.5 {m[2] or m[4]}s', text)
     total = sum(float(n) * {'h': 3600, 'm': 60, 's': 1}[u[0]]
-                for n, u in re.findall(r'(\d+(?:\.\d+)?)\s*-?\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b', text))
+                for n, u in re.findall(TIMER_SPAN, text))
+    if 'alarm' in t or 'wake me' in t:
+        if total and re.search(r'\d|\b(?:before|after|past|till|until|early|earlier)\b', re.sub(TIMER_SPAN, '', text)): return None   # "10 minutes before 9": the AI's
+        if not total:
+            now = datetime.now(); target = alarm_time(t, now)
+            if not target: return None
+            start_timer((target - now).total_seconds(), f'{clock(target)} alarm', f"It's {clock(target)}. This is your alarm.")
+            return f"Alarm set for {clock(target)}, {span((target - now).total_seconds())} from now. Keep the lid open so I can ring."
     if not total or total > 86400: return None
     label = f'{span(total)} timer'.replace(' and ', ' ')
     label = re.sub(r'(\d+) (hour|minute|second)s\b', r'\1 \2', label)   # "10 minute timer"
@@ -5015,7 +5092,7 @@ def voice_approval(ask):
 def quick_answer(t):
     """F.R.I.D.A.Y's Siri-style answers, in order; any surprise falls back to the AI."""
     t = re.sub(r"^(?:hey )?f\.?r\.?i\.?d\.?a\.?y\.?,? ", '', t).strip()
-    t = spoken_numbers(t)
+    t = spoken_numbers(spoken_clock(t))
     for answer in (quick_approval, quick_resume, quick_morning, quick_style, quick_home, quick_voice, quick_control, quick_news, quick_hearing_fix, spotify_quick, quick_time, quick_timer, quick_math, quick_currency, quick_units, quick_mac, quick_sun, quick_air, quick_define, quick_wiki):
         try:
             reply = answer(t)
@@ -5197,6 +5274,13 @@ def news_stop():
         os.remove(pid_file)
         os.killpg(pid, signal.SIGTERM); return True
     except (OSError, ValueError): return False
+
+
+def news_just_stopped():
+    """True when the app's own cut-off ended a reading in the last minute."""
+    try:
+        with open(os.path.join(NEWS_DIR, 'stopped.json')) as f: return time.time() - float(json.load(f)) < 60
+    except (OSError, ValueError, TypeError): return False
 
 
 def news_page(title, script, used, quotes, failed):
@@ -5436,14 +5520,16 @@ def quick_news(t):
         fast.cmds = []
         return 'Putting your briefing together. It takes about a minute.'
     if wants_news(t): return read_brief()
+    off = re.fullmatch(r'(stop|end|cancel|turn off|switch off|disable|delete|remove)(?: the| my)? (?:daily|morning|scheduled) (?:news )?(?:briefing|brief|news|newsroom)', t)
+    if off:   # the daily one itself. Only "stop" and "end" can also mean the reading she hears right now
+        if off[1] in ('stop', 'end') and (news_stop() or news_just_stopped()): return 'Stopped.'
+        news_stop()
+        return 'Your daily briefing is off.' if news_unschedule() else 'There was no daily briefing scheduled.'
     if re.fullmatch(r'(?:stop|end|cancel|quiet|shut up|pause)(?: reading)?(?: the| my)? (?:daily |morning )?(?:news )?(?:briefing|brief|news|newsroom)', t):
         news_stop(); return 'Stopped.'
     if re.fullmatch(r"(?:ok |okay )?(?:stop|stop it|stop talking|stop reading|enough|that's enough|thats enough|be quiet|quiet|shut up|pause|skip it)(?: please)?", t):
         if news_stop(): return 'Stopped.'   # the app's own cut-off normally got there first: then just confirm it
-        try:
-            with open(os.path.join(NEWS_DIR, 'stopped.json')) as f: recent = time.time() - float(json.load(f)) < 60
-        except (OSError, ValueError, TypeError): recent = False
-        return 'Stopped.' if recent else None
+        return 'Stopped.' if news_just_stopped() else None
     if re.fullmatch(r'(?:show|open|display|let me read|i want to read|read)(?: me)? (?:(?:my|the|today\'s|todays|last|latest) ){0,2}(?:news )?briefing(?: again)?', t):
         latest = news_latest()
         if not latest: return 'There’s no briefing yet. Say "brief me" to make one.'
@@ -5461,8 +5547,6 @@ def quick_news(t):
         if minute > 59: return None
         ok = news_schedule(hour, minute)
         return f'Done. Your briefing will play every day at {clock(datetime.now().replace(hour=hour, minute=minute))}.' if ok else 'I couldn’t set up the daily briefing.'
-    if re.fullmatch(r'(?:stop|cancel|turn off|remove) (?:the |my )?(?:daily|morning|scheduled) (?:news )?briefing', t):
-        return 'Your daily briefing is off.' if news_unschedule() else 'There was no daily briefing scheduled.'
     m = re.fullmatch(r'(?:for|in) (?:my|the) (?:news )?briefings?,? (.{4,160})|tell (?:the )?newsroom (?:to )?(.{4,160})', t)
     if m:
         rule = (m[1] or m[2]).strip()
@@ -7896,7 +7980,8 @@ def action_kind(tool, inp):
         if re.fullmatch(r'python(?:3(?:\.\d+)?)?|perl|ruby|node|osascript', name): return ''
         kinds.append(' '.join([name, *tokens[i + 1:i + 3]]) if name == 'atticus.py' else name)
     # an approved `curl <page>` must not cover `curl -T <file>`, nor a sandboxed run one that can write anywhere: each is its own kind
-    q = ', '.join(filter(None, [risky(command), 'outside the sandbox' if inp.get('dangerouslyDisableSandbox') else '']))
+    q = risky(command)   # "Run a script?" adds nothing here: the script's own name is already the kind
+    q = ', '.join(filter(None, [q if q != 'Run a script?' else '', 'outside the sandbox' if inp.get('dangerouslyDisableSandbox') else '']))
     return 'Bash: ' + ' + '.join(dict.fromkeys(kinds)) + (f' ({q})' if q else '') if kinds else ''
 
 
@@ -9541,13 +9626,24 @@ class Agents:
             for identifier in list(self.processes): self.stop_process(identifier)
 
 
+def agents_watch(manager):
+    """The loop every background agent depends on: one bad file must not end it, and must not go unseen."""
+    told = {}
+    while not manager.closed:
+        try: manager.tick()
+        except Exception as error:
+            problem = f'{type(error).__name__}: {error}'
+            if time.monotonic() - told.get(problem, -600) >= 600:   # it may fail seven times a second
+                told[problem] = time.monotonic(); task_problem(f'Background agents hit an error and carried on: {problem}')
+        time.sleep(.15)
+
+
 def agents_service():
     manager = Agents(headsups=True); atexit.register(manager.close)
     signal.signal(signal.SIGTERM, lambda *_: (manager.close(), sys.exit(0)))
-    def watch():
-        while not manager.closed:
-            manager.tick(); time.sleep(.15)
-    threading.Thread(target=watch, daemon=True).start()
+    threading.Thread(target=agents_watch, args=(manager,), daemon=True).start()
+    try: restore_timers()
+    except Exception as error: task_problem(f'Could not bring timers back: {type(error).__name__}: {error}')
     try:
         for line in sys.stdin:
             try: manager.command(json.loads(line))

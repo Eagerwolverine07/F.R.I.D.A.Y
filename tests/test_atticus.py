@@ -2064,7 +2064,7 @@ class WatchAndBudgetTests(unittest.TestCase):
              patch.object(atticus.subprocess, 'Popen', return_value=__import__('types').SimpleNamespace(pid=4321)) as popen, patch.object(atticus.os, 'killpg') as kill:
             self.assertEqual(atticus.quick_answer('set a timer for an hour and a half'), 'Timer set for 1 hour and 30 minutes.')
             self.assertTrue(popen.call_args.kwargs['start_new_session'])
-            self.assertIn('sleep 5400', popen.call_args.args[0][2])
+            self.assertAlmostEqual(int(__import__('re').search(r'left=\$\(\((\d+) - ', popen.call_args.args[0][2])[1]), time.time() + 5400, delta=3)   # a moment, not a number of seconds
             self.assertIn('1 hour 30 minute timer', atticus.quick_answer('how much time is left on my timer'))
             self.assertEqual(atticus.quick_answer('cancel my timer'), 'Cancelled your 1 hour 30 minute timer.')
             kill.assert_called_once()
