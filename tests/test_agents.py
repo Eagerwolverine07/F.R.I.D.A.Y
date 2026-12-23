@@ -1252,7 +1252,7 @@ class AgentTests(unittest.TestCase):
                 self.assertEqual(row['status'],expected)
                 events=[e['event'] for e in self.events if e.get('agent',{}).get('id')==row['id']]
                 self.assertEqual('done' in events,expected=='done')
-                self.assertEqual('ping' in events,expected=='done')
+                self.assertEqual('ping' in events,expected in ('done','failed'))   # a failure pings only to be said aloud; no done card
                 if expected!='done':
                     learn.assert_not_called();workflow.assert_not_called()
 

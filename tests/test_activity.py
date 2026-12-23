@@ -30,7 +30,7 @@ class Reading(unittest.TestCase):
         view = a.control_activity()
         kinds = [k for k, _ in self.kinds(view)]
         self.assertEqual(set(kinds), {'ask', 'task', 'approval', 'problem'})
-        self.assertEqual(view['counts'], {'ask': 1, 'task': 2, 'approval': 2, 'problem': 1})
+        self.assertEqual(view['counts'], {'ask': 1, 'task': 2, 'approval': 2, 'voice': 0, 'problem': 1})
         times = [i['t'] for i in view['items']]; self.assertEqual(times, sorted(times, reverse=True))
         texts = {i['text']: i for i in view['items']}
         self.assertEqual(texts['what time is it']['sub'], 'FAST · done')
@@ -71,7 +71,8 @@ class Reading(unittest.TestCase):
 
     def test_it_is_one_part_of_the_control_room_reading(self):
         a.activity('approval', 'Send this?', answer='y')
-        with mock.patch.object(a, 'control_cached', return_value=None), mock.patch.object(a, 'control_markets', return_value={}):   # no network in tests
+        with mock.patch.object(a, 'control_cached', return_value=None), mock.patch.object(a, 'control_markets', return_value={}), \
+             mock.patch.object(a, 'background_refresh_soon', return_value=False):   # no network in tests
             self.assertEqual(a.control_state()['activity']['items'][0]['text'], 'Allowed: Send this?')
 
     def test_every_answer_to_an_allow_card_is_recorded(self):
@@ -155,8 +156,8 @@ const { chromium } = require('playwright')
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout)
 
-    STATE = {'problems': 1, 'tasks': [], 'activity': {'open': 0, 'more': 0, 'counts': {'ask': 1, 'task': 0, 'approval': 1, 'problem': 1}, 'items': [
-        {'t': 3, 'at': '16:40', 'kind': 'problem', 'text': 'Restricted buy refused: <b>Buy</b> this?', 'sub': '', 'tone': 'bad'},
+    STATE = {'needsLook': [{'t': 3, 'at': '16:40', 'kind': 'problem', 'text': 'Restricted buy refused: <b>Buy</b> this?', 'sub': ''}], 'tasks': [], 'activity': {'open': 0, 'more': 0, 'counts': {'ask': 1, 'task': 0, 'approval': 1, 'problem': 1}, 'items': [
+        {'t': 3, 'at': '16:40', 'kind': 'problem', 'text': 'Restricted buy refused: <b>Buy</b> this?', 'sub': '', 'tone': 'bad', 'open': True},
         {'t': 2, 'at': '16:35', 'kind': 'approval', 'text': 'Allowed: Allow this connector action?', 'sub': 'Researcher · Gmail: send message', 'tone': 'ok'},
         {'t': 1, 'at': '16:30', 'kind': 'ask', 'text': 'what time is it', 'sub': 'FAST · done', 'tone': ''}]}}
 
@@ -166,9 +167,9 @@ const { chromium } = require('playwright')
         closed, opened, approvals, escaped, window_closed = r
         self.assertTrue(closed['hidden'])
         self.assertFalse(opened['hidden'])
-        for piece in ('16:40', 'PROBLEM', 'Allowed: Allow this connector action?', 'Researcher · Gmail: send message', 'what time is it'): self.assertIn(piece, opened['list'])
+        for piece in ('16:40', 'Problem', 'Allowed: Allow this connector action?', 'Researcher · Gmail: send message', 'what time is it'): self.assertIn(piece, opened['list'])
         self.assertIn('&lt;b&gt;Buy&lt;/b&gt;', opened['html']); self.assertNotIn('<b>Buy</b>', opened['html'])   # words from logs are shown, never run
-        self.assertIn('ALL 3', opened['filters']); self.assertIn('PROBLEMS 1', opened['filters'])
+        self.assertIn('All 3', opened['filters']); self.assertIn('Problems 1', opened['filters'])
         self.assertNotIn('what time is it', approvals['list']); self.assertIn('Allowed', approvals['list'])
         self.assertTrue(escaped['hidden']); self.assertNotIn({'close': True}, escaped['posted'])   # the first Esc only closes the list
         self.assertIn({'close': True}, window_closed['posted'])
@@ -178,6 +179,16 @@ const { chromium } = require('playwright')
         r = self.run_page([['update', self.STATE], ['click', '#status'], ['read', None]])
         self.assertFalse(r[0]['hidden']); self.assertIn('Restricted buy refused', r[0]['list']); self.assertNotIn('what time is it', r[0]['list'])
 
+    def test_the_pill_opens_exactly_what_it_counts(self):
+        # the open problem is older than the newest 60 lines, a failed task counts too, and one recovered problem comes last, not in red
+        look = [{'t': 9, 'at': '16:50', 'kind': 'task', 'text': 'Failed: Laptop research', 'sub': 'Blocked <i>x</i>'}, {'t': 1, 'at': '09:00', 'kind': 'problem', 'text': 'Still broken', 'sub': ''}]
+        items = [{'t': 5, 'at': '12:45', 'kind': 'problem', 'text': 'Old calendar error', 'sub': 'Working again', 'tone': '', 'open': False},
+                 {'t': 1, 'at': '09:00', 'kind': 'problem', 'text': 'Still broken', 'sub': '', 'tone': 'bad', 'open': True}]
+        [r] = self.run_page([['update', {'needsLook': look, 'activity': {'open': 0, 'more': 0, 'fixed': 1, 'counts': {'problem': 2}, 'items': items}}], ['click', '#status'], ['read', None]])
+        self.assertIn('Problems 3', r['filters']); self.assertEqual(r['html'].count('class="act bad"'), 2); self.assertEqual(r['list'].count('Still broken'), 1)
+        self.assertLess(r['list'].index('Failed: Laptop research'), r['list'].index('Still broken')); self.assertLess(r['list'].index('Still broken'), r['list'].index('Old calendar error'))
+        self.assertIn('Working again', r['list']); self.assertNotIn('<i>x</i>', r['html'])
+
     def test_her_voice_opens_it_and_an_old_request_does_not(self):
         old = {**self.STATE, 'activity': {**self.STATE['activity'], 'open': time.time() - 3600}}
         new = {**self.STATE, 'activity': {**self.STATE['activity'], 'open': time.time()}}
@@ -185,7 +196,7 @@ const { chromium } = require('playwright')
         self.assertTrue(r[0]['hidden']); self.assertTrue(r[1]['hidden']); self.assertFalse(r[2]['hidden'])
 
     def test_an_older_helper_without_activity_still_draws(self):
-        r = self.run_page([['update', {'problems': 0, 'tasks': []}], ['click', '#actOpen'], ['read', None]])
+        r = self.run_page([['update', {'tasks': []}], ['click', '#actOpen'], ['read', None]])
         self.assertIn('Nothing here in the last 24 hours.', r[0]['list'])
 
 

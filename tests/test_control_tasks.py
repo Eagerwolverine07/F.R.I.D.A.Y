@@ -17,11 +17,12 @@ def ev(event, identifier, at, **fields):
 
 class Scratch(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.TemporaryDirectory(); self.addCleanup(self.dir.cleanup)
+        self.dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True); self.addCleanup(self.dir.cleanup)
         for p in (mock.patch.object(a, 'DIR', self.dir.name), mock.patch.object(a, 'NEWS_DIR', os.path.join(self.dir.name, 'newsroom'))):
             p.start(); self.addCleanup(p.stop)
         self.addCleanup(a.TURN.clear)
         p = mock.patch.object(a, 'markets_refresh_soon', return_value=False); p.start(); self.addCleanup(p.stop)   # no real background fetch from a test
+        p = mock.patch.object(a, 'background_refresh_soon', return_value=False); p.start(); self.addCleanup(p.stop)
 
     def write(self, *rows):
         with open(a.tasks_path(), 'a') as f: f.writelines(json.dumps(r) + '\n' for r in rows)
@@ -70,7 +71,7 @@ class PanelDataTests(Scratch):
         old = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(NOW - 2 * 86400))
         with open(os.path.join(self.dir.name, 'tasks-problems.log'), 'w') as f: f.write(f'{old} old problem\nnot a dated line\n')
         a.task_problem('Could not record task.started for x')
-        self.assertEqual(a.control_problems(), 1)
+        self.assertEqual([r['line'] for r in a.problem_rows()], ['Could not record task.started for x'])
 
 
 class StateTests(Scratch):
@@ -87,7 +88,7 @@ class StateTests(Scratch):
             state = self.quiet_state()
         self.assertEqual([(t['title'], t['step']) for t in state['tasks']], [('News briefing', 'Gathering the news')])
         self.assertNotIn('agents', state); self.assertNotIn('timers', state)
-        self.assertEqual((state['problems'], state['last'], state['reading']), (0, None, False))
+        self.assertEqual((state['needsLook'], state['last'], state['reading']), ([], None, False))
 
     def test_latest_ask_and_its_path(self):
         a.begin_turn('what time is it'); a.log_turn('what time is it', "It's 9.", time.time(), model='instant', path='instant', attempt_usd=[]); a.TURN.clear()
@@ -95,12 +96,16 @@ class StateTests(Scratch):
         self.assertEqual((last['route'], last['outcome'], last['words']), ('fast', 'completed', 'what time is it'))
         self.assertRegex(last['at'], r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$')
 
+    def test_each_turn_says_when_it_was_logged(self):   # the page ends the live copy by this time
+        a.log_turn('hello', 'Hi, boss.', time.time(), model='instant', path='instant', attempt_usd=[]); a.TURN.clear()
+        [turn] = self.quiet_state()['transcript']
+        self.assertLess(abs(turn['at'] - time.time()), 5); self.assertEqual(a.log_time('garbage'), 0); self.assertEqual(a.log_time(None), 0)
+
     def test_a_failing_part_leaves_the_rest_and_is_written_down(self):
         with mock.patch.object(a, 'control_tasks', side_effect=RuntimeError('boom')):
             state = self.quiet_state()
-        self.assertNotIn('tasks', state); self.assertIn('transcript', state); self.assertIn('problems', state)
+        self.assertNotIn('tasks', state); self.assertIn('transcript', state); self.assertEqual(len(state['needsLook']), 1)   # and the pill says so in the same reading
         self.assertIn('Control Room could not read tasks: RuntimeError: boom', a.task_problems()[-1])
-        self.assertEqual(self.quiet_state()['problems'], 1)   # and the panel then says so
 
     def test_the_real_command(self):
         a.task_event('task.created', 'agent-x', kind='agent', title='Inbox triage'); a.task_event('task.started', 'agent-x', progress='Reading mail')

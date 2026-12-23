@@ -315,8 +315,10 @@ struct NSWorkspace {
     static let willSleepNotification = "sleep", didWakeNotification = "wake"
     static let sessionDidResignActiveNotification = "lock", sessionDidBecomeActiveNotification = "unlock"
 }
+final class Player { var slept = 0; func sleep() { slept += 1 } }
 final class State {
     var wakeSleeping = false, wakeInactive = false
+    let streamPlayer = Player()   // sleeping the Mac also stops a streamed voice
     var wakeSuspended: Bool ''' + state + '''
 }
 let app = State()
@@ -327,6 +329,7 @@ precondition(app.wakeSuspended, "wake reopened microphone in an inactive session
 notify("unlock"); precondition(!app.wakeSuspended)
 notify("sleep"); notify("unlock"); precondition(app.wakeSuspended)
 notify("wake"); precondition(!app.wakeSuspended)
+precondition(app.streamPlayer.slept == 2)
 print("wake waits for active session")
 '''
         self.assertIn("wake waits for active session", run_swift(self, swift))

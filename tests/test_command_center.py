@@ -10,6 +10,7 @@ spec = importlib.util.spec_from_file_location('atticus_cc', ROOT / 'atticus.py')
 a = importlib.util.module_from_spec(spec); sys.argv = ['atticus.py']; spec.loader.exec_module(a)
 PAGE = (ROOT / 'ui' / 'control.html').read_text()
 REAL_REFRESH_SOON = a.markets_refresh_soon
+REAL_BACKGROUND_SOON = a.background_refresh_soon
 SWIFT = (ROOT / 'Atticus.swift').read_text()
 
 
@@ -20,6 +21,7 @@ class Scratch(unittest.TestCase):
             p.start(); self.addCleanup(p.stop)
         self.addCleanup(a.TURN.clear)
         p = mock.patch.object(a, 'markets_refresh_soon', return_value=False); p.start(); self.addCleanup(p.stop)   # no real background fetch from a test
+        p = mock.patch.object(a, 'background_refresh_soon', return_value=False); p.start(); self.addCleanup(p.stop)   # nor weather, music or calendar
 
     def write(self, *rows):
         with open(a.tasks_path(), 'a') as f: f.writelines(json.dumps(r) + '\n' for r in rows)
@@ -38,6 +40,7 @@ class MarketTests(Scratch):
         p = mock.patch.object(a, 'news_quote', side_effect=self.quote); p.start(); self.addCleanup(p.stop)
         self.popen = mock.patch.object(a.subprocess, 'Popen').start(); self.addCleanup(mock.patch.stopall)
         p = mock.patch.object(a, 'markets_refresh_soon', REAL_REFRESH_SOON); p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(a, 'background_refresh_soon', REAL_BACKGROUND_SOON); p.start(); self.addCleanup(p.stop)
 
     def age(self, name, secs):
         path = os.path.join(self.dir.name, name); t = time.time() - secs; os.utime(path, (t, t))
@@ -168,7 +171,9 @@ class CalendarTests(Scratch):
 
 class TodayTests(Scratch):
     def today(self, now, cal=(), when=(9, 0)):
-        with mock.patch.object(a, 'control_calendar', return_value=list(cal)), mock.patch.object(a, 'briefing_time', return_value=when):
+        # the Today panel reads the calendar file the background fetch keeps, never the helper itself
+        with mock.patch.object(a, 'control_background', side_effect=lambda name: (list(cal), 1) if name == 'calendar' else (None, None)), \
+             mock.patch.object(a, 'briefing_time', return_value=when):
             return a.control_today(now)
 
     def test_in_time_order_with_done_next_later(self):
@@ -200,7 +205,6 @@ class TodayTests(Scratch):
         rows = self.today(now, cal=cal, when=None)
         self.assertEqual(len(rows), 5)
         self.assertEqual([r['state'] for r in rows], ['done', 'done', 'next', 'later', 'later'])   # the last two that happened, then what's coming
-        os.remove(os.path.join(self.dir.name, 'control-calendar.json'))   # the calendar is cached for 2 minutes
         self.assertEqual(self.today(now, cal=[], when=None), [])
 
 
@@ -289,7 +293,7 @@ class StateTests(Scratch):
 
     def test_every_panel_is_in_the_state(self):
         s = self.state()
-        for key in ('system', 'weather', 'music', 'tasks', 'problems', 'last', 'feed', 'today', 'paths', 'markets', 'approvals', 'reading', 'transcript'):
+        for key in ('system', 'weather', 'music', 'tasks', 'needsLook', 'last', 'feed', 'today', 'paths', 'markets', 'approvals', 'reading', 'transcript'):
             self.assertIn(key, s)
 
     def test_each_new_part_can_fail_alone(self):
@@ -323,28 +327,29 @@ const buttons = { '[data-say]': ['say', 'brief me'], '[data-music]': ['music', '
 const document = stub({ getElementById: el, querySelectorAll: sel => buttons[sel] ? [stub({ dataset: { [buttons[sel][0]]: buttons[sel][1] }, addEventListener: (e, f) => clickers.push(f), classList: stub({ toggle: () => {} }) })] : [] })
 const window = stub({ matchMedia: () => ({ matches: false }), webkit: { messageHandlers: { control: { postMessage: m => posted.push(m) } } } })
 const FIXED = Number(process.argv[4] || 0)   // the page reads the clock; pin it so "10 min ago" cannot drift to 11 during a long test run
+let skew = 0, quiet = () => {}
 class FakeDate extends Date {
   constructor(...a) { if (a.length === 0 && FIXED) super(FIXED); else super(...a) }
-  static now() { return FIXED || Date.now() }
+  static now() { return (FIXED || Date.now()) + skew }
 }
-const ctx = { document, window, matchMedia: window.matchMedia, setInterval: () => 0, setTimeout: () => 0, clearTimeout: () => 0, requestAnimationFrame: () => 0, console, Date: FakeDate, Math, JSON, String, Number }
+const ctx = { document, window, matchMedia: window.matchMedia, setInterval: () => 0, setTimeout: f => { quiet = f; return 0 }, clearTimeout: () => 0, requestAnimationFrame: () => 0, console, Date: FakeDate, Math, JSON, String, Number }
 el('seek').addEventListener = (e, f) => { if (e === 'click') ctx.__seek = f }
 el('approvals').addEventListener = (e, f) => { if (e === 'click') ctx.__approvals = f }
 ctx.globalThis = ctx
 vm.createContext(ctx)
 vm.runInContext(process.argv[1], ctx)
-for (const [name, ...args] of JSON.parse(process.argv[2])) ctx.window.control[name](...args)
+for (const [name, ...args] of JSON.parse(process.argv[2])) { if (name === 'quiet') quiet(); else if (name === 'wait') skew += args[0] * 1000; else ctx.window.control[name](...args) }
 const before = { playLabel: elements.playBtn ? String(elements.playBtn.__aria) : '', progWidth: elements.prog ? String(elements.prog.style.width) : '', on: elements.playBtn ? elements.playBtn.__on === true : null }
 clickers.forEach(f => f())
 if (ctx.__seek) ctx.__seek({ clientX: 50 })   // a quarter along a 200-wide strip
 const read = (id, key) => elements[id] ? String(elements[id][key]) : ''
 const out = {}
-for (const id of ['approvals', 'limits', 'waitingN', 'agents', 'running', 'feed', 'today', 'paths', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'mchip', 'asks', 'cpuN', 'song', 'artist'])
-  out[id] = read(id, ['waitingN', 'running', 'marketsAt', 'statusText', 'mode', 'ampm', 'asks', 'cpuN', 'song', 'artist'].includes(id) ? 'textContent' : 'innerHTML')
+for (const id of ['approvals', 'limits', 'waitingN', 'agents', 'running', 'feed', 'feedN', 'today', 'todayN', 'ovHealth', 'tape', 'marketsAt', 'talk', 'live', 'statusText', 'mode', 'clock', 'ampm', 'wchip', 'song', 'artist'])
+  out[id] = read(id, ['waitingN', 'running', 'feedN', 'todayN', 'marketsAt', 'statusText', 'mode', 'ampm', 'song', 'artist'].includes(id) ? 'textContent' : 'innerHTML')
 out.clockText = elements.clock ? String(elements.clock.firstChild.textContent) : ''
 out.art = elements.art && elements.art.__src !== undefined ? String(elements.art.__src) : ''
 out.playLabel = before.playLabel; out.playLabelAfterClick = elements.playBtn ? String(elements.playBtn.__aria) : ''
-out.progBefore = before.progWidth; out.mchipText = elements.mchip ? String(elements.mchip.textContent) : ''
+out.progBefore = before.progWidth
 out.pauseIconBefore = before.on; out.seeks = (JSON.parse(process.argv[3] || '[]')).map(x => { posted.length = 0; if (ctx.__seek) ctx.__seek({ clientX: x }); return posted.slice() })
 out.progWidth = elements.prog ? String(elements.prog.style.width) : ''
 out.knobLeft = elements.knob ? String(elements.knob.style.left) : ''
@@ -368,9 +373,11 @@ STATE = {
     'today': [{'at': NOW - 3600, 'title': 'Team sync', 'kind': 'calendar', 'state': 'done'}, {'at': NOW + 480, 'title': 'pasta timer', 'kind': 'timer', 'state': 'next'},
               {'at': NOW - 7200, 'title': 'Daily briefing', 'kind': 'briefing', 'state': 'missed'}],
     'paths': {'fast': {'count': 18, 'avg': 0.1}, 'chat': {'count': 9, 'avg': 6.2}, 'agent': {'count': 3, 'avg': 41.0}},
+    'overview': {'holding': None,
+                 'health': [{'name': 'Voice', 'text': 'Pandora (Deepgram)', 'tone': 'ok'}, {'name': 'Calendar', 'text': 'not read', 'tone': 'bad'}]},
     'markets': {'groups': [{'label': 'STOCKS', 'items': [{'name': 'AAPL', 'price': 284.12, 'pct': 0.66}, {'name': 'TSLA', 'price': 402.33, 'pct': -1.87}]},
                            {'label': 'CURRENCIES', 'items': [{'name': 'EUR/USD', 'price': 1.1642, 'pct': None}]}], 'at': NOW - 60},
-    'problems': 0, 'reading': False,
+    'needsLook': [{'t': NOW, 'at': '12:00', 'kind': 'task', 'text': 'Failed: Laptop research', 'sub': ''}], 'reading': False,
 }
 
 
@@ -393,44 +400,83 @@ class PageTests(unittest.TestCase):
             'more': 1, 'refused': [{'at': '22:14', 'category': 'buying or paying', 'agent': '', 'q': 'Buy this?'}], 'refusedCount': 2,
             'restricted': ['buying or paying'], 'auto': []}}
         o = self.run_page([['update', st]], presses=[{'approve': 'a' * 32, 'q': '/x/answers/1', 'a': 'y'}, {'approve': 'a' * 32, 'q': '/x/answers/1', 'a': 'n'}, {'open': 'b' * 32}])
-        self.assertEqual(o['waitingN'], '4 WAITING')
-        self.assertIn('Reply to Kyle', o['approvals']); self.assertIn('SENDING', o['approvals']); self.assertIn('Gmail: send message', o['approvals'])
+        self.assertEqual(o['waitingN'], '4 waiting')
+        self.assertIn('Reply to Kyle', o['approvals']); self.assertIn('Sending', o['approvals']); self.assertIn('Gmail: send message', o['approvals'])
         self.assertIn('&lt;b&gt;k&lt;/b&gt;', o['approvals']); self.assertNotIn('<b>k</b>', o['approvals'])   # words from a task are shown, never run
         self.assertIn('data-approve="' + 'a' * 32 + '" data-q="/x/answers/1" data-a="y"', o['approvals'])
         self.assertIn('data-open="' + 'b' * 32 + '"', o['approvals'])   # a pick has no yes/no here: it opens its task
-        self.assertNotIn('Third', o['approvals']); self.assertIn('+2 MORE WAITING', o['approvals'])   # two shown, the rest counted
-        self.assertIn('NEVER: <b>BUYING OR PAYING</b>', o['limits']); self.assertIn('2 REFUSED TODAY · LAST 22:14', o['limits'])
+        self.assertNotIn('Third', o['approvals']); self.assertIn('+2 more waiting', o['approvals'])   # two shown, the rest counted
+        self.assertIn('Never: <b>buying or paying</b>', o['limits']); self.assertIn('2 refused today · last 22:14', o['limits'])
         yes, no, opened = o['approvalPosts']
-        self.assertEqual(yes['posted'], [{'approve': 'a' * 32, 'question': '/x/answers/1', 'answer': 'y'}]); self.assertIn('ALLOWED', yes['after'])
-        self.assertEqual(no['posted'], [{'approve': 'a' * 32, 'question': '/x/answers/1', 'answer': 'n'}]); self.assertIn('NOT ALLOWED', no['after'])
+        self.assertEqual(yes['posted'], [{'approve': 'a' * 32, 'question': '/x/answers/1', 'answer': 'y'}]); self.assertIn('Allowed', yes['after'])
+        self.assertEqual(no['posted'], [{'approve': 'a' * 32, 'question': '/x/answers/1', 'answer': 'n'}]); self.assertIn('Not allowed', no['after'])
         self.assertEqual(opened['posted'], [{'openTask': 'b' * 32}])
 
     def test_an_empty_inbox_says_so(self):
         o = self.run_page([['update', {**STATE, 'approvals': {'waiting': [], 'more': 0, 'refused': [], 'refusedCount': 0, 'restricted': [], 'auto': []}}]])
-        self.assertIn('Nothing waiting for your yes.', o['approvals']); self.assertEqual(o['waitingN'], '')
-        self.assertEqual(o['limits'], 'EVERY RISKY ACTION ASKS FIRST')
+        self.assertEqual((o['approvals'], o['waitingN']), ('', 'Nothing waiting for your yes.'))   # said beside the title, so an empty panel takes no room
+        self.assertEqual(o['limits'], 'Every risky action asks first')
         o = self.run_page([['update', {k: v for k, v in STATE.items() if k != 'approvals'}]])   # an older helper with no inbox: the page still draws
-        self.assertIn('Nothing waiting for your yes.', o['approvals'])
+        self.assertEqual((o['approvals'], o['waitingN']), ('', 'Nothing waiting for your yes.'))
 
     def test_a_full_screen_of_real_shaped_data(self):
         o = self.run_page([['update', STATE]])
-        for piece in ('Reply to Kyle', 'NEEDS YOU', 'Pasta timer', '8:42', 'Laptop research', 'FAILED', 'RETRY 1', 'The review site blocked the search.'):
+        for piece in ('Reply to Kyle', 'Needs you', 'Pasta timer', '8:42', 'Laptop research', 'Failed', 'Retry 1', 'The review site blocked the search.'):
             self.assertIn(piece, o['agents'])
-        self.assertEqual(o['running'], '1 NEED YOU')
-        self.assertIn('Reply to Kyle', o['feed']); self.assertIn('Tea timer', o['feed']); self.assertIn('10 MIN', o['feed'])
-        for piece in ('Team sync', 'DONE', 'Pasta timer', 'IN 8 MIN', 'Daily briefing', 'NOT RUN'): self.assertIn(piece, o['today'])
-        for piece in ('18 asks · avg 0.1 S', '9 asks · avg 6.2 S', '3 asks · avg 41 S'): self.assertIn(piece, o['paths'])
-        self.assertEqual(o['asks'], '30 ASKS')
+        self.assertEqual(o['running'], '1 need you')
+        self.assertIn('Reply to Kyle', o['feed']); self.assertIn('Tea timer', o['feed']); self.assertIn('10 min ago', o['feed'])
+        for piece in ('Team sync', 'Done', 'Pasta timer', 'In 8 min', 'Daily briefing', 'Not run'): self.assertIn(piece, o['today'])
+        for piece in ('Voice', 'Pandora (Deepgram)', 'class="ok"', 'Calendar', 'class="bad"'): self.assertIn(piece, o['ovHealth'])
         self.assertIn('<span class="up">▲ 0.66%</span>', o['tape']); self.assertIn('<span class="down">▼ 1.87%</span>', o['tape'])
-        self.assertIn('1.1642', o['tape']); self.assertEqual(o['tape'].count('AAPL'), 2)   # twice: the strip loops without a gap
-        self.assertTrue(o['marketsAt'].startswith('UPDATED '))
-        self.assertEqual(o['statusText'], '1 THING NEEDS A LOOK')   # a failed job turns the pill
-        self.assertIn('Hi, boss.', o['talk']); self.assertIn('Boston'.upper(), o['wchip']); self.assertIn('Bad Habit', o['mchip']); self.assertEqual(o['cpuN'], '34%')
+        self.assertIn('1.1642', o['tape']); self.assertEqual(o['tape'].count('AAPL'), 2)   # twice: the line comes round without a gap
+        self.assertIn('<b>Stocks</b><s>AAPL</s>', o['tape']); self.assertEqual((o['tape'].count('<b>Stocks</b>'), o['tape'].count('<b>Currencies</b>')), (2, 2))
+        self.assertTrue(o['marketsAt'].startswith('Updated '))
+        self.assertEqual(o['statusText'], '1 thing needs a look')   # a failed job turns the pill
+        self.assertIn('Hi, boss.', o['talk']); self.assertIn('Boston · <b>41°F</b> Clear', o['wchip']); self.assertEqual(o['song'], 'Bad Habit')
 
     def test_live_words_then_the_finished_turn(self):
         o = self.run_page([['update', STATE], ['live', 'heard', 'what time is it'], ['live', 'answer', "It's nine."], ['mode', 'talk']])
         self.assertIn('what time is it', o['live']); self.assertIn("It's nine.", o['live']); self.assertEqual(o['mode'], 'SPEAKING')
         self.assertIn('Hi, boss.', o['talk'])   # the earlier turns stay in the transcript above the words in flight
+
+    ON_SCREEN = staticmethod(lambda o, words: (o['talk'] + o['live']).count(words))
+
+    def test_a_reply_is_never_shown_twice(self):
+        """22 Dec: "Open control room in full screen" opened the window halfway, so the page got the answer but never the question."""
+        turn = {'you': 'Open control room in full screen.', 'friday': 'Going full screen.', 'at': int(NOW) - 1}
+        logged = {**STATE, 'transcript': [turn]}
+        say = ['live', 'answer', 'Going full screen.']
+        quiet = ['quiet']   # the 4 seconds after the last of the answer, when it counts as finished
+        o = self.run_page([say, quiet, ['update', logged]]); self.assertEqual(self.ON_SCREEN(o, 'Going full screen.'), 1)
+        o = self.run_page([['update', logged], say, ['update', logged], quiet, ['update', logged]]); self.assertEqual(self.ON_SCREEN(o, 'Going full screen.'), 1)
+        # the log holds the whole reply, the page only the end of it: known by its time
+        o = self.run_page([['live', 'answer', 'screen.'], quiet, ['update', logged]]); self.assertEqual(o['live'], '')
+        # sent again long after it was logged: known by its words, whatever Markdown it carries
+        old = {**STATE, 'transcript': [{**turn, 'friday': '**Going** full screen.', 'at': NOW - 60}]}
+        o = self.run_page([say, quiet, ['update', old]]); self.assertEqual(self.ON_SCREEN(o, 'Going full screen.</p>'), 1)
+        # the question reached the page but was logged in other words (a hearing fix): still one turn
+        o = self.run_page([['live', 'heard', 'open controlled room'], say, quiet, ['update', {**STATE, 'transcript': [{**turn, 'at': int(NOW)}]}]])
+        self.assertEqual(o['live'], '')
+
+    def test_a_turn_still_going_stays(self):
+        last = {**STATE, 'transcript': [{'you': 'what time is it', 'friday': "It's nine.", 'at': int(NOW) - 30}]}
+        # the same question again: the earlier turn in the log is not this one
+        o = self.run_page([['live', 'heard', 'what time is it'], ['quiet'], ['update', last]]); self.assertIn('what time is it', o['live'])
+        o = self.run_page([['live', 'heard', 'what time is it'], ['live', 'answer', "It's nine."], ['quiet'], ['update', last]]); self.assertIn("It's nine.", o['live'])
+        o = self.run_page([['live', 'answer', 'Something new'], ['quiet'], ['update', last]]); self.assertIn('Something new', o['live'])   # not logged yet
+        now = {**STATE, 'transcript': [{'you': 'x', 'friday': 'Half of', 'at': NOW + 1}]}
+        o = self.run_page([['live', 'heard', 'x'], ['live', 'answer', 'Half of'], ['update', now]]); self.assertIn('Half of', o['live'])   # still streaming
+        o = self.run_page([['live', 'heard', 'one'], ['live', 'answer', '1'], ['wait', 60], ['live', 'heard', 'two'], ['quiet'], ['update', {**STATE, 'transcript': [{'you': 'one', 'friday': '1', 'at': NOW + 5}]}]])
+        self.assertIn('two', o['live'])   # a new question starts its own turn: the last one's log line does not end it
+
+    def test_the_transcript_is_plain_words(self):
+        def shown(text): return self.run_page([['update', {**STATE, 'transcript': [{'you': 'q', 'friday': text, 'at': 1}]}]])['talk'].split('» ')[1].split('</p>')[0]
+        for text, plain in (('The playground is set to **Aura 2**, with *Thalia*.', 'The playground is set to Aura 2, with Thalia.'), ('# Plan\n## Two', 'Plan\nTwo'),
+                            ('Run `2**3**2` or `__init__`', 'Run 2**3**2 or __init__'), ('See [the docs](https://x.y/z) and __this__', 'See the docs and this'),
+                            ('2 * 3 * 4 and snake_case_name and a*b*c', '2 * 3 * 4 and snake_case_name and a*b*c'), ('**One** and **two**', 'One and two'),
+                            ('***Both***', 'Both'), ('*note: 2 * 3', '*note: 2 * 3'), ('**<b>x</b>**', '&lt;b&gt;x&lt;/b&gt;')):
+            self.assertEqual(shown(text), plain, text)
+        self.assertIn('» set to Aura', self.run_page([['live', 'answer', 'set to **Aura']])['live'])   # half streamed: no stray stars either
 
     def test_twelve_hour_clock(self):
         o = self.run_page([])
@@ -441,12 +487,18 @@ class PageTests(unittest.TestCase):
         self.assertIn('data-say="show my briefing"', PAGE); self.assertNotIn('QUICK COMMANDS', PAGE)
 
     def test_empty_offline_and_all_well(self):
-        o = self.run_page([['update', {}]])
-        self.assertIn('Nothing running.', o['agents']); self.assertIn('Nothing yet today.', o['feed']); self.assertIn('Nothing scheduled.', o['today'])
-        self.assertIn('NO PRICES YET', o['tape']); self.assertEqual(o['marketsAt'], 'OFFLINE'); self.assertEqual(o['statusText'], 'ALL SYSTEMS NOMINAL')
-        self.assertEqual(o['asks'], ''); self.assertEqual(o['running'], '')
-        o = self.run_page([['update', {'problems': 2}]])
-        self.assertIn('2 recording problems today', o['feed']); self.assertEqual(o['statusText'], '2 THINGS NEED A LOOK')
+        o = self.run_page([['update', {'needsLook': []}]])
+        self.assertEqual([o[k] for k in ('agents', 'feed', 'today')], ['', '', '']); self.assertEqual([o[k] for k in ('running', 'feedN', 'todayN')], ['Nothing running.', 'Nothing yet today.', 'Nothing scheduled.'])
+        self.assertIn('No prices yet', o['tape']); self.assertEqual(o['marketsAt'], 'Offline'); self.assertEqual(o['statusText'], 'All systems nominal')
+        o = self.run_page([['update', {'needsLook': []}], ['update', STATE]]); self.assertEqual((o['feedN'], o['todayN']), ('', ''))   # and it goes once there is something
+        for st in ({'reading': True}, {'tasks': [{**STATE['tasks'][2]}]}): self.assertEqual(self.run_page([['update', {'needsLook': [], **st}]])['running'], '')   # a row is showing, so not "nothing"
+        o = self.run_page([['update', {'needsLook': []}]])
+        self.assertEqual(o['ovHealth'], '')   # an older helper with no overview: the page still draws
+        row = {'t': NOW, 'at': '12:00', 'kind': 'problem', 'text': 'x', 'sub': ''}
+        o = self.run_page([['update', {'needsLook': [row, row]}]])
+        self.assertEqual(o['statusText'], '2 things need a look'); self.assertEqual(o['feed'], '')   # the pill only, not the feed as well
+        self.assertEqual(self.run_page([['update', {}]])['statusText'], 'Couldn’t check itself')   # a check that failed never reads as all well
+        self.assertNotIn('All systems nominal</span>', PAGE)   # nor does a page still waiting for its first reading
 
     def test_words_are_shown_never_run(self):
         bad = '<img src=x onerror=alert(1)>'
@@ -459,7 +511,7 @@ class PageTests(unittest.TestCase):
         o = self.run_page([['update', state]])
         o2 = self.run_page([['update', state], ['live', 'heard', bad], ['live', 'answer', bad]])
         self.assertNotIn('<img', o2['live'])
-        for key in ('agents', 'feed', 'today', 'tape', 'talk', 'wchip', 'mchip'):
+        for key in ('agents', 'feed', 'today', 'tape', 'talk', 'wchip'):
             self.assertNotIn('<img', o[key], key)
 
 
@@ -487,14 +539,14 @@ class NowPlayingPageTests(PageTests):
     def test_the_button_says_what_it_does(self):
         self.assertEqual(self.run_page([['update', self.playing()]])['playLabel'], 'Pause')
         self.assertEqual(self.run_page([['update', self.playing(playing=False)]])['playLabel'], 'Play')
-        self.assertIn('PAUSED', self.run_page([['update', self.playing(playing=False)]])['artist'])
+        self.assertIn('Paused', self.run_page([['update', self.playing(playing=False)]])['artist'])
 
     def test_nothing_playing_and_spotify_not_connected(self):
         o = self.run_page([['update', {'music': {'connected': False}}]])
-        self.assertEqual(o['mchipText'], 'NOTHING PLAYING'); self.assertIn('NOT CONNECTED', o['artist'])
+        self.assertEqual(o['song'], 'Nothing playing'); self.assertIn('not connected', o['artist'])
         self.assertEqual(o['art'], ''); self.assertEqual(o['atText'], '')
         o = self.run_page([['update', {'music': {'connected': True}}]])
-        self.assertIn('PLAY SOME MUSIC', o['artist'])
+        self.assertIn('play some music', o['artist'])
 
     def test_a_click_past_either_end_of_the_bar(self):
         o = self.run_page([['update', self.playing()]], clicks_at=(-40, 0, 200, 900))
@@ -519,10 +571,9 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn('data-say="show my briefing"', fbox)
         self.assertIn('.scroll{flex:1 1 0;min-height:0;overflow-y:auto', PAGE)   # the transcript box keeps its size: it scrolls, never grows the row
         self.assertIn("if (pinning) { pinning = false; return } follow = atBottom()", PAGE)   # only your own scrolling stops it following
-        self.assertIn("$('tape').style.animationDuration = Math.max(30, Math.round($('tape').scrollWidth / 2 / 40)) + 's'", PAGE)   # the strip's pace never depends on how many tickers
         self.assertIn('header{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))', PAGE)   # the clock sits over the core
         self.assertIn('.row3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}', PAGE)
-        self.assertIn('<small>SPOTIFY</small>', PAGE); self.assertNotIn('Spotify_Logo', PAGE)   # the word, never their logo
+        self.assertIn('<small>Spotify</small>', PAGE); self.assertNotIn('Spotify_Logo', PAGE)   # the word, never their logo
         for label in ('Previous song', 'Next song'): self.assertIn(f'aria-label="{label}"', PAGE)
         self.assertIn("img-src https://i.scdn.co https://mosaic.scdn.co", PAGE)   # the page may load pictures from Spotify and nowhere else
         self.assertIn("default-src 'none'", PAGE); self.assertIn("form-action 'none'", PAGE)
@@ -534,7 +585,7 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn('["--music", action, String(max(0, ms))]', handler)   # a jump can never be a negative number
         self.assertIn('self?.refresh()', handler)   # the panel catches up the moment Spotify answers
         self.assertIn('body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}', PAGE)
-        self.assertIn('@media (prefers-reduced-motion:reduce){.layer,.tape,.pill i{animation:none}}', PAGE)
+        self.assertIn('@media (prefers-reduced-motion:reduce){.layer,.tape,.pill i{animation:none}', PAGE)
         allowed = r'https://(?:i\.scdn\.co|mosaic\.scdn\.co|image-cdn-(?:ak|fa)\.spotifycdn\.com)'   # album covers, named in the rule below
         self.assertNotRegex(PAGE, rf'https?://(?!www\.w3\.org|i\.scdn\.co|mosaic\.scdn\.co|image-cdn-(?:ak|fa)\.spotifycdn\.com)')   # nothing else reaches the network
         policy = re.search(r'Content-Security-Policy" content="([^"]+)"', PAGE)[1]
@@ -589,9 +640,9 @@ class WholeScreenTests(Scratch):
         p = mock.patch.object(a, 'control_system', return_value={'cpu': 11}); p.start(); self.addCleanup(p.stop)
 
     def test_a_failing_music_reading_leaves_every_other_panel_standing(self):
-        with mock.patch.object(a, 'control_music', side_effect=OSError('Spotify went away')):
+        with mock.patch.object(a, 'control_music_now', side_effect=OSError('Spotify went away')):
             state = a.control_state()
-        self.assertIsNone(state['music'])   # Now Playing goes quiet
+        self.assertNotIn('music', state)   # Now Playing goes quiet
         for panel in ('system', 'tasks', 'feed', 'today', 'paths', 'transcript'): self.assertIn(panel, state)   # the rest still shows
 
     def test_any_panel_can_fail_and_the_rest_still_show(self):
@@ -677,7 +728,7 @@ class DeadlineTests(Scratch):
 
     def test_a_stall_inside_a_cached_reading_still_gives_up(self):
         """4-5 Dec: the stopwatch fired inside the cached markets reading and was swallowed there as an ordinary failure."""
-        with mock.patch.object(a, 'CONTROL_DEADLINE', 1), mock.patch.object(a, 'control_weather', side_effect=lambda: time.sleep(30)):
+        with mock.patch.object(a, 'CONTROL_DEADLINE', 1), mock.patch.object(a, 'control_weather_now', lambda: a.control_cached('weather', 0, lambda: time.sleep(30))):
             start = time.time(); state = a.control_state_timed(); took = time.time() - start
         self.assertLess(took, 5); self.assertTrue(state['slow'])
         self.assertNotIn('feed', state)   # stopped there, not carried on with no stopwatch at all

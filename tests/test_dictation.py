@@ -382,12 +382,13 @@ print("single delivery fallback ok")
         source = (ROOT / 'Atticus.swift').read_text()
         start = source[source.index('    func start(dictate: Bool'):source.index('    func heard(')]
         self.assertIn('guard whisper || dictate || SFSpeechRecognizer.authorizationStatus() == .authorized', start)
-        self.assertLess(start.index('guard !whisper || Whisper.shared.ready'), start.index('listenID += 1'))
+        self.assertLess(start.index('== "whisper" && Whisper.shared.ready'), start.index('listenID += 1'))
         self.assertIn('if whisper { pcm.append(out) } else { self?.speechInputs?.yield(AnalyzerInput(buffer: out)) }', start)
         self.assertIn('if whisper { pcm.append(buf) } else { self?.speechInputs?.yield(AnalyzerInput(buffer: buf)) }', start)
         self.assertIn('if whisper { whisperTick(listeningID) }', start)   # live words, and long segments close on a pause
         prepare = source[source.index('    func prepareSpeech()'):source.index('    var text =')]
-        self.assertLess(prepare.index('Whisper.shared.warm(); return'), prepare.index('AssetInventory'))
+        self.assertLess(prepare.index('Whisper.shared.warm()'), prepare.index('AssetInventory'))
+        self.assertNotIn('return }', prepare[:prepare.index('guard !preparingSpeech')])   # Apple is prepared behind Whisper too
 
     def test_whisper_results_from_an_old_listen_are_dropped(self):
         source = (ROOT / 'Atticus.swift').read_text()
@@ -397,7 +398,7 @@ print("single delivery fallback ok")
         self.assertIn('await prev?.value', tick)   # final passes stay in order
         stop = source[source.index('    func stop()', source.index('final class App')):source.index('    func applyReplacement(')]
         self.assertIn('engine.stop { inputs?.finishAll(); whisperFlush?() }', stop)
-        self.assertIn('min(15, 4 + 0.15 * (whisperAudio.seconds + whisperQueued))', stop)
+        self.assertIn('min(20, 10 + 0.15 * (whisperAudio.seconds + whisperQueued))', stop)
         self.assertLess(stop.index('if whisperListen'), stop.index('Finalizing can hang'))
 
     def test_whisper_release_keeps_recording_before_draining_and_finalizing(self):

@@ -22,7 +22,8 @@ class StateTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.patches = [mock.patch.object(a, 'DIR', self.dir), mock.patch.object(a, 'NEWS_DIR', os.path.join(self.dir, 'newsroom')),
-                        mock.patch.object(a, 'markets_refresh_soon', return_value=False)]   # no real background fetch from a test
+                        mock.patch.object(a, 'markets_refresh_soon', return_value=False),
+                        mock.patch.object(a, 'background_refresh_soon', return_value=False)]   # no real background fetch from a test
         for p in self.patches: p.start()
 
     def tearDown(self):
@@ -86,8 +87,9 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(PAGE.count('<line x1'), PAGE.count('<line x1'))
         self.assertIn('id="spec"', PAGE); self.assertNotIn("setAttribute('d'", PAGE)   # the outer ring itself never bends
         self.assertIn("prefers-reduced-motion: reduce)').matches", PAGE)
-        for field in ('r.you', 'r.friday', 'live.heard', 'live.answer', 'cap(t.title)', 'cap(f.title)', 'cap(r.title)', 'f.sub', 'g.label', 'q.name', 'm.title'):
+        for field in ('r.you', 'plain(r.friday)', 'live.heard', 'plain(live.answer)', 'cap(t.title)', 'cap(f.title)', 'cap(r.title)', 'f.sub', 'cap(g.label.toLowerCase())', 'q.name'):
             self.assertIn('esc(' + field + ')', PAGE)   # every word from her data is escaped (the page tests run it too)
+        self.assertIn("$('song').textContent = m.title", PAGE)   # the song goes in as plain text, which needs no escaping
 
     def test_wake_word_stays_in_the_control_room(self):
         show = SWIFT[SWIFT.index('    func show() {'):]
@@ -99,7 +101,7 @@ class WiringTests(unittest.TestCase):
         relay = SWIFT[SWIFT.index('func relay('):SWIFT.index('func windowWillClose(_ n: Notification) { rest() }')]
         for kind in ('"reset"', '"heard"', '"answer"'): self.assertIn(kind, relay)
         self.assertIn('JSONSerialization.data(withJSONObject: [kind, text])', relay)   # words reach the page as data, never as code
-        self.assertIn('live(kind, text)', PAGE); self.assertIn('esc(live.heard)', PAGE); self.assertIn('esc(live.answer)', PAGE)
+        self.assertIn('live(kind, text)', PAGE); self.assertIn('esc(live.heard)', PAGE); self.assertIn('esc(plain(live.answer))', PAGE)
 
     def test_stays_light_on_the_mac(self):
         # spinning parts are separate layers turned by the GPU; the ripple only runs while she speaks; hidden means paused
@@ -110,7 +112,10 @@ class WiringTests(unittest.TestCase):
         room = SWIFT[SWIFT.index('final class ControlRoom'):SWIFT.index('let app = App()')]
         for piece in ('windowDidChangeOcclusionState', 'windowDidMiniaturize', 'p.qualityOfService = .background', 'withTimeInterval: 5,'):
             self.assertIn(piece, room)
-        self.assertIn("control_cached('music', 9,", open(os.path.join(ROOT, 'atticus.py')).read())
+        source = open(os.path.join(ROOT, 'atticus.py')).read()
+        reading = source[source.index('def control_state():'):source.index('def control_state_timed():')]
+        for online in ('control_music)', 'control_weather)', 'control_calendar)', 'spotify_api', 'weather_data'):   # nothing online inside the 5-second refresh
+            self.assertNotIn(online, reading)
 
     def test_full_screen_and_close_by_voice(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(a, 'DIR', d), mock.patch.object(a.subprocess, 'run') as run:
@@ -133,7 +138,7 @@ class WiringTests(unittest.TestCase):
         room = SWIFT[SWIFT.index('final class ControlRoom'):SWIFT.index('let app = App()')]
         for piece in ('case "full":', 'toggleFullScreen(nil)', 'case "exit":', 'case "close": window?.performClose(nil)', 'createFile(atPath: openMark', 'removeItem(atPath: openMark)'):
             self.assertIn(piece, room)
-        self.assertIn('["full", "exit", "close"].contains(CommandLine.arguments[2])', SWIFT)
+        self.assertTrue('["full", "exit", "close", "picture"].contains(CommandLine.arguments[2])' in SWIFT)
         # the approvals inbox answers exactly as the task's own card would: a plain Allow card only, matched by its answer file
         for piece in ('b["approve"] as? String', '["y", "n"].contains(answer)', 'q["need"] == nil, q["pick"] == nil', 'a == b["question"] as? String',
                       'agentsUI.send(["action": "answer", "id": id, "question": a, "answer": answer])', 'agentsUI.openView(id)'):

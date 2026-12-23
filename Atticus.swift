@@ -382,6 +382,38 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     struct Failed: LocalizedError { let errorDescription: String?; init(_ why: String) { errorDescription = why } }
     static let offline = "Download failed. Check your connection and try again."
 
+    // While Whisper is on trial it must never leave her unheard: Apple listens whenever it can't, and tasks-problems.log says why.
+    static var failedAt = Date.distantPast, saidAt = Date.distantPast
+    static let rest = 600.0
+    static var folder: String { (Prefs.path as NSString).deletingLastPathComponent }
+    static func trouble(_ why: String) {
+        NSLog("Hearing: %@", why)
+        guard Date().timeIntervalSince(saidAt) > rest else { return }
+        saidAt = Date()
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        append(f.string(from: Date()) + " " + why, to: folder + "/tasks-problems.log")
+    }
+    static func append(_ line: String, to path: String) {
+        if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600]) }
+        guard let h = FileHandle(forWritingAtPath: path) else { return NSLog("Hearing: could not write %@", path) }
+        h.seekToEndOfFile(); h.write(Data((line + "\n").utf8)); h.closeFile()
+    }
+    // One line per thing she heard, so the week can be judged on what happened: which ear, how long the wait, what words.
+    static func keepRecord() -> NSObjectProtocol {
+        NotificationCenter.default.addObserver(forName: Notification.Name("FridayHeard"), object: nil, queue: nil) { note in
+            var row = note.userInfo as? [String: Any] ?? [:]
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            row["at"] = f.string(from: Date()); row["chosen"] = Prefs.str("speechModel")
+            // the app stopped waiting (10 s at least): that is Whisper failing too, though no pass threw
+            if row["engine"] as? String == "whisper", row["ok"] as? Bool == false, row["wait"] as? Double ?? 0 >= 9.5 {
+                failedAt = Date()
+                trouble("Hearing: Whisper took too long to finish, so Apple listens for the next 10 minutes.")
+            }
+            guard let data = try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]) else { return }
+            append(String(decoding: data, as: UTF8.self), to: folder + "/hearing.jsonl")
+        }
+    }
+
     private struct Download { let task: URLSessionDownloadTask, changed: @Sendable () -> Void; var progress = 0.0, pinged = Date.distantPast }
     private let lock = NSLock()
     private var proc: Process?, port = 0, serving: String?, up: Task<Bool, Never>?, idle: DispatchWorkItem?
@@ -399,9 +431,13 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         lock.lock(); server = s; have = h; lock.unlock()
     }
     var ready: Bool {   // a miss looks again: whisper.cpp may have been installed, or a model downloaded, since
+        if Date().timeIntervalSince(Self.failedAt) < Self.rest { return false }   // it just failed: don't lose a second ask to it
         let ok = { self.lock.withLock { self.server != nil && self.have.contains(Self.model(Prefs.str("whisperModel")).id) } }
         if ok() { return true }
-        refresh(); return ok()
+        refresh()
+        if ok() { return true }
+        Self.trouble("Hearing: Whisper isn't set up, so Apple listened instead.")
+        return false
     }
 
     func status() -> [String: Any] {
@@ -533,6 +569,15 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     }
 
     func transcribe(_ pcm: [Float], prompt: String) async throws -> String {
+        do { return try await pass(pcm, prompt: prompt) } catch {
+            if !(error is CancellationError) {
+                Self.failedAt = Date()
+                Self.trouble("Hearing: Whisper failed (\(error.localizedDescription)), so Apple listens for the next 10 minutes.")
+            }
+            throw error
+        }
+    }
+    private func pass(_ pcm: [Float], prompt: String) async throws -> String {
         // under 0.3 s is a tap; silence gets an invented "Thank you." / "Terima kasih." from Whisper
         guard pcm.count > 16000 * 3 / 10, pcm.contains(where: { abs($0) > 0.01 }) else { return "" }
         let (up, port) = try ensure()
@@ -547,9 +592,12 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8))
         body.append(Self.wav(pcm)); body.append(Data("\r\n--\(boundary)--\r\n".utf8))
         var r = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/inference")!)
-        r.httpMethod = "POST"; r.timeoutInterval = 60
+        r.httpMethod = "POST"; r.timeoutInterval = 20   // a hung server must count as a failure, not leave her waiting
         r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        let sent = Date()
         let (data, resp) = try await URLSession.shared.upload(for: r, from: body)
+        // how long each pass really takes on this Mac, in app.err, so a slow one can be explained afterwards
+        NSLog("Hearing: Whisper pass took %.1f s for %.1f s of audio", Date().timeIntervalSince(sent), Double(pcm.count) / 16000)
         lock.withLock { touch() }
         guard (resp as? HTTPURLResponse)?.statusCode == 200, let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw Failed(String(decoding: data.prefix(200), as: UTF8.self))
@@ -2297,7 +2345,7 @@ final class App: NSObject, WKScriptMessageHandler {
             ("meeting", meeting.running), ("busy", busy), ("talking", engine.isRunning), ("dictating", dictating), ("typing", composing),
             ("shortcut", shortcutDown || dictateShortcutDown), ("box", panel.isVisible && !handsFree),
             ("speaking", voice?.isRunning == true || studioPending || drawing.voice?.isRunning == true), ("sound", cueSound?.isPlaying == true || Date() < cueEnds),
-            ("onboarding", onboarding.win != nil), ("mic permission", AVCaptureDevice.authorizationStatus(for: .audio) != .authorized),
+            ("onboarding", onboarding.holdsListening), ("mic permission", AVCaptureDevice.authorizationStatus(for: .audio) != .authorized),
             ("speech permission", SFSpeechRecognizer.authorizationStatus() != .authorized)]
         let why = waits.first { $0.1 }?.0 ?? ""
         // F.R.I.D.A.Y voice mode: the next turn of a conversation needs no wake word (the listen itself checks speech permission)
@@ -2381,8 +2429,8 @@ final class App: NSObject, WKScriptMessageHandler {
             : SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
     }
     func prepareSpeech() {   // make sure the speech model is installed, and learn its audio format
-        if Prefs.str("speechModel") == "whisper" { Whisper.shared.warm(); return }   // local whisper-server: no Apple asset; start() records 16 kHz mono for it
-        Whisper.shared.stop()
+        // Apple is made ready either way: it is what listens if Whisper can't
+        if Prefs.str("speechModel") == "whisper" { Whisper.shared.warm() } else { Whisper.shared.stop() }
         guard !preparingSpeech else { return }
         preparingSpeech = true
         let choice = Prefs.str("uiLanguage"), model = Prefs.str("speechModel")
@@ -2405,6 +2453,7 @@ final class App: NSObject, WKScriptMessageHandler {
         }
     }
     var text = "", answer = "", busy = false, speechFailed = false, gen = 0
+    var hearingRecord: NSObjectProtocol?
     var agentCard = ""   // the hand-off or done card on screen: Esc picks its quiet choice
     var replyAgent = ""   // the agent whose done card was up when this ask began: talking clears the card, so it is kept here
     var showAgent = ""   // the task this ask showed (--agent-show): its work comes up when the ask ends
@@ -2546,13 +2595,23 @@ final class App: NSObject, WKScriptMessageHandler {
     // F.R.I.D.A.Y Newsroom: atticus.py --newsroom leaves {"text": markdown, "script": words to read} in newsroom/ready.json and
     // posts friday.briefing. The briefing shows in the box (it stays until ✕ or Esc) and is read in F.R.I.D.A.Y's own voice, so the
     // hotkey, Esc and the wake word stop it like any reply. An empty script only shows it ("show my briefing").
-    // F.R.I.D.A.Y: the morning hello. Said in the box and out loud; in voice mode she then listens, so "yes" starts the day.
-    func morning(_ text: String) {
-        guard !busy, !engine.isRunning, !dictating, !text.isEmpty else { return }
+    // F.R.I.D.A.Y: the day's hello. Said in the box and out loud; in voice mode she then listens, so "yes" starts the day.
+    // False when it could not be said now, so the caller does not count it as today's hello.
+    @discardableResult func morning(_ text: String) -> Bool {
+        guard !busy, !engine.isRunning, !dictating, !text.isEmpty, someoneThere() else { return false }
         show(); js("listen", true); js("words", "Good morning"); js("think")
         answer = "✓ " + text; js("line", answer)
         if Prefs.bool("voiceMode") { handsFree = true }
         speak(text)
+        return true
+    }
+    // Someone is at the Mac: awake, the display on, the screen not locked. On 11 Dec the hello fired at 5:17 AM in a wake
+    // with the screen locked and nobody there; speaking then crashed the app and used up the day's hello.
+    func someoneThere() -> Bool {
+        if wakeSleeping || wakeInactive || CGDisplayIsAsleep(CGMainDisplayID()) != 0 { return false }
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.loginwindow" { return false }
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return (session?["CGSSessionScreenIsLocked"] as? Bool ?? false) == false
     }
     func showBriefing() {
         let file = (Prefs.path as NSString).deletingLastPathComponent + "/newsroom/ready.json"
@@ -2647,6 +2706,9 @@ final class App: NSObject, WKScriptMessageHandler {
         private var attached = false, scheduled = 0, played = 0, gen = 0, drained: (() -> Void)?
         func begin() -> Bool {   // (not "start"/"stop": tests slice this file at App's own `func start()` and `func stop()`)
             silence()
+            // With the display asleep there is often no live sound output, and play() then throws an Objective-C exception
+            // Swift cannot catch ("player did not see an IO cycle"): it killed the app on 11 Dec. False hands the line to the Mac voice.
+            if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { NSLog("Voice player: display asleep, Mac voice instead"); return false }
             if !attached { engine.attach(node); engine.connect(node, to: engine.mainMixerNode, format: format); attached = true }
             if !engine.isRunning { do { engine.prepare(); try engine.start() } catch { NSLog("Voice player could not start: %@", error.localizedDescription); return false } }
             node.play(); return true
@@ -2663,7 +2725,8 @@ final class App: NSObject, WKScriptMessageHandler {
                 if self.played >= self.scheduled, let d = self.drained { self.drained = nil; d() }
             } }
         }
-        func rest() { silence(); if engine.isRunning { engine.pause() } }   // idle between answers: no audio thread running for nothing
+        func rest() { silence(); if engine.isRunning { engine.pause() } }
+        func sleep() { silence(); if engine.isRunning { engine.stop() } }   // before the Mac sleeps: wake up to a fresh start, not a stale sound device   // idle between answers: no audio thread running for nothing
         func whenDrained(_ done: @escaping () -> Void) {   // after everything scheduled so far has played (now, if it already has)
             if played >= scheduled { drained = nil; done() } else { drained = done }
         }
@@ -2674,7 +2737,8 @@ final class App: NSObject, WKScriptMessageHandler {
     }
     final class SpeechPiece {
         let text: String
-        var data = Data(), fed = 0, first = 0, trimmed = false, finished = false, ok = false, started = false
+        var data = Data(), fed = 0, first = 0, trimmed = false, finished = false, ok = false, started = false, tries = 0
+        var why = ""   // what went wrong, in plain words, for the problems log
         var proc: Process?
         init(_ text: String) { self.text = text }
     }
@@ -2692,9 +2756,11 @@ final class App: NSObject, WKScriptMessageHandler {
     func deepgramStart(_ p: SpeechPiece) {
         p.started = true; pieceRunning += 1
         let round = studioRound
+        // The second try waits longer to connect: on 21 Dec a slow network timed every sentence out at 3 s and she heard the Mac voice.
+        let connectWait = p.tries > 0 ? "5" : "3"
         let body = (try? JSONSerialization.data(withJSONObject: ["text": p.text])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         let proc = Process(); proc.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
-        proc.arguments = ["-q", "--silent", "--no-buffer", "--fail", "--connect-timeout", "3", "--max-time", "90", "--speed-limit", "2000", "--speed-time", "5",
+        proc.arguments = ["-q", "--silent", "--no-buffer", "--fail", "--connect-timeout", connectWait, "--max-time", "90", "--speed-limit", "2000", "--speed-time", "5",
                           "-w", "%{stderr}%{http_code}", "-K", elevenDir + "/deepgram.curl", "-H", "Content-Type: application/json", "--data-binary", body,
                           "https://api.deepgram.com/v1/speak?model=\(deepgramVoice)&encoding=linear16&container=none&sample_rate=24000"]
         let out = Pipe(), err = Pipe(); proc.standardOutput = out; proc.standardError = err; proc.standardInput = FileHandle.nullDevice
@@ -2714,11 +2780,21 @@ final class App: NSObject, WKScriptMessageHandler {
                 guard let self else { return }
                 self.pieceRunning -= 1
                 if round == self.studioRound {
+                    // A network blip (no reply at all, or Deepgram's own server error) before any of this sentence played:
+                    // try once more instead of handing it straight to the Mac voice.
+                    let blip = status != 0 && (code == "000" || code.hasPrefix("5")) && [6, 7, 28, 35, 52, 56, 22].contains(Int(status))
+                    if blip, p.tries == 0, p.fed == 0, self.pieces[p.text] === p {
+                        p.tries = 1; p.data = Data(); p.trimmed = false; p.first = 0; p.proc = nil
+                        NSLog("Deepgram failed (curl %d, HTTP %@): trying once more", status, code)
+                        self.deepgramStart(p); return
+                    }
                     p.ok = status == 0 && p.data.count > 2000; p.finished = true; p.proc = nil
+                    if !p.ok { p.why = Self.deepgramWhy(Int(status), code) }
                     if p.ok { self.deepgramCount(p.text.count) }
                     if ["401", "402", "403"].contains(code) {   // bad key or no credit left: the Mac voice for an hour, without trying each sentence
                         self.deepgramPausedUntil = Date().addingTimeInterval(3600)
                         NSLog("Deepgram refused (HTTP %@): Mac voice for an hour", code)
+                        self.voiceProblem("Voice: Deepgram refused the key (HTTP \(code)), so the Mac voice speaks for an hour. Say \"connect Deepgram\" to fix it.", force: true)
                     } else if code == "429" {   // too many at once: the Mac voice for a minute
                         self.deepgramPausedUntil = Date().addingTimeInterval(60)
                     } else if !p.ok { NSLog("Deepgram failed (curl %d, HTTP %@)", status, code) }
@@ -2727,6 +2803,26 @@ final class App: NSObject, WKScriptMessageHandler {
                 if let next = self.pieceWaiting.first, self.pieceRunning < 6 { self.pieceWaiting.removeFirst(); self.deepgramStart(next) }
             }
         }
+    }
+    // Plain words for a failed sentence, for the problems log she can read in the Control Room.
+    static func deepgramWhy(_ status: Int, _ code: String) -> String {
+        if status == 28 { return "timed out (slow or no internet)" }
+        if status == 6 || status == 7 { return "could not be reached (no internet?)" }
+        if code != "000" && !code.isEmpty { return "answered HTTP \(code)" }
+        return "failed (curl \(status))"
+    }
+    // The Mac voice taking over must leave a trail where she looks (tasks-problems.log, shown in the Control Room), not only in
+    // app.err. At most one line every 10 minutes, so a long outage does not flood it; a refused key is always written.
+    var voiceProblemAt = Date.distantPast
+    func voiceProblem(_ line: String, force: Bool = false) {
+        NSLog("%@", line)
+        guard force || Date().timeIntervalSince(voiceProblemAt) > 600 else { return }
+        voiceProblemAt = Date()
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let path = elevenDir + "/tasks-problems.log"
+        if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600]) }
+        guard let h = FileHandle(forWritingAtPath: path) else { return }
+        h.seekToEndOfFile(); h.write((f.string(from: Date()) + " " + line + "\n").data(using: .utf8)!); h.closeFile()
     }
     func deepgramReset() {
         streamGen += 1; streamTalk = nil; streamPlayer.rest()
@@ -2786,7 +2882,11 @@ final class App: NSObject, WKScriptMessageHandler {
                 if let sound = Self.playable(p) { self.streamPlayer.enqueue(sound); sounded = true }
                 guard p.finished else { return }   // more of this sentence is on its way
                 if !p.ok {
-                    if !sounded { finish(true); return fallback() }   // nothing said yet: the Mac voice says it all
+                    if !sounded {   // nothing said yet: the Mac voice says it all
+                        self.voiceProblem("Voice: Deepgram \(p.why.isEmpty ? "gave no sound" : p.why), so the Mac voice spoke instead.")
+                        finish(true); return fallback()
+                    }
+                    self.voiceProblem("Voice: Deepgram \(p.why.isEmpty ? "gave no sound" : p.why) partway through, so the rest of that answer went unsaid.")
                     break   // a later failure: stop after what was already said
                 }
                 index += 1
@@ -3162,6 +3262,20 @@ final class App: NSObject, WKScriptMessageHandler {
         let saveCredits = elevenOn && words.count > 700 && eleven["long"] as? Bool != true   // a briefing would use a big share of the free month
         if studioOn && !saveCredits { studioSpeak(words, fallback: mac) } else { mac() }
     }
+    // A background task ended: say so out loud. speak() cuts off whatever is playing, so wait until she is not talking,
+    // listening or answering; after two minutes the chip and notification are enough and the line is dropped.
+    // Manners: atticus.py already held the line until the moment looked right, but a call can start in the second between,
+    // so the same "may I speak now?" check runs again here. What finally happens is reported back for the Activity view.
+    func announce(_ line: String, until: Date = Date().addingTimeInterval(120)) {
+        let occupied = busy || engine.isRunning || voice?.isRunning == true || studioPending || fillerPlayer.playing || drawing.voice?.isRunning == true
+        let hold = speakUpHoldNow
+        if occupied || !hold.isEmpty {
+            if Date() < until { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.announce(line, until: until) } }
+            else { NSLog("Not said aloud (%@): %@", hold.isEmpty ? "busy" : hold, line); agentsUI.send(["action":"unsaid","line":line,"why":hold.isEmpty ? "she was busy for 2 minutes" : hold]) }
+            return
+        }
+        speak(line); agentsUI.send(["action":"said","line":line])
+    }
     func linger(_ s: Double) -> Double { s * (["short": 0.5, "long": 2][Prefs.str("linger")] ?? 1) }
     func clearPointContext() {
         if let path = pointContext?["image"] as? String { try? FileManager.default.removeItem(atPath:path) }
@@ -3410,6 +3524,7 @@ final class App: NSObject, WKScriptMessageHandler {
                 hide(after: 3)
             } else if hadDrawing { js("notice", "The screen changed. Ask again to continue.") }
         }
+        hearingRecord = Whisper.keepRecord()
         prepareSpeech()
         AVCaptureDevice.requestAccess(for: .audio) { _ in }
     }
@@ -4049,11 +4164,8 @@ final class App: NSObject, WKScriptMessageHandler {
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             if replying { stopOfferInput() } else { hush() }; js("msg", "Allow Atticus in System Settings → Privacy & Security → Microphone."); hide(after: 6); return
         }
-        let whisper = Prefs.str("speechModel") == "whisper"   // runs on this Mac outside Apple's speech service: no Speech Recognition permission
-        guard !whisper || Whisper.shared.ready else {
-            if replying { stopOfferInput() } else { hush() }; js("msg", "Whisper isn’t set up yet. Open Settings → General to download a model."); hide(after: 6)
-            Atticus.settings.open(tab: "general"); return
-        }
+        // Whisper runs on this Mac outside Apple's speech service (no Speech Recognition permission). Not ready: Apple listens.
+        let whisper = Prefs.str("speechModel") == "whisper" && Whisper.shared.ready
         guard whisper || dictate || SFSpeechRecognizer.authorizationStatus() == .authorized else {
             if replying { stopOfferInput() } else { hush() }; js("msg", "Allow Atticus in System Settings → Privacy & Security → Speech Recognition."); hide(after: 6); return
         }
@@ -4225,6 +4337,7 @@ final class App: NSObject, WKScriptMessageHandler {
         guard engine.isRunning, !whisperReleasing, !clickTalk || text.isEmpty == false else { return }
         let inputs = speechInputs
         if dictating { dictateSeconds = Date().timeIntervalSince(began); dictateReleased = Date(); startDictateAhead() }   // cleanup runs while the last words finalize
+        let released = Date()
         var whisperFlush: (() -> Void)?   // Whisper's last pass waits for the mic's last buffer
         let id = listenID
         let stopMic = { [weak self] in
@@ -4249,6 +4362,9 @@ final class App: NSObject, WKScriptMessageHandler {
         let once: (Bool) -> Void = { [weak self] confirmed in
             guard let self, g == stops else { return }
             js("tail", false)
+            // the trial record; dictated words stay out of it, they have their own history setting
+            NotificationCenter.default.post(name: Notification.Name("FridayHeard"), object: nil, userInfo: ["engine": whisperListen ? "whisper" : "apple",
+                "seconds": released.timeIntervalSince(began), "wait": Date().timeIntervalSince(released), "ok": confirmed, "words": dictating ? "" : text])
             stops += 1; listenID += 1; pause?.cancel()
             if confirmed || dictating && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { dictating ? finishDictation() : finish() }
             else {
@@ -4259,7 +4375,7 @@ final class App: NSObject, WKScriptMessageHandler {
             }
         }
         if whisperListen {   // Whisper: one last pass over the audio no final pass has taken; the wait grows with the audio left
-            let id = listenID, wait = min(15, 4 + 0.15 * (whisperAudio.seconds + whisperQueued))
+            let id = listenID, wait = min(20, 10 + 0.15 * (whisperAudio.seconds + whisperQueued))
             whisperFlush = { [weak self] in
                 guard let self, self.listenID == id else { return }
                 self.whisperFinal(id) { [weak self] ok in once(ok && self?.speechFailed == false) }
@@ -4955,6 +5071,8 @@ final class AgentPanels: NSObject, WKScriptMessageHandler {
             if let ping, rows[ping] == nil { self.ping = nil; app.agentCard = ""; app.pinned = false; app.js("agentCancelled"); app.hide(after:1) }
             if rows.values.contains(where:Self.lingers) { ensureShelf(preload:true) }
             js("shelf","list",sorted); js("view","list",sorted); js("view","named",named)
+        } else if kind == "say" {   // a window watch ended ("Boss, your X is done."): atticus.py held it until the box was free
+            if let line = event["line"] as? String, !line.isEmpty { if quiet { send(["action":"unsaid","line":line,"why":"in a meeting or sharing the screen"]) } else { app.announce(line) } }   // in a meeting or share, the notification is enough
         } else if kind == "chats" {
             js("view","chats",event["chats"] as? [[String:Any]] ?? [])
         } else if kind == "named" {
@@ -4977,9 +5095,13 @@ final class AgentPanels: NSObject, WKScriptMessageHandler {
             } else if kind == "done" {
                 if row["destination"] as? String == "meeting" { meeting.acceptAgent(row) }
                 if quiet || row["routine"] != nil { notify(row); rows[id]?["notified"] = true; send(["action":"notified","id":id]) }
-            } else if kind == "ping", row["status"] as? String == "done" {   // atticus.py holds it while the box is busy, typing, listening or quiet
-                if quiet { if row["notified"] as? Bool != true { notify(row); rows[id]?["notified"] = true; send(["action":"notified","id":id]) } }
-                else { expand(id) }
+            } else if kind == "ping" {   // atticus.py holds it while the box is busy, typing, listening or quiet
+                // "Done, boss." (or why it failed): atticus.py writes the line and leaves it empty when it is old news
+                if let line = row["announce"] as? String, !line.isEmpty { if quiet { send(["action":"unsaid","line":line,"why":"in a meeting or sharing the screen"]) } else { app.announce(line) } }
+                if row["status"] as? String == "done" {
+                    if quiet { if row["notified"] as? Bool != true { notify(row); rows[id]?["notified"] = true; send(["action":"notified","id":id]) } }
+                    else { expand(id) }
+                }
             } else if kind == "steered" {   // the user spoke to this agent from the box: its chip comes back and says what it heard
                 dismissed.remove(id); ensureShelf(); js("shelf","state",row); js("view","state",row); js("shelf","visible",true)
                 if !quiet { shelf?.orderFrontRegardless() }
@@ -5219,9 +5341,10 @@ final class AgentPanels: NSObject, WKScriptMessageHandler {
         if inside { (shelf.contentView as? PointerView)?.here() }   // AppKit sends no mouseEntered to a window that stops ignoring the mouse under it
     }
     func tick() {
-        guard !rows.isEmpty else { shelf?.orderOut(nil); return }
-        let box: [String:Any] = ["action":"box","busy":app.busy,"typing":app.composing,"listening":app.engine.isRunning,"quiet":quiet]
+        // sent even with no task chips: a window watch's "Boss, your X is done." waits on the same box
+        let box: [String:Any] = ["action":"box","busy":app.busy,"typing":app.composing,"listening":app.engine.isRunning,"quiet":quiet,"hold":speakUpHoldNow]
         if lastBox?.isEqual(to:box) != true { lastBox = NSDictionary(dictionary:box); send(box) }
+        guard !rows.isEmpty else { shelf?.orderOut(nil); return }
         if let shelf {
             let hidden = quiet   // never hide in full screen: he works in full-screen apps on both displays
             if hidden || !hasChips {
@@ -5359,6 +5482,10 @@ final class RoutineWake {
 final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     var win: NSWindow?, web: WKWebView?, timer: Timer?
     var checkingPlan = false, setupShown = false
+    var automatic = false   // it opened by itself over a failed sign-in check, not because she asked for setup
+    // Setup holds the wake word only while she is in it, its window in front. On 11 Dec a setup window that opened by itself
+    // at launch sat behind her other windows and kept voice wake-up off for four hours, with nothing on screen saying why.
+    var holdsListening: Bool { win?.isKeyWindow == true }
     var screenInitiallyGranted = false, screenGrantedDuringSetup = false
     let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_"
     let permissionHelp = PermissionHelp()
@@ -5366,7 +5493,9 @@ final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     func open(automatic: Bool = false) {
         if automatic && setupShown { return }
         setupShown = true   // closing setup is a choice; repeated failed asks must not reopen it
+        if !automatic { self.automatic = false }   // once she asks for setup herself, it is hers to close
         guard win == nil else { win?.makeKeyAndOrderFront(nil); return }
+        self.automatic = automatic
         screenInitiallyGranted = CGPreflightScreenCaptureAccess(); screenGrantedDuringSetup = false
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 640),
                          styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -5433,6 +5562,12 @@ final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
         checkingPlan = true
         Onboarding.plan { [weak self] c in
             self?.checkingPlan = false
+            // A window that opened by itself over a sign-in problem has no job once the problem is gone, so it closes itself
+            // rather than wait, forgotten behind other windows, for her to notice it.
+            if self?.automatic == true, c["ok"] as? Bool == true {
+                NSLog("Setup: the Claude check passes now, so the setup window that opened by itself closes")
+                self?.win?.close(); return
+            }
             self?.call("ob.plan", c)
         }
     }
@@ -5654,7 +5789,7 @@ final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
         walkTimer?.invalidate(); walkTimer = nil   // closing setup cancels Enable All: no more Settings panes open later
         if !walk.isEmpty { walk = []; Atticus.settings.send("walk", "") }
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "ob")
-        web = nil; win = nil
+        web = nil; win = nil; automatic = false
     }
 }
 
@@ -8855,6 +8990,24 @@ func openedSystemUI(_ before: [String:String]) -> String? {
     let added = systemUI().filter { before[$0.key] != $0.value }.values.sorted()
     return added.isEmpty ? nil : "New system UI: " + added.joined(separator:"; ") + ". UI opened; user interaction may be required. This does not confirm the requested task completed. Inspect with --look before describing controls or claiming success."
 }
+// F.R.I.D.A.Y: `open -n -W Atticus.app --args --perms <file>` writes which permissions macOS gives this exact build.
+// Started through `open`, macOS judges Atticus itself; run from Terminal it would judge Terminal instead.
+// "screenWorks" really asks for the screen, because the Settings switch can show on for an older build.
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--perms" {
+    _ = NSApplication.shared   // ScreenCaptureKit needs a window-server connection
+    var screenWorks = false
+    let done = DispatchSemaphore(value: 0)
+    Task {
+        defer { done.signal() }
+        screenWorks = (try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)) != nil
+    }
+    _ = done.wait(timeout: .now() + 10)
+    let perms: [String: Bool] = ["screen": CGPreflightScreenCaptureAccess(), "screenWorks": screenWorks, "ax": AXIsProcessTrusted(),
+                                 "mic": AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+                                 "speech": SFSpeechRecognizer.authorizationStatus() == .authorized]
+    let data = (try? JSONSerialization.data(withJSONObject: perms)) ?? Data()
+    exit((try? data.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))) != nil ? 0 : 1)
+}
 if CommandLine.arguments.dropFirst() == ["--system-ui"] {
     if let data = try? JSONSerialization.data(withJSONObject:systemUI()) { print(String(decoding:data,as:UTF8.self)) }; exit(0)
 }
@@ -8862,7 +9015,7 @@ if CommandLine.arguments == [CommandLine.arguments[0], "--raise"] || CommandLine
     DistributedNotificationCenter.default().postNotificationName(.init("atticus.raise"), object: CommandLine.arguments.count == 3 ? "user" : nil, deliverImmediately: true); usleep(50_000); exit(0)
 }
 if CommandLine.arguments.count >= 2, CommandLine.arguments[1] == "--control-room" {   // F.R.I.D.A.Y: open, full screen, exit full screen or close the Control Room
-    let action = CommandLine.arguments.count > 2 && ["full", "exit", "close"].contains(CommandLine.arguments[2]) ? CommandLine.arguments[2] : nil
+    let action = CommandLine.arguments.count > 2 && ["full", "exit", "close", "picture"].contains(CommandLine.arguments[2]) ? CommandLine.arguments[2] : nil
     DistributedNotificationCenter.default().postNotificationName(.init("friday.control"), object: action, deliverImmediately: true); usleep(50_000); exit(0)
 }
 if CommandLine.arguments.dropFirst() == ["--briefing"] {   // F.R.I.D.A.Y Newsroom: tell the running app a briefing is ready
@@ -9039,6 +9192,7 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
             case "full": open(); if window?.styleMask.contains(.fullScreen) == false { window?.toggleFullScreen(nil) }
             case "exit": if window?.styleMask.contains(.fullScreen) == true { window?.toggleFullScreen(nil) }
             case "close": window?.performClose(nil)
+            case "picture": open(); DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.picture(tries: 10) }
             default: open()
             }
         }
@@ -9094,7 +9248,7 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
                 self.fetching = false
                 guard let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), text.hasPrefix("{"),
                       (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil else { return }   // only a whole JSON object reaches the page
-                self.web?.evaluateJavaScript("control.update(\(text))")
+                self.web?.evaluateJavaScript("control.update(\(text)); control.solid(\(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency))")
             }
         }
         do { try p.run() } catch { fetching = false }
@@ -9144,6 +9298,35 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
         }
     }
     func windowWillClose(_ n: Notification) { rest() }
+    // For the Overview test file: the window itself takes the picture, so Terminal needs no Screen Recording permission, and the
+    // panel's own words are saved beside it so the test can check them against the logs. Waits for the first reading to arrive.
+    func picture(tries: Int) {
+        let dir = (Prefs.path as NSString).deletingLastPathComponent
+        guard let web else { return }
+        web.evaluateJavaScript("control.overviewInfo()") { [weak self] result, _ in
+            guard let info = result as? [String: Any], let x = (info["x"] as? NSNumber)?.doubleValue, let y = (info["y"] as? NSNumber)?.doubleValue,
+                  let w = (info["width"] as? NSNumber)?.doubleValue, let h = (info["height"] as? NSNumber)?.doubleValue, w > 0, h > 0 else {
+                NSLog("Control Room picture: no Overview panel on the page"); return
+            }
+            if info["updated"] is NSNull || info["updated"] == nil {
+                if tries > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self?.picture(tries: tries - 1) } }
+                else { NSLog("Control Room picture: the Overview never got a reading") }
+                return
+            }
+            let config = WKSnapshotConfiguration(); config.rect = CGRect(x: x, y: y, width: w, height: h)
+            web.takeSnapshot(with: config) { image, error in
+                guard let image, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                      let png = rep.representation(using: .png, properties: [:]) else {
+                    NSLog("Control Room picture failed: %@", error?.localizedDescription ?? "no image"); return
+                }
+                do {
+                    try png.write(to: URL(fileURLWithPath: dir + "/control-overview.png"))
+                    try JSONSerialization.data(withJSONObject: info).write(to: URL(fileURLWithPath: dir + "/control-overview.json"))
+                    NSLog("Control Room picture: saved")
+                } catch { NSLog("Control Room picture failed: %@", error.localizedDescription) }
+            }
+        }
+    }
 }
 
 let app = App()
@@ -9153,7 +9336,44 @@ let controlRoom = ControlRoom()
 let routineWake = RoutineWake()
 let onboarding = Onboarding()
 if !UserDefaults.standard.bool(forKey: "onboarded") { DispatchQueue.main.async { onboarding.open() } }
-else { Onboarding.plan { c in if c["ok"] as? Bool != true { onboarding.open(automatic: true) } } }   // set up once, but Claude signed out since
+else { checkSignInAtLaunch(again: true) }   // set up once, but Claude signed out since?
+// One failed check right after an install is often just a slow start (every launch on 10-11 Dec opened setup), so it is asked
+// again 30 s later before setup opens, and each failure goes to app.err so the cause is on record instead of guessed.
+func checkSignInAtLaunch(again: Bool) {
+    Onboarding.plan { c in
+        guard c["ok"] as? Bool != true else { return }
+        NSLog("Setup check failed at launch: need=%@ text=%@", c["need"] as? String ?? "", c["text"] as? String ?? "")
+        if again { DispatchQueue.main.asyncAfter(deadline: .now() + 30) { checkSignInAtLaunch(again: false) } }
+        else { onboarding.open(automatic: true) }
+    }
+}
+// Manners: the one "may I speak now?" rule for everything F.R.I.D.A.Y says without being asked (task finishes, watch
+// endings, the day's hello). Empty: she may speak. Otherwise why not, in words that go to the Activity view. Before this,
+// only the hello checked calls and full screen; "Done, boss" waited only while she was talking to F.R.I.D.A.Y herself.
+func speakUpHold() -> String {
+    if meeting.running || meeting.panel != nil { return "in a meeting" }
+    if agentsUI.sharing { return "sharing the screen" }
+    if let call = callAppsOnMic().sorted().first { return "on a call (\(call))" }
+    if !app.someoneThere() { return "away from the Mac" }
+    if frontAppFullScreen() { return "in a full-screen app" }
+    return ""
+}
+// A full-screen app of someone else's (a film, a presentation). F.R.I.D.A.Y's own Control Room in full screen does not count:
+// she asks for it full screen, and it is where she watches F.R.I.D.A.Y's work.
+func frontAppFullScreen() -> Bool {
+    guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid() else { return false }
+    return (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []).contains { w in
+        w[kCGWindowOwnerPID as String] as? pid_t == front.processIdentifier && w[kCGWindowLayer as String] as? Int == 0 &&
+            NSScreen.screens.contains { (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }?.size == $0.frame.size }
+    }
+}
+// Read every 2 s, not on every 0.1 s tick: asking Core Audio and the window list ten times a second would cost for nothing.
+// Each change is written to app.err, so a line said late (or not at all) can be traced to what held it.
+var speakUpHoldNow = "", speakUpHoldLogged: String? = nil
+Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+    speakUpHoldNow = speakUpHold()
+    if speakUpHoldNow != speakUpHoldLogged { speakUpHoldLogged = speakUpHoldNow; NSLog("Manners: %@", speakUpHoldNow.isEmpty ? "may speak up" : "holding unasked lines (\(speakUpHoldNow))") }
+}
 // An idea only while the user is at the Mac and nothing else wants them: no call, sharing, full-screen app, setup, or Atticus in use.
 let launched = Date()
 func checkIdea() {
@@ -9172,30 +9392,31 @@ func checkIdea() {
     app.idea(n % App.ideas.count)   // in order, so none repeats before the list is used up
 }
 Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in checkIdea() }
-// F.R.I.D.A.Y morning hello: once a day, the first time the user is at the Mac between 5 and noon, at a moment nothing else
-// needs them (no call, meeting, full-screen app, screen sharing or ask in progress). atticus.py --morning decides the words,
-// or says nothing in quiet mode or when it has already greeted today.
+// F.R.I.D.A.Y's day hello: once a day, the first time she is really at the Mac between 5 AM and 5 PM, at a moment nothing else
+// needs her (no call, meeting, full-screen app, screen sharing or ask in progress). atticus.py --morning decides the words,
+// or says nothing in quiet mode or when it has already greeted today. The day only counts once the hello is actually said
+// (--morning-said): before 11 Dec it was spent the moment the words were worked out, so a hello that could not be said was lost.
 var morningChecking = false
 func checkMorning() {
     let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; let day = f.string(from: Date())
     let hour = Calendar.current.component(.hour, from: Date())
-    let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-    let fullScreen = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []).contains { w in
-        w[kCGWindowOwnerPID as String] as? pid_t == front && w[kCGWindowLayer as String] as? Int == 0 &&
-            NSScreen.screens.contains { (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }?.size == $0.frame.size }
-    }
-    guard !morningChecking, (5..<12).contains(hour), UserDefaults.standard.string(forKey: "fridayMorning") != day, !Prefs.bool("paused"),
-          CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) < 60,
-          !app.panel.isVisible, !app.busy, !app.engine.isRunning, !app.dictating, onboarding.win == nil,
-          !agentsUI.quiet, meeting.panel == nil, callAppsOnMic().isEmpty, !fullScreen else { return }
+    // hidSystemState: a real key or mouse touch in the last minute, not the system's own events during a wake nobody asked for
+    guard !morningChecking, (5..<17).contains(hour), UserDefaults.standard.string(forKey: "fridayMorning") != day, !Prefs.bool("paused"),
+          speakUpHold().isEmpty, CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) < 60,
+          !app.panel.isVisible, !app.busy, !app.engine.isRunning, !app.dictating, onboarding.win == nil else { return }
     morningChecking = true
     let p = py(["--morning"]), out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
-    p.terminationHandler = { _ in
+    p.terminationHandler = { done in
         let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let status = done.terminationStatus
         DispatchQueue.main.async {
             morningChecking = false
-            UserDefaults.standard.set(day, forKey: "fridayMorning")   // asked once today, whatever the answer
-            if !text.isEmpty { app.morning(text) }
+            if status != 0 { NSLog("Morning hello: atticus.py --morning failed (exit %d), no hello today", status) }   // app.err keeps the trail
+            if text.isEmpty { UserDefaults.standard.set(day, forKey: "fridayMorning"); return }   // nothing to say today (said, quiet mode)
+            guard app.morning(text) else { NSLog("Morning hello: not a good moment, trying again in 30 s"); return }
+            UserDefaults.standard.set(day, forKey: "fridayMorning")
+            let said = py(["--morning-said"]); said.standardOutput = FileHandle.nullDevice; said.standardError = FileHandle.nullDevice
+            try? said.run()
         }
     }
     do { try p.run() } catch { morningChecking = false }
@@ -9221,7 +9442,7 @@ var specialGlobalHotkeys: Any?, specialLocalHotkeys: Any?, specialMainDown = fal
 for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification, NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
     NSWorkspace.shared.notificationCenter.addObserver(forName:name, object:nil, queue:.main) { _ in
         specialMainDown = false; specialDictateDown = false
-        if name == NSWorkspace.willSleepNotification { app.wakeSleeping = true }
+        if name == NSWorkspace.willSleepNotification { app.wakeSleeping = true; app.streamPlayer.sleep() }
         if name == NSWorkspace.didWakeNotification { app.wakeSleeping = false }
         if name == NSWorkspace.sessionDidResignActiveNotification { app.wakeInactive = true }
         if name == NSWorkspace.sessionDidBecomeActiveNotification { app.wakeInactive = false }

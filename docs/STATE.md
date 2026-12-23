@@ -1,6 +1,192 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-10 (Phase 2 complete and merged to main).
+Updated by whichever session changes it. Last updated: 2026-12-23 (market bar on `claude/project-thread-8wgzxn`, the newest branch, on top of the news brief fix `claude/project-thread-kup3vc`, which the Mac has run as 4dfbc3a since 23 Dec 13:58, all checks passed. Before that, 22 Dec: Control Room declutter, fixes 1 to 4 and the glass look, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs a7c2c3b = all of that, installed 22 Dec 18:33, all checks passed).
+
+## One-week Whisper trial (branch `claude/project-thread-ynvsj6`, not merged; file in Downloads, not yet run)
+
+Amber, 22 Dec: "let try whisper for a week". `ynvsj6` holds all of `8wgzxn` (both looks) as of f9eb5e6, so its file installs on top of the
+glass look she has and removes nothing. It is the newest branch: base new work here. Whisper (Turbo, English) is
+whisper.cpp through Settings' existing engine. New: Apple listens whenever Whisper isn't set up or fails (10 minute rest, one line in
+tasks-problems.log), and every utterance adds a line to `~/.config/atticus/hearing.jsonl` (engine, seconds, wait, words; dictated words
+left out). Wake word and Meeting Copilot stay Apple. Files: `whisper-trial/Start F.R.I.D.A.Y Whisper Week.command` and `Go Back To Apple
+Hearing.command` in the project files. Review on 29 Dec: compare hearing.jsonl with routes.jsonl from 3 to 22 Dec (about 20 of 80 asks
+had a wrong word), then she decides: keep or go back.
+
+First run 22 Dec 18:39 (23b6685): all passed but one stale Mac-only test harness (no `streamPlayer`); Whisper timed at 1.7 s. 18:42, first
+real ask: "Couldn't confirm your words" (hearing.jsonl: 12.6 s of audio, gave up after 6.5 s, words right). Fixed: the wait is now 10 to
+20 s, giving up counts as a Whisper failure, and app.err logs each pass's time. Same .command file installs it.
+
+Also in this file (22 Dec evening): "read the daily brief" reads the stories aloud. Her Newsroom agent only saved them and said one
+summary line, and "brief" (not "briefing") matched no command. It now reads the newest brief of the last 18 hours (agent's or built-in),
+and the agent's done line says how to hear it. `tests/test_read_brief.py`, 12 of 12 mutations caught.
+Amber then said all wordings should do this: "get/give me/play the daily brief (ready)", "read the full briefing", "read the results from
+newsroom" are now caught by the instant path too, so they no longer start her Newsroom agent ("run newsroom" and "brief me" unchanged).
+
+## News brief read aloud, any wording (branch `claude/project-thread-kup3vc`, on top of `ynvsj6`; not merged, installed 23 Dec 13:58)
+
+23 Dec: "make my daily brief ready" and "read my brief" got a summary. Cause, from log.jsonl: only "Brief me" (and "... briefing") ever
+reached the code that reads aloud; other wordings went to the AI. "Brief Me" still worked at 13:41 the same day. The 22 Dec fix on
+`ynvsj6` was never installed (the Mac ran 23b6685) and listed whole phrases, so "make my daily brief ready" would still have missed.
+Now `wants_brief` / `wants_news` go by the words used, not by phrases. A brief counts as today's from 5 AM. Asking again while one is
+being made no longer starts a second. A brief that fails is said aloud. A crash inside any instant answer now goes to
+tasks-problems.log (before, it silently went to the AI). `tests/test_read_brief.py`, 18 of 18 mutations caught.
+Installer: `Friday 2.1 News Brief.command` (project files, news-brief/). From 23 Dec Amber wants installers named "Friday 2.N <what>", counting up. It leaves the Whisper trial setting alone.
+
+## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; all four fixes and the glass look installed 2026-12-22 18:33, all checks passed)
+
+Amber's list of 22 Dec: repeated information, visual clutter, things that look broken. Each fix is agreed with Amber before it is made.
+
+Fix 1, problems (agreed 22 Dec: "clear once it works again"): the pill said "3 THINGS" for three readings (music, markets, calendar)
+that had recovered, because every tasks-problems.log line of the last 24 h counted. `problem_rows()` now marks each line open or
+fixed: background readings by control-<name>.last, parts read on every refresh and repeating checks by their lines stopping,
+the Deepgram voice by deepgram-usage.json (written only when a sentence came back). What leaves no sign of recovery stays open for
+the day. `control_needs_look()` is the one list behind the pill (open problems, failed tasks, red health lines, one row each);
+pressing the pill opens exactly those rows, then the fixed ones as "Working again". If the list is missing the pill says
+"COULDN'T CHECK ITSELF". Gone: the Live Feed problem card, the Overview's "1 ISSUE" and its Problems line.
+Test file: `Test F.R.I.D.A.Y Red Pill.command` (project files, declutter/). 35 of 35 mutations caught.
+
+Fix 2, conversation (agreed 22 Dec): (a) a reply showed twice because "open the Control Room" opens the window halfway through, so
+the page got the answer but not the question, and the live copy only ended when the question matched. `liveDone()` now goes by
+time: transcript rows carry `at`. (b) `plain()` in ui/control.html strips Markdown marks from replies in the Transcript, but not
+inside backticks. (c) `quick_which_voice()` answers "which voice are you using" from the voice files via `voice_now()`, which the
+Overview's Voice line shares; quick_answer has turned "one" into "1" by then, and quick_voice trims a last "now".
+Test file: `Test F.R.I.D.A.Y Conversation Fixes.command` (project files, declutter/), covers fix 1 as well. 33 of 33 mutations caught.
+
+Fix 3, each thing once (agreed 22 Dec, "Wide Health panel"): the OVERVIEW is now HEALTH, two columns wide, health lines only, and a long
+line wraps instead of ending in "…". Gone: RUNNING NOW (Tasks has it), COMING NEXT (Today has it), the now-playing chip, the "● LIVE"
+badge, the date in Today, "say Friday" in the text box. Moved: the next event's heads-up time sits under it in Today (`headsup_note()`), and
+held lines are counted in Speaking up. Hearing shows only while calling her would not work: `HEARING_FINE` lists the pauses that are
+normal (a test makes every new pause reason in Atticus.swift pick a side). `overviewInfo()` keeps its name, since the app calls it, and now
+reports the whole window's words. Test file: `Test F.R.I.D.A.Y Each Thing Once.command` (project files, declutter/), covers fixes 1 to 3. The two
+earlier test files now fail on this branch, because they count six health lines. 36 of 36 mutations caught. Also fixed: a test in
+test_fix_flow that failed about one run in four because its thread started before its setting was in place.
+
+Fix 4, the calmer look (agreed 22 Dec: "keep every panel but do not change anything with reactor"): orange is only for the reactor, the
+next event and a health warning; red still means a problem. No panel borders or lines under titles, no words under 12 px outside the
+reactor. An empty panel says so beside its title and takes one line
+(`feedN`, `running`, `waitingN`, `todayN`), and the lower rows are only as tall as what they hold. MARKETS wraps into rows and turns to the next
+every 8 s (`tapeTurn()`), so a price is whole or not there; it waits while hidden or pointed at. Gone too: the progress bars in Today and
+the TALK word. With every panel full nothing scrolls at 1249x818, 1410x818 or 1410x880. The reactor's code is pinned by a hash in
+`test_the_reactor_is_untouched`: changing it needs Amber's yes. Test file: `Test F.R.I.D.A.Y Calm Look.command`, covers fixes 1 to 4.
+31 of 31 mutations caught. Not installed yet. That was the last item on Amber's list.
+
+Glass look (Amber, 22 Dec: "glassy apple style", with "its own warm glow" behind it, reactor unchanged). `ui/control.html`: see-through
+panels with a 20 px corner and a bright rim over one still, soft glow (`body::before`). There is no `backdrop-filter`: the glow is already
+soft, so the panels look frosted without costing her 8 GB Mac a blur on every frame. The Activity panel is solid because it opens over
+others. The system font, and words in normal capitals; the reactor's words keep their capitals and monospace. `control.solid(true)`, sent
+by Swift with every refresh, makes panels solid when Reduce transparency is on. `CalmLook` measures every word against the brightest dot
+behind it (4.5 to 1 at least) at three window sizes. The window's picture now reports `glass` and `solid`. 31 of 31 mutations caught.
+Its file, "Test F.R.I.D.A.Y Glass Look.command", replaces "Calm Look" (never run). Installed as a7c2c3b on 22 Dec, all checks passed at 1470x923. The app used 24% of one core with the
+window open against 15% before; one 8-second reading each, window size of the first unknown.
+Market bar (Amber, 23 Dec: "sliding and not like before", then chose "Run sideways, as before"): fix 4's rows that slid up every 8
+seconds are gone. The prices are one line again, running left at 40 px a second with soft fades at both ends (`tapeFill` in
+`ui/control.html`). New since the old bar: a changed price never makes the line jump, a few prices stand still, and pointing at the bar
+holds it wherever you point (the reactor's unseen corners used to cover its middle). 18 of 18 mutations caught. File: "Friday 2.2 Market
+Bar.command". Not installed yet.
+The one-week Whisper trial (`claude/project-thread-ynvsj6`, 5abf7d5) is merged in, so this branch holds both; it was merged after that install, so her Mac does not have the trial from here.
+
+
+## Phase 3, step 4: Overview panel, since reduced to Health by declutter fix 3 above (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-22 13:32)
+
+The Control Room's SYSTEM rings and ASK PATHS are replaced by one OVERVIEW section spanning two columns of the bottom row:
+RUNNING NOW (up to 3 live tasks, plus "Holding N lines, why"), COMING NEXT (the next timed event and when its heads-up is due,
+or "heads-up given") and HEALTH (Voice, Hearing, Speaking up, Calendar, Mac, Asks today, Problems, each with a dot: green ok,
+gold look, rose broken). `control_overview()` builds it from local files only: the task list, `speak-up.json` (written by the
+agent manager's `show_speak_up()` when the hold or the waiting lines change, and hourly), control-calendar.json,
+calendar-headsups.json, the voice files, and the tail of app.err ("Wake word:", "Deepgram refused/failed"). Found on the way:
+`control_system()` ran pmset, ps, vm_stat and sysctl inside the 5-second refresh, against the rule; it is now the background
+reading `system` (every 30 s while the Control Room is open), like the weather. The app can picture its own panel
+(`Atticus --control-room picture`: WKWebView snapshot to control-overview.png, the panel's words line by line to
+control-overview.json), so the test file needs no Screen Recording permission. Tests: `tests/test_overview.py` (incl. a real
+browser at 1410x880 and the refresh timed under 0.1 s; 28 of 28 mutations caught). Test file: `Test F.R.I.D.A.Y Overview.command`
+(project files, overview/): installs, proves the reading starts no program and goes nowhere online, opens the real Control Room,
+takes the picture (Downloads/friday-overview.png) and checks every line against her logs, worked out separately.
+
+## Voice fix: retry a timed-out sentence, log the Mac voice taking over (`claude/project-thread-aq308r`, merged into `claude/project-thread-l1uj6i` on 22 Dec; not merged to main, installed 2026-12-22 13:32)
+
+21 Dec 1:11 PM local: every Deepgram sentence of one answer failed with curl 28, HTTP 000 (timed out, no reply; the key was not
+refused, no 401), so she heard Apple's voice. Only app.err knew why. Deepgram stayed switched on; the next answer would try it
+again. Same thing once before, 11 Dec 17:43. Fix (Atticus.swift only): a sentence that fails with no reply or a 5xx, before any of it
+played, is tried once more with a 5 s connect wait (3 s the first time). When the Mac voice does take over, or an answer is cut off
+partway, or the key is refused (Mac voice for an hour), a line goes to tasks-problems.log (at most one per 10 min, a refused key
+always), which the Control Room shows as its newest problem. Tests: `NetworkBlipTests` in `tests/test_deepgram.py` (12 of 12
+mutations caught). Test file: `Fix F.R.I.D.A.Y Voice.command` (project files, voice-fix/): first sends one real sentence to
+Deepgram with her saved key and says whether the key, the network or nothing is wrong, then installs and checks.
+
+## Phase 3, step 3: Calendar heads-ups (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-22 and passed)
+
+About 10 minutes before each timed event (pref `headsUpMinutes`, default 10, 0 = off) she says "Boss, <title> starts in N
+minutes." The app's own agent manager (`Agents(headsups=True)` in `agents_service` only; tests and one-off managers never
+fetch) checks every 30 s (`calendar_headsups`), reading control-calendar.json, the Control Room's copy; it starts the background
+calendar read itself when the copy is 4+ min old, so heads-ups come with the Control Room closed, and says nothing from a copy
+older than 7 min (a moved or deleted event). `headsups_due()` skips all-day items and started events; each title+start is
+warned once (`calendar-headsups.json`, kept a day, survives restarts; a moved event is new). Already on a call or in a meeting:
+written to the Activity view, not said. Otherwise it goes through manners and bundling, with the event start as its expiry
+(says entries may be [line, at, until]); held past the start, it is dropped ("the event began while she waited").
+Tests: `tests/test_headsups.py` (incl. a whole day replayed every 30 s on a fake clock; 13 of 13 mutations caught). Test file:
+`Test F.R.I.D.A.Y Calendar Heads-ups.command` (project files, headsups/): replays her real calendar for today, and puts one
+pretend event in the calendar COPY (never her calendar) so she says one real heads-up, then puts the old copy back.
+Installed 2026-12-22 12:42 local (9a1318d): every check passed (366 tests; her two real events each get one heads-up 10 min
+before; the real heads-up was said). Rereading the calendar from Terminal failed (Terminal has no calendar permission) and logged
+one problem line at 12:45:57; the test file now restores the old copy and lets the app reread it instead.
+
+## Phase 3, step 2: Bundled updates (same branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-17 and passed)
+
+When `pump_ping` lets lines out, two or more lines, or one held back by a call, meeting, sharing, away or full screen (not merely
+"talking to F.R.I.D.A.Y"), become one `say` line from `bundle_line()`: "While you were on your call, boss: <parts>" or
+"Boss, 2 updates: <parts>". Each part keeps its words exactly (only its "Done, boss." / "Boss," opening goes); at most 3 are read
+(`BUNDLE_MOST`), the rest are "And N more in your Activity view." The finished tasks' chips still come up, silently (ping with an
+empty announce). A single line with nothing held is unchanged. Quiet mode still wins. No Swift change. Tests in
+`tests/test_manners.py` (9 of 9 mutations caught). Test file: `Test F.R.I.D.A.Y Bundled Updates.command` (project files,
+bundled/): it also bundles her real past "Done, boss" lines from `agents/*/state.json` and checks every word survives, and says
+one two-part test line out loud.
+Installed 2026-12-17 17:30 local (f75de36): every check passed (346 tests on the Mac; all 8 of her past lines kept word for word;
+the two test lines said as one).
+
+## Phase 3, step 1: Manners (branch `claude/project-thread-l1uj6i`, not merged, installed 2026-12-17 and passed)
+
+On 2026-12-17 Amber started roadmap v2 Phase 3, "She speaks up" (brief: Claude Doc "Phase 3 brief: She speaks up"; order:
+manners, bundled report-backs, calendar heads-ups, Overview panel, faster first words, talk over her). Built on
+`claude/project-thread-v44xg3` (short spoken replies), which her Mac ran at 20:39 UTC that day (atticus.py checksum), so this
+branch holds every earlier update too.
+Evidence: "Done, boss" and window-watch lines waited only while she was talking to F.R.I.D.A.Y (`announce` in Swift,
+`agent_ping_ready` in Python), so they could speak over a Zoom call; quiet mode only silenced the morning hello; a line Swift
+could not say within 2 minutes was dropped with no trace.
+Now: Swift's `speakUpHold()` (meeting, sharing, call app on the mic, away via `someoneThere()`, someone else's full-screen app;
+her own Control Room full screen does not count) is read every 2 s into `speakUpHoldNow`, logged to app.err on each change
+("Manners: ..."), and sent as the box's `hold` (now sent even with no task chips). atticus.py holds pings and watch lines while
+held; a held watch line older than 30 min (`ANNOUNCE_FRESH`) is dropped during the hold, not said when the call ends; quiet mode
+keeps the voice silent (the chip still shows). Swift reports `said` / `unsaid`; every unasked line lands in `activity.jsonl` as
+kind `voice` ("Said:"/"Not said:" + why, e.g. "waited 12 min (on a call (Zoom))"), shown under a new SPOKEN filter in the
+Activity view. The morning hello uses the same rule. Tests: `tests/test_manners.py` (13 of 13 mutations caught).
+Test file: `Test F.R.I.D.A.Y Manners.command` (project files, manners/); it says one test line out loud.
+Installed 2026-12-17 16:37 local (0fd1ad0): every check passed (336 tests on the Mac, the real test line said and recorded under
+SPOKEN, Control Room reading 0.17 s). app.err then showed "Manners: holding unasked lines (in a full-screen app)" at 16:52.
+
+## Combined update (branch `claude/project-thread-bxrleg`, not merged, installed 2026-12-17) — read this first
+
+On 2026-12-17 Amber asked which updates she had not installed. Every unmerged branch had its own test file, and each file installs
+its own branch, so running them one by one undid the one before. Evidence: the Mac runs d20df4a (atticus.py checksum, installed 2026-12-15 18:35
+local). On 2026-12-15 she ran `Test F.R.I.D.A.Y Resume Agent.command`, which installs `claude/project-thread-7r2omq` (d20df4a, "Taylor my
+resume"); that branch lacks the watch announcement and its timer follow-up (qcrog1), the wake-up fix (ysgs2o), the Control Room
+problems fix (rv9vje) and the day hello (ji0754). This branch merges rv9vje (which holds qcrog1 and ysgs2o), ji0754 and 7r2omq;
+only STATE.md conflicted. 0giin0 and fbj0fd add nothing but STATE notes. Python suite: 1525 tests, only the 2 known sandbox
+failures. Test file: `Install F.R.I.D.A.Y Updates.command` (project files, all-updates/). From now on, base new work on this
+branch (or main once merged), never on one of the older branches, or the install drops the rest.
+Installed 2026-12-17 14:36 local (4c257ec): sections 1-4 of the report all passed (354 tests on the Mac; wake word
+"listening" 24 s after launch). The window was closed during section 5, so the report stops there, but control-*.last show
+calendar, weather, markets and music all read "ok" in the background at 14:38-14:39 and tasks-problems.log got no new line.
+
+## Shorter spoken replies to short tasks (branch `claude/project-thread-v44xg3`, on top of bxrleg, not merged, not yet installed)
+
+Amber (2026-12-17): "it speaks longer for even short tasks". Evidence from log.jsonl: answers that went through the AI (median 9 s,
+vs 1.7 s for instant ones) confirmed calendar adds in 35-55 words, mostly housekeeping read aloud: the length the AI picked
+("I set it to one hour since you didn't give a length"), her email address, "I read the times as Eastern", "tell me if you want it
+shorter". Instant replies were already short. Fix: the voice-mode prompt now asks for one sentence after a done task (same length
+as before, so the prompt budget holds), and `for_the_ear()` drops those housekeeping sentences from a voice-mode task that ran and
+worked, before it is said, logged and remembered. Failures, plain answers and typed asks are untouched. On her six logged calendar
+confirmations: 41 words on average down to 21. Tests: tests/test_short_replies.py. Test file: `Test F.R.I.D.A.Y Short Replies.command`
+(project files, short-replies/), which installs this branch, so it also keeps everything in the combined update.
 
 ## Installed on his Mac
 
@@ -12,6 +198,17 @@ she chose to merge `friday-apple-hearing` into this branch (Apple speech is the 
 Deepgram hearing. Reinstalled at 1694ff4 on 2026-12-10; all 23 checks passed, Deepgram listening confirmed gone.
 At Amber's request the whole branch was then merged to main (e1f7b41), so main and the Mac now match: main no
 longer has Deepgram hearing.
+
+## Control Room problems fix (branch `claude/project-thread-rv9vje`, not merged, not yet installed)
+
+Evidence (12 Dec): the panel said "5 recording problems today". tasks-problems.log held three Spotify "handshake timed out"
+lines in 30 s and a 20 s give-up while the Wi-Fi was down (Deepgram curl 28 in app.err at the same minute), and a give-up
+9 s after the Mac woke from sleep (app.err "waits (asleep)" 02:02, "listening" 02:09). Spotify and the weather were still
+fetched inside the 5-second refresh, and the calendar helper too (it gave no answer silently, so Today showed yesterday's
+events). Now weather, music and calendar are fetched like markets: a detached `--control-refresh <name>` per stale reading,
+outcome in `control-<name>.last`. A passing network error is kept there, not in the problems log; a real failure is written
+once per outage; a sleep mid-reading is not a stall; Today only shows today's events; the panel names the newest problem.
+Test file: `Test F.R.I.D.A.Y Control Room Problems.command`.
 
 ## Merged to main
 
@@ -100,6 +297,24 @@ nothing sends without a yes.
 - **Phase 2 is fully built.** Everything above is on `claude/project-thread-xf0sio`; the restart/repeat rules and voice
   approvals and the Activity view are installed and passed on the Mac; all of it was merged to main on 2026-12-10 (4fc3f8c). Next is roadmap v2 Phase 3, She speaks up.
 
+## Background tasks can use her helper (branch `claude/project-thread-fbj0fd`, not merged, not yet installed)
+
+Done before Phase 3 at Amber's request. Evidence (her `agents/*/log.jsonl`, Nov 14-25): every helper read a background task
+made (`--read`, `--search`, `--history`; 16 of 16) was refused by Claude Code in 0 s "because it is running in don't ask mode",
+although the gate said yes. Reproduced here with the real `claude` 2.1.326 against a local stand-in API: the gate rewrites
+the read to `/bin/sh <helper> ...` and asks to leave the sandbox, but only `<helper> *` was on the sandbox's
+`excludedCommands`, and don't-ask mode refuses any unlisted command leaving the sandbox even after a hook's yes.
+Separately, plain look-ups (`--routine list`, `--help`) put up an Allow card at 9 AM; the Mac slept, the card's monotonic
+600 s outlived Claude's 660 s hook limit, and the task was refused with that same misleading reason. That is the whole
+Newsroom routine failure (8 of 10 runs; the other 2 were an expired sign-in).
+Fix: `helper_run()` is used for both the rewrite and `SAFE_OUT`; pure look-ups (`HELPER_LOOKUPS`: routine list, tasks,
+routes, approvals, help text, calendar `list`) count as reads for agents; `ask_user` ends on the wall clock too; a background
+task's unanswered card says "nobody answered... finish as needs-you" instead of "the user said no". Anything that changes,
+sends, opens or clicks still asks; approval levels unchanged. Still not covered: a non-helper command she approves to run
+outside the sandbox ("Run outside the safe folder?") is still refused by don't-ask mode after her yes (no evidence she hit it).
+Tests: `tests/test_agent_tools.py`, live `tests/test_agent_tools_live.py` (real `claude` + `tests/mock_claude_api.py`).
+Test file: `Test F.R.I.D.A.Y Agent Tools.command` (project files, agent-tools/).
+
 ## Roadmap
 
 Phase 1 is built: memory diet (he decided no code change was needed), the task list plus
@@ -108,3 +323,123 @@ ask-path log, and the Control Room wired to it, which grew into the whole Comman
 Control Room extras, suggested and not yet decided (not Phase 2): compacting the Tasks panel, merging System and Ask Paths
 into one Vitals panel, Headlines / Next up / Mode panels, and tinting the Now Playing glow
 to match the album art.
+
+## Resume agent and "Done, boss" (branch `claude/project-thread-7r2omq`, not merged, not yet installed)
+
+On 2026-12-11 the permissions fix (`claude/project-thread-0giin0`) was merged into this branch, so installing it keeps her
+permissions; `Test F.R.I.D.A.Y Resume Agent.command` fails loudly if the install is not signed with the Atticus certificate.
+Her Mac ran the first version of that test file (0d951d9) on 2026-12-11 04:00 UTC: all passed, Swift build included, and 21 of 21
+refused November helper reads would now run (the tool fix is confirmed). The rules-update commits after it are not installed yet.
+
+Built on top of `claude/project-thread-fbj0fd` (the tool fix above), so installing this installs both. Amber asked on
+2026-12-11 for two background agents that "just do stuff" and then F.R.I.D.A.Y says "done, boss" (an early piece of Phase 3).
+Agent 1 is the resume agent; agent 2 is not named yet.
+
+- **"Done, boss"**: when any background task ends, `finish()` stores `announce_line(row)` ("Done, boss." + first sentence of
+  its summary, or "Boss, X didn't finish." + why) and pings; failed tasks now ping too, only to be spoken. `pump_ping` still
+  waits for a free box and empties the line after 30 min (`ANNOUNCE_FRESH`). Swift's ping handler calls `app.announce`, which
+  waits (up to 2 min) while she is talking, listening or hearing an answer, never in a meeting/share. Pref `announceDone`.
+- **Resume agent**: "tailor my resume for this role" (`quick_resume`, before the AI) reads the front browser tab's job
+  description (`page_text`, all pages), saves it to `resume-jobs/<id>.json` and queues `resume-<id>` on the routine queue.
+  The supervisor (`start_resume`) copies `~/Documents/F.R.I.D.A.Y Resumes/My rules/` (her rules word for word + base `.tex`
+  + any examples) and `job.txt` into a new agent's folder, on `opus` (pref `resumeModel`). The agent only reads and returns
+  the LaTeX in its reply, so no approval card can stop it; `resume_deliver` saves "Company - Role - date.tex" into
+  `F.R.I.D.A.Y Resumes`, never overwriting. No file or a broken document is a spoken failure. Setup missing: she is told
+  what to put where. Agreed with Amber: one side-by-side test against her Claude project before relying on it.
+- Her rules (pasted 2026-12-11, saved as `My rules/rules.md`) need a master .tex AND a "brain dump" file (required by name),
+  run a 7-step workflow, and output only the inside of the document: `resume_latex` puts the master's preamble back.
+  `resume_check` measures every bullet as printed for her four roles (Bank of America 5, CIBC 5, Calmcare 4 at 110-120
+  characters; Sonic Biochem 2 at 160-175, our reading of "175": her own master's Sonic bullets measure 164-171, and all 14 of
+  her other master bullets measure 110-120 with this counter), plus no semicolons or dashes; misses go back to the agent as a
+  queued follow-up (like a retry) up to `RESUME_FIXES` = 2 times, then it saves anyway and says what still breaks. Steps 1, 2
+  and 7 are saved as "<name> - fit report.md"; the spoken line includes "Fit went from A to B".
+- Her side-by-side test (2026-12-11, her Claude project vs the agent): the agent told the better story; the project was cleaner on
+  mechanics. So `resume_check` also sends back: dropped hyphens in compounds her files hyphenate, an opening verb used twice,
+  and any number not in her master or brain dump (skipped if a Word/PDF input can't be read). Only semicolons and em dashes
+  are banned now (the agent had been dropping hyphens). Her resume, rules and brain dump never go in this public repo.
+- No asks (2026-12-11, her logs): the quick-path run asked 3 times (Bash `cat` of its inputs, python to count characters); her
+  "run the resume tailoring agent on this job description" missed `RESUME_ASK`, so a general agent ran it and asked 10 times.
+  Now resume agents run with `destination: 'resume'`: tools Read,Glob,Grep only (no Bash, so nothing can ask) at effort high,
+  and `RESUME_ASK` also matches "resume tailoring". Live test proves the real `claude` is never offered Bash.
+- One step, Sonnet (2026-12-11, her choice): her text files (.tex/.md/.txt) and the job description go into the agent's first
+  message whole (`resume_brief(..., files)`), so it answers in one step instead of opening files (her Opus run: 8 steps, about
+  $0.55 API-equivalent on her plan). Word/PDF inputs are still opened with Read. Model default `sonnet` (pref `resumeModel`).
+- Hearing (2026-12-15, routes.jsonl): Apple speech wrote "Taylor my resume", so the ask missed `RESUME_ASK` and a general agent
+  did it (no scores, no checks, reused an old Box resume). `RESUME_ASK` now takes "taylor/tailer" and "tailor ... job
+  description/posting/this role" (Dec 12: "resume" was heard as "Zoom app"). Her Mac was on df9c652, before the Sonnet/one-step commit.
+- Output folder: `~/Desktop/Agent resumes` (her choice, 2026-12-11); inputs stay in `~/Documents/F.R.I.D.A.Y Resumes/My rules`.
+  macOS asks once before Atticus may write on the Desktop; a refusal is a spoken failure naming Files and Folders.
+- Tests: `tests/test_announce.py`, `tests/test_resume_agent.py`, live case in `tests/test_agent_tools_live.py`.
+  Test file: `Test F.R.I.D.A.Y Resume Agent.command` (project files, resume-agent/).
+
+## Permissions that survive reinstalls (branch `claude/project-thread-0giin0`, not merged, not yet installed)
+
+Built on `claude/project-thread-7r2omq` (so it carries the resume agent and the tool fix). Evidence (2026-12-11): Amber
+switched Screen Recording on for Atticus but she still could not see the screen; app.err showed "could not create image
+from display" from the running app (started 20:34 local, after a reinstall) and "Wake word: waits (mic permission)" after
+each reinstall. The installed binary was signed ad hoc (code directory flags 0x2, empty requirements, no certificate):
+build.sh's "Atticus Local Signing" setup had failed silently (`|| true`, `2>/dev/null`), so every build since 14 Nov got a
+new signature and macOS voided every permission on each reinstall while System Settings still showed the switch on.
+Fix: `tools/sign-app.sh` (called by build.sh) keeps the certificate in its own keychain
+(`~/Library/Keychains/atticus-signing.keychain-db`, password in the script), puts it on the search list only while signing,
+prints which step failed, and exits 3 on the ad hoc fallback. `Atticus --perms <file>`, started with `open`, writes the
+build's own permissions (screen, a real ScreenCaptureKit read, mic, speech, accessibility).
+**Any branch without this fix still signs ad hoc and voids her permissions when installed**, so new branches should
+start from this one (or from main once it is merged). Tests: `tests/test_signing.py`.
+Test file: `Fix F.R.I.D.A.Y Screen Permission.command` (project files, screen-permission/): installs, clears the stale
+grants (`tccutil reset All com.atticus.app`), reopens setup for her clicks, then reinstalls once more to prove the grant survives.
+
+## Window watches say "Boss, your <task> is done." (branch `claude/project-thread-qcrog1`, not merged; 5946a16 installed and passed 2026-12-11)
+Built on `claude/project-thread-7r2omq` (so it carries the resume agent, "Done, boss", the tool fix and the permissions fix).
+Evidence (her log.jsonl, 2026-12-11 00:20-00:24 UTC): "let me know when Claude finishes" started
+`--watch "Claude" "Build two background agents" gone "Running a command" "Tell the user Claude has finished..."`. It fired at
+00:24:46 and showed the notification; the follow-up then ran as a whole AI ask (12 s) whose reply ("Boss, Claude has finished...")
+went to the detached watcher's /dev/null. Nothing was ever spoken.
+Fix: `watch()` queues its ending as a spoken line with `announce_later()` (`announcements/<hex>.json`); `Agents.tick()` picks it up
+(`spoken_lines`, taken by rename) and `pump_ping` emits `{"event":"say"}` only once the box is free; Swift's AgentPanels hands it to
+the same `app.announce` as "Done, boss" (waits while she talks, listens or hears an answer; not in a meeting/share, where the
+notification is enough). Lines older than 30 min (`ANNOUNCE_FRESH`) and unreadable or unwritable lines go to `tasks-problems.log`.
+New `--name "<task>"` on `--watch` (the AI is told to add 2-5 words) gives "Boss, your resume agent build is done."; without it,
+"Boss, <title words> in <app> is done." Giving up (3 hours, unreadable window) is said too. A follow-up that only tells her
+(`TELL_ONLY`: tell/notify/let ... know/say/announce) is no longer run. The Watch line of the system prompt was rewritten 2 characters
+shorter, because the prompt is at its 11,200 budget. Tests: `tests/test_watch_announce.py`.
+Test file: `Test F.R.I.D.A.Y Watch Announce.command` (project files, watch-announce/).
+- **Claude-thread watches follow the ticking timer (same branch, 6d05bf3, not yet installed).** After installing, Amber found it
+  "said too early and then too late". Evidence: her 17:05 watch was `--watch "Claude" "Claude" gone "Contemplating"`; Claude's
+  status word changes every few seconds, so it fired at once, and nothing was watching when the thread really ended. A 6-minute
+  recording of her Claude window (`Record Claude Window.command`, OCR via `Atticus --text`) showed a short status line ending in a
+  ticking timer ("Running a command on your computer 31s", "Tinkering 3s") in every working reading but one, and in none of the 25
+  readings after. (`--hands see` from a double-click file is refused Accessibility, so the Stop/Send icons could not be read.)
+  Now any watch whose app name contains "claude" ignores the phrase: working = a line of 70 characters or fewer ending in
+  `Ns`/`Nm Ns`/`Nm` whose value changed since the last reading; done = 3 readings in a row (about 15 s) with none, after it was seen
+  working, or 12 readings (1 minute) if it never was. Her readings are the test fixture (`tests/fixtures/claude_window_readings.json`).
+  Limit: it reads whichever thread the Claude window is showing.
+
+## Voice wake-up stayed off behind a setup window (branch `claude/project-thread-ysgs2o`, not merged, not yet installed)
+
+Reported 2026-12-11 about 8:50 PM local: "suddenly voice wakeup is not working". Evidence in app.err: at every launch since
+10 Dec the launch-time Claude check (`atticus.py --check`) failed and the setup window opened by itself; she usually closed it
+within seconds. After the 16:41 install it stayed open, and `wakeTick` waited on `onboarding.win != nil`, so the log reads
+"Wake word: waits (onboarding)" from 16:41:25 on with no "listening" after it. Not a microphone permission loss (that reason
+never appears) and not a crash (same app process all evening).
+
+Fix: setup holds the wake word only while its window is in front (`holdsListening`, key window); a setup window that opened by
+itself closes once the check passes; the launch check asks twice, 30 s apart, before opening setup, and writes each failure to
+app.err ("Setup check failed at launch: need=... text=..."). Why the check fails at launch is not known yet: the next app.err
+lines and section 3 of the test file will show it. Test file: `Test F.R.I.D.A.Y Wake Word.command`
+(report `friday-wake-word-test.txt`); `tests/test_wake_setup.py` (native checks build Swift on the Mac).
+
+## Morning hello comes on her real mornings (branch `claude/project-thread-ji0754`, not merged, not yet installed)
+
+Built on `claude/project-thread-qcrog1` (so it carries everything above, signing fix included).
+Evidence (2026-12-11, her logs): her first use of the day in log.jsonl/routes.jsonl was before noon on only 5 of 22 days
+(usually 11:30 to 2 PM), so the 5-to-noon window skipped most days without a trace. On 11 Dec the hello fired at 5:17 AM in a
+wake with the screen locked (she had left at 3:16 AM); speaking it threw "player did not see an IO cycle" in
+`StreamPlayer.begin` and crashed the app (app.err), and the day was already spent because atticus.py marked it the moment the
+words were worked out. Dec 10 worked (11:31 AM, app.err shows it speaking).
+Fix: window is now 5 AM to 5 PM ("Good afternoon, boss." after noon; `MORNING_UNTIL`). `--morning` no longer marks the day;
+the app calls `--morning-said` only after `app.morning()` really speaks (it returns false when busy or nobody is there, and
+the 30 s timer tries again). `someoneThere()`: not asleep, session active, display awake, screen not locked. The activity
+check uses real key/mouse input (`.hidSystemState`). The voice player refuses to start with the display asleep (Mac voice
+instead) and stops its engine before sleep, so the 11 Dec crash cannot recur. A failing `--morning` is logged in app.err.
+Test file: `Test F.R.I.D.A.Y Morning Hello.command`.
