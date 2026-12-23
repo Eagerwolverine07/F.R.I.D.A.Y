@@ -108,7 +108,7 @@ class WiringTests(unittest.TestCase):
         self.assertIn('.layer{position:absolute;inset:0;width:100%;height:100%;will-change:transform}', PAGE)
         self.assertNotIn('<g class="r1">', PAGE)
         self.assertIn('if (wave.still || document.body.classList.contains(\'paused\')) { wave.running = false; return }', PAGE)
-        self.assertIn('body.paused .layer,body.paused .pill i{animation-play-state:paused}', PAGE); self.assertIn('pause(on)', PAGE)
+        self.assertIn('body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}', PAGE); self.assertIn('pause(on)', PAGE)
         room = SWIFT[SWIFT.index('final class ControlRoom'):SWIFT.index('let app = App()')]
         for piece in ('windowDidChangeOcclusionState', 'windowDidMiniaturize', 'p.qualityOfService = .background', 'withTimeInterval: 5,'):
             self.assertIn(piece, room)

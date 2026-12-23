@@ -32,11 +32,13 @@ header{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:ce
 #ampm{position:absolute;left:100%;bottom:5px;margin-left:8px;font-size:16px}
 .chips{display:flex;gap:10px;justify-self:end;min-width:0;font-size:13px;color:var(--soft)}
 .chip{position:relative;background:var(--press);border-radius:99px;padding:8px 15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}.chip b{font-weight:400;color:var(--text)}
-.tape-box{display:flex;align-items:center;gap:14px;border-radius:99px;height:32px;padding:0 18px;overflow:hidden;font-size:13px}
+/* z-index: the corners of the reactor's turning layers reach over the bar, unseen, and would keep pointing at it from holding it still */
+.tape-box{z-index:1;display:flex;align-items:center;gap:14px;border-radius:99px;height:32px;padding:0 18px;overflow:hidden;font-size:13px}
 .tape-box>span,.tape-box>em{flex:none;font-style:normal;color:var(--dim)}
-/* Prices wrap into rows of the bar's own height and one row shows at a time, so a price is on screen whole or not at all */
-.tape-win{flex:1;min-width:0;height:30px;overflow:hidden}
-.tape{display:flex;flex-wrap:wrap;column-gap:24px;white-space:nowrap;transition:transform .5s ease}
+/* One steady line, like a news ticker (Amber chose this over rows that turn). The soft ends hide the moment a price is half in view. */
+.tape-win{flex:1;min-width:0;height:30px;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+.tape{display:inline-flex;white-space:nowrap;animation:tape 90s linear infinite;will-change:transform}.tape-win:hover .tape{animation-play-state:paused}
+.tape>span{flex:none}.tape .q{margin-right:24px}.tape.still{animation:none}.tape-win:has(.still){-webkit-mask-image:none}
 .q{display:inline-flex;gap:7px;align-items:center;height:30px}.q b{font-weight:400;color:var(--dim);margin-right:7px}.q s{text-decoration:none;color:var(--text)}.q u{text-decoration:none;color:var(--soft)}.q .up{color:var(--up)}.q .down{color:var(--rose)}
 .row3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
 .ov{grid-column:span 2}
@@ -129,9 +131,9 @@ input{flex:1;min-width:0;background:transparent;border:0;outline:none;color:var(
 .act em{font-style:normal;display:block;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .act.bad b{color:var(--rose)}.act.warn b{color:var(--gold)}.act.ok .tag{color:var(--up)}
 @keyframes spin{to{transform:rotate(360deg)}}@keyframes pulse{0%,100%{opacity:.85;transform:scale(1)}50%{opacity:1;transform:scale(1.08)}}
-@keyframes blink{50%{opacity:0}}
-body.paused .layer,body.paused .pill i{animation-play-state:paused}
-@media (prefers-reduced-motion:reduce){.layer,.pill i{animation:none}.tape{transition:none}}
+@keyframes blink{50%{opacity:0}}@keyframes tape{to{transform:translateX(-50%)}}
+body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}
+@media (prefers-reduced-motion:reduce){.layer,.tape,.pill i{animation:none}.tape-win{overflow-x:auto;scrollbar-width:none;-webkit-mask-image:none}}   /* no movement: the prices past the edge are reached by swiping */
 </style></head>
 <body class="standby">
 <div class="wrap">
@@ -284,18 +286,18 @@ function marketTape(s) {
   if (!m || !(m.groups || []).length) { $('marketsAt').textContent = 'Offline'; return '<span class="empty">No prices yet</span>' }
   $('marketsAt').textContent = 'Updated ' + hm(m.at)
   const fmt = v => Number(v).toLocaleString('en-US', {minimumFractionDigits: Math.abs(v) < 20 ? 4 : 2, maximumFractionDigits: Math.abs(v) < 20 ? 4 : 2})
-  // the group's name sits inside its first price, so the two can never end up on different rows
   return m.groups.map(g => g.items.map((q, i) => `<span class="q">${i ? '' : `<b>${esc(cap(g.label.toLowerCase()))}</b>`}<s>${esc(q.name)}</s><u>${esc(fmt(q.price))}</u>` +
     (q.pct == null ? '' : `<span class="${q.pct >= 0 ? 'up' : 'down'}">${q.pct >= 0 ? '▲' : '▼'} ${esc(Math.abs(q.pct).toFixed(2))}%</span>`) + '</span>').join('')).join('')
 }
-const TAPE_ROW = 30   // the bar's height in the styles above
-let tapeRow = 0
-function tapeTurn(step) {   // show the next row of prices; step 0 keeps this one, after new prices or a new window size
-  const rows = Math.max(1, Math.round(($('tape').scrollHeight || 0) / TAPE_ROW))
-  tapeRow = (tapeRow + step) % rows
-  $('tape').style.transform = `translateY(${-tapeRow * TAPE_ROW}px)`
+let tapeNames = ''
+function tapeFill(html) {   // twice in a row, so the line comes round without a gap
+  $('tape').innerHTML = `<span>${html}</span><span aria-hidden="true">${html}</span>`
+  // Changing a running line's length of time makes it jump, so that happens only when there are other prices, never when a price moves
+  const names = [...html.matchAll(/<s>(.*?)<\/s>/g)].map(m => m[1]).join(), width = $('tape').scrollWidth / 2 || 0
+  if (names !== tapeNames) { tapeNames = names; $('tape').style.animationDuration = Math.max(30, Math.round(width / 40)) + 's' }   // a steady 40 px a second
+  const still = width <= $('tape').parentElement.clientWidth   // few enough to all fit: one copy, standing still
+  $('tape').classList.toggle('still', still); if (still) $('tape').lastElementChild.remove()
 }
-setInterval(() => { if (!document.body.classList.contains('paused') && !$('tape').matches(':hover')) tapeTurn(1) }, 8000)   // time to read a row; pointing at it holds it still
 // Activity & logs: everything from the last day in one list. Opened by its button, the status pill (problems first when
 // there are any) or "show my activity"; the list redraws with each reading while it is open.
 const act = { data: null, look: null, filter: 'all', seen: null }
@@ -342,8 +344,7 @@ window.control = {
     $('approvals').innerHTML = approvalRows(s)
     $('today').innerHTML = todayRows(s)
     overview(s)
-    $('tape').innerHTML = marketTape(s)
-    tapeTurn(0)
+    tapeFill(marketTape(s))
     act.look = Array.isArray(s.needsLook) ? s.needsLook : null
     activityUpdate(s.activity)
     // One number, one place: the pill counts what is broken now, and pressing it opens exactly those rows. No list at all means
@@ -366,8 +367,8 @@ window.control = {
     const lines = e => e.innerText.split('\n').map(l => l.trim()).filter(Boolean).join(' · ')   // Safari adds blank lines around a paragraph; Chrome does not
     return { x: r.left, y: r.top, width: r.width, height: r.height, window: [innerWidth, innerHeight], updated: ovAt, pill: $('statusText').textContent, talk: [...$('talkBox').querySelectorAll('p')].map(lines),
              scroll: document.documentElement.scrollHeight - innerHeight, solid: document.body.classList.contains('solid'),
-      glass: [...document.querySelectorAll('main section:not(.actv)')].map(e => +(getComputedStyle(e).backgroundColor.match(/[\d.]+/g)[3] ?? 1) < 1), prices: document.querySelectorAll('.tape .q').length,
-             pricesCut: [...document.querySelectorAll('.tape .q')].filter(e => e.getBoundingClientRect().right > document.querySelector('.tape-win').getBoundingClientRect().right + 1).length,
+      glass: [...document.querySelectorAll('main section:not(.actv)')].map(e => +(getComputedStyle(e).backgroundColor.match(/[\d.]+/g)[3] ?? 1) < 1), prices: document.querySelectorAll('.tape>span:first-child .q').length,
+             tape: { copies: $('tape').children.length, state: getComputedStyle($('tape')).animationName + ' ' + getComputedStyle($('tape')).animationPlayState, x: $('tape').getBoundingClientRect().x },   // read twice, it shows the bar moving
              page: lines(document.querySelector('main')), box: $('text').placeholder, today: [...$('today').children].map(lines),   // the whole window's words, so the test can count what shows twice
              health: [...$('ovHealth').querySelectorAll('span')].map(e => ({ name: e.previousElementSibling.textContent, text: e.textContent, tone: e.className, cut: clip(e) })),
              spills: [...ov.querySelectorAll('*')].filter(e => { const q = e.getBoundingClientRect(); return q.width && (q.right > r.right + 1 || q.bottom > r.bottom + 1) }).length }

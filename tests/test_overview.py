@@ -374,20 +374,37 @@ const { chromium } = require('playwright')
       small: words.filter(e => parseFloat(getComputedStyle(e).fontSize) < 12).map(e => e.textContent.slice(0, 30)), spaced: words.filter(e => parseFloat(getComputedStyle(e).letterSpacing) > 1.5 && !e.closest('.brand, #clock')).map(e => e.textContent.slice(0, 30)),
       borders: [...document.querySelectorAll('main section, main h2')].filter(e => { const c = getComputedStyle(e); return parseFloat(c.borderTopWidth) + parseFloat(c.borderBottomWidth) > 0 }).length,
       heights: Object.fromEntries([...document.querySelectorAll('h2')].map(h => [h.firstChild.textContent.trim(), h.parentElement.getBoundingClientRect().height])),
-      dot: getComputedStyle(document.querySelector('.pill i')).backgroundColor, words: ['mode', 'hint'].map(i => { const c = getComputedStyle(document.getElementById(i)); return [c.color, c.fontSize, c.letterSpacing, c.fontFamily.split(',')[0]] }), core: document.querySelector('.reactor').getBoundingClientRect().width,
-      row: [...document.querySelectorAll('.tape .q')].filter(e => { const q = e.getBoundingClientRect(); return q.bottom > win.top + 1 && q.top < win.bottom - 1 })
-        .map(e => { const q = e.getBoundingClientRect(); return { name: e.querySelector('s').textContent, whole: q.left >= win.left - 1 && q.right <= win.right + 1 && q.top >= win.top - 1 && q.bottom <= win.bottom + 1 } }) } }
+      dot: getComputedStyle(document.querySelector('.pill i')).backgroundColor, words: ['mode', 'hint'].map(i => { const c = getComputedStyle(document.getElementById(i)); return [c.color, c.fontSize, c.letterSpacing, c.fontFamily.split(',')[0]] }), core: document.querySelector('.reactor').getBoundingClientRect().width } }
   for (const [w, h] of [[1410, 880], [1410, 818], [1249, 818]]) for (const [name, state] of Object.entries(JSON.parse(states))) {
     const p = await b.newPage({ viewport: { width: w, height: h }, reducedMotion: 'reduce' }); await p.clock.install()
     await p.addInitScript(() => { window.webkit = { messageHandlers: { control: { postMessage: m => 0 } } } })
     await p.goto('file://' + page); await p.evaluate(s => control.update(s), state)
-    const o = out[name + w + 'x' + h] = await p.evaluate(look); o.turns = [o.row]; o.faint = await faint(p); const seen = await p.evaluate(() => { const i = control.overviewInfo(); return [i.solid, i.glass] }); o.glass = await p.evaluate(glass)
+    const o = out[name + w + 'x' + h] = await p.evaluate(look); o.faint = await faint(p); const seen = await p.evaluate(() => { const i = control.overviewInfo(); return [i.solid, i.glass] }); o.glass = await p.evaluate(glass)
     await p.evaluate(() => control.solid(true)); o.solid = await p.evaluate(glass); o.picture = [seen, await p.evaluate(() => { const i = control.overviewInfo(); return [i.solid, i.glass] })]; o.solidFaint = await faint(p); await p.evaluate(() => control.solid(false)); o.back = await p.evaluate(glass)
-    for (let i = 0; i < 8; i++) { await p.clock.runFor(8000); await p.evaluate(s => control.update(s), state); o.turns.push((await p.evaluate(look)).row) }
-    await p.evaluate(() => control.pause(true)); await p.clock.runFor(8000); o.paused = (await p.evaluate(look)).row; await p.evaluate(() => control.pause(false))
-    await p.hover('.tape-win'); await p.clock.runFor(8000); o.hovered = (await p.evaluate(look)).row
-    await p.evaluate(() => { if (!tapeRow) tapeTurn(1) })   // past the first row, which fewer prices no longer have
-    await p.evaluate(s => control.update({ ...s, markets: { at: 1, groups: [{ label: 'A', items: [{ name: 'ONE', price: 1, pct: 1 }] }] } }), state); o.fewer = (await p.evaluate(look)).row
+    await p.close()
+  }
+  // the market bar, with movement on: her Mac's window sizes, and enough prices to run past the edge
+  for (const w of [1249, 1410, 1470]) {
+    const p = await b.newPage({ viewport: { width: w, height: 818 } }), full = JSON.parse(states).full, o = out['bar' + w] = {}
+    await p.addInitScript(() => { window.webkit = { messageHandlers: { control: { postMessage: m => 0 } } } })
+    await p.goto('file://' + page); await p.evaluate(s => control.update(s), full)
+    const at = () => p.evaluate(() => { const r = $('tape').getBoundingClientRect(); return { x: r.x, y: r.y, t: performance.now() } })
+    const stopped = () => p.waitForFunction(() => getComputedStyle($('tape')).animationPlayState === 'paused', null, { timeout: 3000 }).then(() => p.waitForTimeout(100)).catch(() => 0)   // a moment for the browser to notice
+    const run = async () => { const a = await at(); await p.waitForTimeout(400); const z = await at(); return [(z.x - a.x) / (z.t - a.t) * 1000, z.y - a.y] }
+    o.pace = await run()
+    // well into its fourth round, every price grows a digit or two: the line must carry on from the same place
+    const was = await p.evaluate(() => { const a = $('tape').getAnimations()[0]; a.currentTime = 3.3 * a.effect.getTiming().duration; return a.effect.getComputedTiming().progress })
+    await p.evaluate(s => control.update(s), { ...full, markets: { ...full.markets, groups: full.markets.groups.map(g => ({ ...g, items: g.items.map(q => ({ ...q, price: q.price * 300 })) })) } })
+    o.jump = await p.evaluate(() => $('tape').getAnimations()[0].effect.getComputedTiming().progress) - was; await p.evaluate(s => control.update(s), full)
+    // the end of one round and the start of the next must look the same
+    o.seam = await p.evaluate(() => { const [a, b] = $('tape').children, r = $('tape').getBoundingClientRect(); return [b.getBoundingClientRect().x - a.getBoundingClientRect().x - r.width / 2, a.innerHTML === b.innerHTML] })
+    o.names = await p.evaluate(() => [...$('tape').firstElementChild.querySelectorAll('s')].map(e => e.textContent)); o.info = await p.evaluate(() => control.overviewInfo())
+    o.fade = await p.evaluate(() => getComputedStyle(document.querySelector('.tape-win')).webkitMaskImage)
+    await p.evaluate(() => control.pause(true)); await stopped(); o.paused = await run(); await p.evaluate(() => control.pause(false))
+    await p.hover('.tape-win'); await stopped(); o.hovered = await run(); await p.mouse.move(5, 5)
+    await p.evaluate(s => control.update({ ...s, markets: { at: 1, groups: [{ label: 'A', items: [{ name: 'ONE', price: 1, pct: 1 }] }] } }), full)
+    o.few = [await run(), await p.evaluate(() => $('tape').querySelectorAll('.q').length), await p.evaluate(() => getComputedStyle(document.querySelector('.tape-win')).webkitMaskImage), await p.evaluate(() => $('tape').getBoundingClientRect().x - document.querySelector('.tape-win').getBoundingClientRect().x)]
+    await p.evaluate(s => control.update(s), full); o.again = await run()
     await p.close()
   }
   process.stdout.write(JSON.stringify(out)); await b.close()
@@ -396,7 +413,7 @@ const { chromium } = require('playwright')
         out = subprocess.run(['node', '-e', script, str(test_activity.ROOT / 'ui' / 'control.html'), json.dumps({'full': cls.FULL, 'calm': {'needsLook': [], 'markets': cls.MARKETS}})],
                              capture_output=True, text=True, timeout=90, env={**os.environ, 'NODE_PATH': test_activity.NODE_PATH})
         if out.returncode: raise AssertionError(out.stderr)
-        cls.pages = json.loads(out.stdout)
+        cls.pages = json.loads(out.stdout); cls.bars = {k: cls.pages.pop(k) for k in list(cls.pages) if k.startswith('bar')}
 
     def test_orange_is_only_for_what_needs_her_eye(self):
         for name, o in self.pages.items(): self.assertEqual(sorted(o['orange']), ['health warning', 'next event'] if 'full' in name else [], name)   # one of each: a later event is not orange
@@ -442,15 +459,27 @@ const { chromium } = require('playwright')
             for panel in ('Tasks · Nothing running.', 'Approvals · Nothing waiting for your yes.', 'Today · Nothing scheduled.', 'Live Feed · Nothing yet today.'): self.assertIn(panel, o['page'])
             self.assertLess(o['heights']['Tasks'], 80); self.assertGreater(o['heights']['Transcript'], 400)   # the room goes to the conversation
 
-    def test_a_price_is_whole_or_not_there(self):
-        names = [q['name'] for g in self.MARKETS['groups'] for q in g['items']]
-        for name, o in self.pages.items():
-            self.assertEqual((o['prices'], o['pricesCut']), (len(names), 0), name)
-            for row in o['turns']: self.assertTrue(row and all(q['whole'] for q in row), (name, row))
-            rows = [[q['name'] for q in r] for r in o['turns']]; n = rows.index(rows[0], 1)   # how many turns until it starts over
-            self.assertEqual(sum(rows[:n], []), names); self.assertGreater(n, 1)   # every price gets its turn, once, in order
-            self.assertEqual(o['paused'], o['turns'][-1]); self.assertEqual(o['hovered'], o['paused'])   # hidden, or pointed at: it waits
-            self.assertEqual(o['fewer'], [{'name': 'ONE', 'whole': True}])   # fewer prices than before never leave the bar blank
+    def test_the_market_bar_runs_sideways(self):
+        """Amber, 23 Dec: "Run sideways, as before", with soft ends in place of the hard cut."""
+        names = [q['name'] for g in self.MARKETS['groups'] for q in g['items']]; self.assertEqual(len(self.bars), 3)
+        for name, o in self.bars.items():
+            for pace, drop in (o['pace'], o['again']): self.assertAlmostEqual(pace, -40, delta=6, msg=name); self.assertEqual(drop, 0, name)   # to the left, at reading pace, never up or down
+            self.assertEqual(o['names'], names, name); self.assertEqual(o['info']['prices'], len(names), name)
+            self.assertAlmostEqual(o['seam'][0], 0, delta=.5, msg=name); self.assertTrue(o['seam'][1], name)   # it comes round without a gap or a jump
+            self.assertIn('linear-gradient', o['fade'], name)
+            self.assertEqual((o['info']['tape']['copies'], o['info']['tape']['state']), (2, 'tape running'), name)   # what her Mac's picture reports
+
+    def test_new_prices_never_make_the_bar_jump(self):
+        for name, o in self.bars.items(): self.assertAlmostEqual(o['jump'], 0, delta=.02, msg=name)
+
+    def test_the_bar_waits_when_hidden_or_pointed_at(self):
+        for name, o in self.bars.items(): self.assertEqual((o['paused'], o['hovered']), ([0, 0], [0, 0]), name)
+
+    def test_a_few_prices_stand_still(self):
+        for name, o in self.bars.items(): self.assertEqual(o['few'], [[0, 0], 1, 'none', 0], name)   # nothing to run for, nothing shown twice, nothing faded
+
+    def test_no_bar_moves_when_movement_is_off(self):
+        for name, o in self.pages.items(): self.assertEqual(o['tape']['state'], 'none running', name)
 
     def test_the_reactor_is_untouched(self):
         """Amber, 22 Dec: "do not change anything with reactor". A change here needs a new yes."""

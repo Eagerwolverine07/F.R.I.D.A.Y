@@ -428,8 +428,8 @@ class PageTests(unittest.TestCase):
         for piece in ('Team sync', 'Done', 'Pasta timer', 'In 8 min', 'Daily briefing', 'Not run'): self.assertIn(piece, o['today'])
         for piece in ('Voice', 'Pandora (Deepgram)', 'class="ok"', 'Calendar', 'class="bad"'): self.assertIn(piece, o['ovHealth'])
         self.assertIn('<span class="up">▲ 0.66%</span>', o['tape']); self.assertIn('<span class="down">▼ 1.87%</span>', o['tape'])
-        self.assertIn('1.1642', o['tape']); self.assertEqual(o['tape'].count('AAPL'), 1)   # once: the bar turns to its next row instead of looping
-        self.assertIn('<b>Stocks</b><s>AAPL</s>', o['tape']); self.assertEqual((o['tape'].count('<b>Stocks</b>'), o['tape'].count('<b>Currencies</b>')), (1, 1))
+        self.assertIn('1.1642', o['tape']); self.assertEqual(o['tape'].count('AAPL'), 2)   # twice: the line comes round without a gap
+        self.assertIn('<b>Stocks</b><s>AAPL</s>', o['tape']); self.assertEqual((o['tape'].count('<b>Stocks</b>'), o['tape'].count('<b>Currencies</b>')), (2, 2))
         self.assertTrue(o['marketsAt'].startswith('Updated '))
         self.assertEqual(o['statusText'], '1 thing needs a look')   # a failed job turns the pill
         self.assertIn('Hi, boss.', o['talk']); self.assertIn('Boston · <b>41°F</b> Clear', o['wchip']); self.assertEqual(o['song'], 'Bad Habit')
@@ -584,8 +584,8 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn('["previous", "toggle", "next", "seek"].contains(action)', handler)   # nothing else is ever run
         self.assertIn('["--music", action, String(max(0, ms))]', handler)   # a jump can never be a negative number
         self.assertIn('self?.refresh()', handler)   # the panel catches up the moment Spotify answers
-        self.assertIn('body.paused .layer,body.paused .pill i{animation-play-state:paused}', PAGE)
-        self.assertIn('@media (prefers-reduced-motion:reduce){.layer,.pill i{animation:none}.tape{transition:none}}', PAGE)
+        self.assertIn('body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}', PAGE)
+        self.assertIn('@media (prefers-reduced-motion:reduce){.layer,.tape,.pill i{animation:none}', PAGE)
         allowed = r'https://(?:i\.scdn\.co|mosaic\.scdn\.co|image-cdn-(?:ak|fa)\.spotifycdn\.com)'   # album covers, named in the rule below
         self.assertNotRegex(PAGE, rf'https?://(?!www\.w3\.org|i\.scdn\.co|mosaic\.scdn\.co|image-cdn-(?:ak|fa)\.spotifycdn\.com)')   # nothing else reaches the network
         policy = re.search(r'Content-Security-Policy" content="([^"]+)"', PAGE)[1]

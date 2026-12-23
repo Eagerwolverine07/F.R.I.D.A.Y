@@ -1,6 +1,6 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-23 (news brief fix on `claude/project-thread-kup3vc`, the newest branch. Before that, 22 Dec: Control Room declutter, fixes 1 to 4 and the glass look, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs a7c2c3b = all of that, installed 22 Dec 18:33, all checks passed).
+Updated by whichever session changes it. Last updated: 2026-12-23 (market bar on `claude/project-thread-8wgzxn`, the newest branch, on top of the news brief fix `claude/project-thread-kup3vc`, which the Mac has run as 4dfbc3a since 23 Dec 13:58, all checks passed. Before that, 22 Dec: Control Room declutter, fixes 1 to 4 and the glass look, on `claude/project-thread-8wgzxn`, which is now the newest branch: it holds all of `claude/project-thread-l1uj6i` up to c5b19db. The Mac runs a7c2c3b = all of that, installed 22 Dec 18:33, all checks passed).
 
 ## One-week Whisper trial (branch `claude/project-thread-ynvsj6`, not merged; file in Downloads, not yet run)
 
@@ -22,7 +22,7 @@ and the agent's done line says how to hear it. `tests/test_read_brief.py`, 12 of
 Amber then said all wordings should do this: "get/give me/play the daily brief (ready)", "read the full briefing", "read the results from
 newsroom" are now caught by the instant path too, so they no longer start her Newsroom agent ("run newsroom" and "brief me" unchanged).
 
-## News brief read aloud, any wording (branch `claude/project-thread-kup3vc`, on top of `ynvsj6`; not merged, not installed)
+## News brief read aloud, any wording (branch `claude/project-thread-kup3vc`, on top of `ynvsj6`; not merged, installed 23 Dec 13:58)
 
 23 Dec: "make my daily brief ready" and "read my brief" got a summary. Cause, from log.jsonl: only "Brief me" (and "... briefing") ever
 reached the code that reads aloud; other wordings went to the AI. "Brief Me" still worked at 13:41 the same day. The 22 Dec fix on
@@ -78,6 +78,11 @@ by Swift with every refresh, makes panels solid when Reduce transparency is on. 
 behind it (4.5 to 1 at least) at three window sizes. The window's picture now reports `glass` and `solid`. 31 of 31 mutations caught.
 Its file, "Test F.R.I.D.A.Y Glass Look.command", replaces "Calm Look" (never run). Installed as a7c2c3b on 22 Dec, all checks passed at 1470x923. The app used 24% of one core with the
 window open against 15% before; one 8-second reading each, window size of the first unknown.
+Market bar (Amber, 23 Dec: "sliding and not like before", then chose "Run sideways, as before"): fix 4's rows that slid up every 8
+seconds are gone. The prices are one line again, running left at 40 px a second with soft fades at both ends (`tapeFill` in
+`ui/control.html`). New since the old bar: a changed price never makes the line jump, a few prices stand still, and pointing at the bar
+holds it wherever you point (the reactor's unseen corners used to cover its middle). 18 of 18 mutations caught. File: "Friday 2.2 Market
+Bar.command". Not installed yet.
 The one-week Whisper trial (`claude/project-thread-ynvsj6`, 5abf7d5) is merged in, so this branch holds both; it was merged after that install, so her Mac does not have the trial from here.
 
 
