@@ -30,7 +30,7 @@ reached the code that reads aloud; other wordings went to the AI. "Brief Me" sti
 Now `wants_brief` / `wants_news` go by the words used, not by phrases. A brief counts as today's from 5 AM. Asking again while one is
 being made no longer starts a second. A brief that fails is said aloud. A crash inside any instant answer now goes to
 tasks-problems.log (before, it silently went to the AI). `tests/test_read_brief.py`, 18 of 18 mutations caught.
-Test file: `Test F.R.I.D.A.Y News Brief.command` (project files, news-brief/). It leaves the Whisper trial setting alone.
+Installer: `Friday 2.1 News Brief.command` (project files, news-brief/). From 23 Dec Amber wants installers named "Friday 2.N <what>", counting up. It leaves the Whisper trial setting alone.
 
 ## Control Room declutter (branch `claude/project-thread-8wgzxn`, not merged; all four fixes and the glass look installed 2026-12-22 18:33, all checks passed)
 
