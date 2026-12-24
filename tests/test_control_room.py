@@ -153,7 +153,7 @@ class WiringTests(unittest.TestCase):
             self.assertIsNone(a.move_target('move it left'))   # looking at the Control Room: unclear, so the AI asks which window
             with open(os.path.join(d, 'last'), 'w') as f: f.write('Safari')
             self.assertEqual(a.move_target('move it left')[0], 'Safari')   # just moved Safari: "it" is still Safari
-        self.assertIn('what "it" is, a misheard word', a.ASK_ME)
+        self.assertIn("a wrong guess would cost something", a.ASK_ME)
 
 
 if __name__ == '__main__':

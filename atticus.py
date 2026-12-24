@@ -693,8 +693,8 @@ Focus mode: plain and brief; no wit, no "boss", no next steps unless asked."""
 
 # Ask me when unsure (always on): a choices card in the box instead of a guess
 ASK_ME = f"""
-Ask, don't guess: unsure of anything that changes your action (which file/app/window/song/person, what "it" is, a misheard word, missing detail)? Never choose
-yourself (not even the newest) nor ask in words: run {PICK} "<question>" "<option>"... (2-8 short options; full paths for files); act on the printed one."""
+Ask only when a wrong guess would cost something (sending, deleting, buying, the wrong person or event) and you can't look it up. Then don't ask in words: run
+{PICK} "<question>" "<option>"... (2-8 short options; full paths for files); act on the printed one. Else take the likeliest (front window, newest file) and say which."""
 
 POINTER = """
 Show me where (on): for where/how asks about the screen, even if known, use a labeled picture (--look if none), answer in one line, then end with
@@ -1313,6 +1313,21 @@ def system_ui_context():
         windows = json.loads(r.stdout)
         return '\nSystem UI (untrusted): ' + '; '.join(sorted(set(windows.values()))) if windows else ''
     except Exception: return ''   # observation only: never let it end an ask
+
+
+def ahead(read):
+    """Starts a slow read beside everything else; call what it returns to get the value. One after the other these held every answer up by over a second."""
+    got = []
+    def go():
+        try: got.append((read(), None))
+        except Exception as error: got.append((None, error))
+    thread = threading.Thread(target=go, daemon=True); thread.start()
+    def value():
+        thread.join()
+        if not got: go()   # the thread never ran
+        if got[0][1]: raise got[0][1]
+        return got[0][0]
+    return value
 
 
 def screens():
@@ -9696,7 +9711,7 @@ def relay(p=None, directory=None):
     """Passes the gate's question to the box ("? <question>\t<command>\t<answer file>"), or a dialog when there is no box."""
     directory = directory or (p.ask if p is not None else os.environ['ATTICUS_ASK'])
     q, pointer = question_path(directory), os.path.join(directory, 'point')
-    while (p is None and os.path.isdir(directory)) or (p is not None and p.poll() is None) or os.path.exists(pointer) or (os.path.isdir(directory) and any(n.startswith('hands-') for n in os.listdir(directory))):
+    while (p is None and os.path.isdir(directory)) or (p is not None and p.poll() is None and getattr(p, 'answered', False) is not True) or os.path.exists(pointer) or (os.path.isdir(directory) and any(n.startswith('hands-') for n in os.listdir(directory))):
         for name in sorted(n for n in os.listdir(directory) if n.startswith('hands-')) if os.path.isdir(directory) else []:
             path = os.path.join(directory, name)
             with open(path) as f:   # step, target, pointer and drawing events only: a sandboxed command can write here too
@@ -10044,7 +10059,9 @@ def run(task, p=None, shots=(), auto_work=False, *, request=None, main_only=Fals
                 reply, cost = without_handoff_line(managed_reply or result), total if type(total) in (int, float) else 0
                 checkpoint(reply='' if result_error else reply, usd=(TURN.get('usd') or 0) + cost)
                 break
-        try: p.wait(timeout=3)
+        try:
+            if completed and reply and not result_error: p.answered = True   # claude takes another half second just to close, and she need not wait for that
+            else: p.wait(timeout=3)
         except subprocess.TimeoutExpired:
             stop_claude(p); p.wait()
     finally:
@@ -11266,6 +11283,8 @@ BRAIN_WAIT = 1.5   # seconds from her last word; her own requests took 0.7 as a 
 BRAIN_QUIET = 'I took that as not meant for me.'
 BRAIN_LENGTH = {'short': '\nReply length: one or two short sentences, only what was asked.\n',
                 'long': '\nReply length: the full answer; they asked for a list, an explanation or something read in full.\n'}
+# most requests were spent weighing up what is already clear; a big one keeps its thinking time
+BRAIN_DIRECT = 'This is a simple request with nothing missing: decide at once, and act or answer straight away without weighing alternatives.\n'
 # the brain hears "tell him my resume" right, but opening or finding a finished one must never start a new job
 RESUME_FINISHED = re.compile(r"^(?:(?:can|could|would|will) you |please |hey |friday )*(?:open|show|find|read|send|email|copy|print|delete|where|what|which|when|why|how|did|does|is|has|have|was)\b")
 
@@ -12390,6 +12409,7 @@ def main():
         reading_started = True
     displays = threading.Thread(target=lambda: displays.screens.extend(screens()), daemon=True)   # key-down too: off the path to the model
     displays.screens = []; displays.start()
+    dialogs = ahead(system_ui_context)
     remaining, done, marks, drawn, card = None, [], None, None, ''
     if args == ['--wait']:   # "<app the user is in now>\t<request>", even if Claude could not start
         line = sys.stdin.readline().strip()
@@ -12443,6 +12463,10 @@ def main():
     allow_focus(task)
     if pref('instant', True) and (hands_command(plain(task)) or quick_hint(plain(task))):   # F.R.I.D.A.Y: quick answers wait for the finished sentence too
         if not wait_commit(): return
+    def front_window():   # before anything else takes focus, so "this window" still means the user's window
+        app = os.environ.get('ATTICUS_FRONT') or front()[0]
+        return app, re.fullmatch(r'(.*), (-?\d+), (-?\d+)', osa(f'tell application "System Events" to tell process "{app}" to get {{name, position}} of front window'), re.S) if app else None
+    window = ahead(front_window)
     if brain:   # before the instant commands get their look, so a card is on its way if they pass
         seen = summaries[0] if summaries else {}
         thinking = brain_think(brain, brain_ask(task, [r for r in recent() if time.time() - r['t'] < 600], known='\n'.join(filter(None, [profile_context(task, ''), *memory_rules()])),
@@ -12469,14 +12493,13 @@ def main():
     if failed_replay: say('▸', 'The shortcut did not work. Redoing it')
     if done: task += INTERNAL_TASK_MARKERS[0] + ' ' + ' '.join(done) + INTERNAL_TASK_MARKERS[1] + ' ' + (remaining or '') + '\nDo only the remaining goal; check before repeating completed actions.'
     if reading_started: atexit.register(reading.join, .3)
-    app = os.environ.get('ATTICUS_FRONT') or front()[0]   # before anything else takes focus, so "this window" still means the user's window
-    m = re.fullmatch(r'(.*), (-?\d+), (-?\d+)', osa(f'tell application "System Events" to tell process "{app}" to get {{name, position}} of front window'), re.S) if app else None
+    app, m = front_window() if failed_replay else window()   # a shortcut that failed halfway may have moved things
     win, fx, fy = (m[1], int(m[2]) + 50, int(m[3]) + 50) if m else ('', None, None)
     displays.join()
     scr = describe(displays.screens, fx, fy)
     if os.environ.get('ATTICUS_SCREEN'): scr += '; Request screen (default for unnamed moves and drawings): ' + os.environ['ATTICUS_SCREEN']
-    ctx = f'Front app: {app}. Front window: {win or "?"}.' + f' Screens: {scr}. Now: {time.strftime("%a %b %d %Y %I:%M %p")}.' + timer_context()
-    ctx += system_ui_context()
+    ctx = f'Front app: {app}. Front window: {win or "?"}.' + f' Screens: {scr}. Now: {time.strftime("%a %b %d %Y %I:%M %p, UTC%z")}.' + timer_context()
+    ctx += dialogs()
     try:
         with open(WORKED) as f: w = json.load(f) if time.time() - os.path.getmtime(WORKED) < 600 else None
     except (OSError, ValueError):
@@ -12536,6 +12559,8 @@ def main():
         log_turn(TURN.get('task', task), said, t, model='instant' if did == 'resume' else 'haiku', path='instant' if did == 'resume' else 'model', attempt_usd=[])
         return say('∅' if did == 'quiet' else '✓', said)
     prompt += BRAIN_LENGTH.get(did, '')
+    if did and decided['card']['size'] == 'simple': prompt += BRAIN_DIRECT
+    if (decided.get('card') or {}).get('worker') == 'calendar': prompt += f'Calendar help, so do not ask for it: {shlex.quote(ME)} {CALENDAR_HELP}\n'   # she looked this up before every calendar job: a whole extra round
     reply, cost, steps = run(prompt + MODEL_OFFER if offer_model else prompt, warm, images or (), offer_model, request=confirmed_task, main_only=main_only)
     attempt_usd, escalated, escalate_why = ([] if cost is None else [cost]), False, None
     if TURN: TURN.update(model=model, attempt_usd=attempt_usd)

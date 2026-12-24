@@ -1,5 +1,5 @@
 """The brain may only change an ask when it is sure and in time; otherwise the ask goes exactly as it did without it."""
-import json, os, sys, time, unittest
+import json, os, subprocess, sys, time, unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -115,7 +115,7 @@ class Written(unittest.TestCase):
 
 class WholeAsk(unittest.TestCase):
     """main() itself, as the app runs it, with only the two Claudes replaced."""
-    def ask(self, got, task='play her songs', turns=None, spoken=True, more=None, commit=True, resume='On it.'):
+    def ask(self, got, task='play her songs', turns=None, spoken=True, more=None, commit=True, resume='On it.', **others):
         self.dir = scratch_dir(self); turns = [{'t': time.time() - 900, 'q': 'an old one', 'a': 'Yes.'}, {'t': time.time(), 'q': 'who is she', 'a': 'A singer.'}] if turns is None else turns
         prompts, sent = [], []
         def run(prompt, *a, **k): prompts.append(prompt); return 'Done.', 0, []
@@ -128,7 +128,7 @@ class WholeAsk(unittest.TestCase):
         fakes = dict(run=run, fast=MagicMock(return_value=None, failed=None), osa=MagicMock(return_value=''), ping=MagicMock(), front=lambda: ('', ''), recent=lambda: turns, licensed=lambda: True,
                      screens=lambda *a: [], describe=lambda *a: '', start_ai=lambda *a: warm, stop_claude=MagicMock(), tool_help=lambda *a, **k: '', relay=lambda *a: None,
                      window_summary=lambda *a: {'app': 'Chrome', 'window': 'Box careers', 'text': 'x'}, pref=lambda k, d=None: d, brain_start=lambda: MagicMock(), brain_decide=decide,
-                     remember_turn=MagicMock(return_value=None), quick_resume=MagicMock(return_value=resume))
+                     remember_turn=MagicMock(return_value=None), quick_resume=MagicMock(return_value=resume)); fakes.update(others)
         os.environ['ATTICUS_COMMIT'] = str(self.dir / 'commit'); self.addCleanup(os.environ.pop, 'ATTICUS_COMMIT', None)
         if commit: (self.dir / 'commit').touch()
         line = json.dumps({'front': 'Chrome', 'task': task, 'spoken': spoken, **(more or {})}) + '\n'
@@ -144,6 +144,27 @@ class WholeAsk(unittest.TestCase):
             out, prompts, rows = self.ask({'card': card(reply=length), 'why': ''})
             self.assertIn('✓ Done.', out); self.assertIn(atticus.BRAIN_LENGTH[length], prompts[0]); self.assertEqual([r['did'] for r in rows], [length])
         self.assertIn('They said: who is she', self.sent[0]); self.assertNotIn('an old one', self.sent[0]); self.assertIn('App: Chrome.', self.sent[0]); self.assertIn('play her songs', self.sent[0])
+
+    def test_simple_is_answered_directly_and_a_big_one_keeps_its_thinking_time(self):
+        _, prompts, _ = self.ask({'card': card(), 'why': ''}); self.assertIn(atticus.BRAIN_DIRECT, prompts[0]); self.assertNotIn('Calendar help', prompts[0])
+        _, prompts, _ = self.ask({'card': card(size='big', worker='calendar'), 'why': ''}); self.assertNotIn(atticus.BRAIN_DIRECT, prompts[0])
+        self.assertIn(atticus.CALENDAR_HELP, prompts[0])   # looked up in a round of its own before every calendar job until now
+        for got in ({'card': None, 'why': 'late'}, {'card': card(sure=False), 'why': ''}): self.assertNotIn(atticus.BRAIN_DIRECT, self.ask(got)[1][0])
+
+    def test_slow_looks_at_the_mac_do_not_wait_for_each_other(self):
+        at = {}
+        def slow(name, value):
+            def look(*a, **k): at.setdefault(name, time.monotonic()); time.sleep(.3); at.setdefault(name + ' end', time.monotonic()); return value
+            return look
+        _, prompts, _ = self.ask({'card': card(), 'why': ''}, osa=slow('window', 'Inbox, 10, 20'), system_ui_context=slow('dialogs', ' DIALOG'), fast=MagicMock(side_effect=slow('instant', None), failed=None))
+        for name in ('window', 'dialogs'): self.assertLess(at[name], at['instant end'], name)
+        self.assertIn('Front app: Chrome. Front window: Inbox.', prompts[0]); self.assertIn(' DIALOG', prompts[0])
+
+    def test_a_shortcut_that_failed_halfway_has_the_window_read_again(self):
+        titles = iter(['Before, 1, 2', 'After, 1, 2'])
+        def replay(*a, **k): time.sleep(.1)   # it runs after the first look
+        _, prompts, _ = self.ask({'card': card(), 'why': ''}, osa=lambda *a, **k: next(titles, 'After, 1, 2'), fast=MagicMock(side_effect=replay, failed={'key': 'x'}))
+        self.assertIn('Front window: After.', prompts[0])
 
     def test_no_card_means_the_ask_as_it_always_was(self):
         for got in ({'card': None, 'why': 'late'}, {'card': card(sure=False, worker='unclear'), 'why': ''}, RuntimeError('boom')):
@@ -187,6 +208,23 @@ class Speed(unittest.TestCase):
 
     def test_noticeably_slower_or_missing_cards_fail(self):
         self.assertEqual([self.go(.6), self.go(1.1), self.go(.6, cards=3), self.go(.6, cards=0)], [0, 1, 1, 1])
+
+
+class Ahead(unittest.TestCase):
+    def test_value_error_and_a_thread_that_never_ran(self):
+        self.assertEqual(atticus.ahead(lambda: 7)(), 7)
+        with self.assertRaises(OSError): atticus.ahead(MagicMock(side_effect=OSError()))()
+        with patch.object(atticus.threading, 'Thread'): self.assertEqual(atticus.ahead(lambda: 7)(), 7)
+
+    def test_the_answer_does_not_wait_for_claude_to_close(self):
+        folder = scratch_dir(self); claude = folder / 'claude'
+        claude.write_text(f'#!{sys.executable}\nimport sys,json,time\nsys.stdin.readline()\nprint(json.dumps({{"type":"result","result":"Paris.","is_error":False,"total_cost_usd":0}}),flush=True)\ntime.sleep(2)\n'); claude.chmod(0o755)
+        ask = folder / 'ask'; ask.mkdir()
+        with patch.dict(os.environ, {'ATTICUS_CLAUDE': str(claude), 'ATTICUS_ASK': str(ask)}), patch.object(atticus, 'client', return_value='claude'):
+            real = subprocess.Popen   # the tests' own guard refuses programs in the temp folder
+            with patch.object(atticus.subprocess, 'Popen', lambda args, **k: real([sys.executable, *args], **k)): p = atticus.start_claude()
+            self.addCleanup(atticus.stop_claude, p); self.addCleanup(p.stdout.close); start = time.monotonic(); reply, _, _ = atticus.run('capital of France', p)
+        self.assertEqual((reply, atticus.run.ok), ('Paris.', True)); self.assertLess(time.monotonic() - start, 1.2)
 
 
 class Wiring(unittest.TestCase):

@@ -7,6 +7,18 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.14: thinking answers start sooner (branch `claude/project-thread-txljh5`, on top of 2.13; not merged, not yet installed)
+
+Her log (58 asks since 9 Dec) showed about 9 s for an answer that needs a tool: 1 to 2.6 s of reading the Mac before the model started, about 2 s per model
+turn, half a second waiting for claude to close, and 11 asks held up by a "which one?" card. Changes:
+- `ahead()` reads the front window and open dialogs beside everything else instead of one after the other. A shortcut that failed halfway has the window read again.
+- `run()` returns once a good result is in (`p.answered`); it still waits for claude's exit code when there is no answer or an error.
+- `ASK_ME` asks only when a wrong guess would cost something; otherwise she takes the likeliest and says which. Approvals are unchanged.
+- `BRAIN_DIRECT` (simple, sure cards only) tells the model not to weigh alternatives. Haiku's thinking cannot be switched off; only wording shortens it.
+- A calendar card brings `CALENDAR_HELP` along, which she looked up in a round of its own before every calendar job. `Now:` carries the UTC offset for the same reason.
+Measured here, real Haiku: 50 made-up asks, first turn 1.98 to 1.71 s, needless choice cards 4 to 0. Whole worker with stand-in Mac delays: first words 2.8 to 2.2 s.
+Not addressed: "Reading the window" on the Mac takes 4 to 5.5 s (AX, then OCR). The installer runs the tests before installing.
+
 ## Friday 2.13: the brain is switched on (branch `claude/project-thread-txljh5`, with the reactor move merged in; not merged; installed 24 Dec 14:49, 01b9d28)
 
 On the Mac: worker 247 of 256, needless questions 1, first words 1.8 s with the brain and 2.0 s without. Its last step (automated tests) froze: `main()` moves
