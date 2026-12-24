@@ -21,9 +21,12 @@ class CalendarTests(unittest.TestCase):
                           end='2026-10-19T16:30:00-07:00', calendar='Personal', calendarID='cal', writable=True, allDay=False)
         self.calls = []
         self.events = [self.event]
-        def backend(data):
+        self.changed = []
+        def backend(data, timeout=20):   # calls: what the ask did; the look back afterwards goes to self.checks
+            if timeout == atticus.CHECK_SECS: self.checks.append(data); return {'events': self.changed}
             self.calls.append(data)
             return {'events': self.events} if data['action'] == 'list' else {'saved': True}
+        self.checks = []; sleep = patch.object(atticus.time, 'sleep'); sleep.start(); self.addCleanup(sleep.stop)
         self.backend = patch.object(atticus, 'calendar_backend', side_effect=backend)
         self.backend.start(); self.addCleanup(self.backend.stop)
         self.data = dict(action='move', query='Dentist', **{'from': '2026-10-19T00:00:00-07:00', 'to': '2026-10-20T00:00:00-07:00'},

@@ -7,6 +7,24 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.17: she checks before saying "done" (branch `claude/project-thread-txljh5`, on top of 2.16; not merged, in her Downloads, not run yet)
+
+Step 5 of 7, first part (2.18 = Done notes). No change to Atticus.swift. In the section "Step 5" of atticus.py, right above `calendar_backend()`:
+- Before a calendar add or move, `calendar_doubt()` compares the start with the day and clock time in her own words. A mismatch means nothing is changed: the tool
+  tells the model what does not fit, and `"sure":"yes"` overrules it. "Tomorrow" said between midnight and 5 AM is asked, never picked (it was once put a day too late).
+  Not for agents: their request is the whole goal. It is deliberately quiet: "before", "every", time zones and days named in the title are left alone.
+- After an add, move or delete, `calendar_check()` reads the calendar back in the same tool call (3 s limit, one second look after 0.4 s) and compares title, start and end.
+  Not by id: syncing can give a new event another one. A save that timed out is looked up too, instead of being tried twice.
+- Each check leaves a line in the ask's `checks.jsonl`. `check_results()` in `main()` adds "I couldn't confirm ..., so please check." whatever the model wrote, also for a
+  reminder made with AppleScript (looked up in Reminders) and for a file named in the answer that is not there or is empty. All confirmed: the log's outcome is `done`, no longer `unverified`.
+- Big jobs: `Agents.check_big()` holds the answer against the request with one Haiku call (`big_missing()`, 2 to 3 s, in the background). A gap goes back to the agent
+  once; one that stays is the first sentence she says. Words added to a running job are not checked: they are only a piece of the request.
+Measured with real Claude: a calendar add took 5.1 s before and after. Her 16 logged calendar asks replayed: the one wrong day caught, no false alarm. Answers with
+something cut out: 38 of 38 caught; good answers sent back: 0 of 38 (a fifth answer did leave out the word "quiet" and was sent back for it, 6 of 6).
+A first wording that asked for "what is missing" sent back half of the good ones: keep the list of points in `CHECK_SYSTEM`.
+`tools/check_speed.py` measures the calendar read on her Mac (at most 1 s) and tries both checks; it never changes the calendar.
+Known limits: an event wrongly placed for a reason not in her words (such as on the screen) is not caught; "December 28 to 30" as separate days costs one extra step.
+
 ## Friday 2.16: big jobs are planned and split (branch `claude/project-thread-txljh5`, on top of 2.15; not merged, installed 24 Dec 16:53, 751df3b, all checks passed)
 
 Step 4 of 7, second part. When the brain's card says "big", `brain_big()` sends the ask to one background "lead" agent (Sonnet) instead of the Haiku main ask:
