@@ -7,6 +7,11 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.8: her own words (24 Dec, not yet run)
+Words found misheard in past requests go into the Dictation dictionary (`dictateWords` in settings.json), which the app already puts first in
+its hint words. No app change, so 5d01080 stays installed; the words stay on the Mac, out of this public repo. tools/voice_benchmark.py now
+compares the hint list with and without new words, from a plan file that the .command carries. Saved only if no worse.
+
 ## Friday 2.7: the "tailor" fix, benchmarked (installed 23 Dec 23:26, 5d01080)
 2.6 ran on her Mac with her voice, 10 sentences: Apple 89% of words and 10 of 13 names, 0.4 s; Turbo 98%, 13 of 13, 1.7 s; base.en 91%,
 12 of 13, 0.2 s. Hearing stays base.en. It heard "tailor my resume" as "tell him I resume", so "tailor my resume", Grafana and AlphaSense
