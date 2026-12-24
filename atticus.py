@@ -11215,13 +11215,13 @@ BRAIN_WORKERS = {
     'calendar': 'reading, adding, moving or removing events and reminders at a date and time',
     'timer': 'a timer or an alarm for a little while from now',
     'music': 'playing, pausing or finding music, artists and playlists, and what is playing',
-    'mac': 'this computer: opening and arranging apps and windows, finding files, email, clicking and typing',
-    'screen': 'looking at what is on the screen: reading it, copying from it, or watching it and saying when something finishes',
+    'mac': 'this computer: opening and arranging apps and windows, finding files, email and messages, taking a screenshot, clicking, typing and filling in forms',
+    'screen': 'looking at what is on the screen: reading it, copying from it, answering questions about what they have open or are writing, or watching it and saying when something finishes or someone replies',
     'news': 'the Newsroom agent and its daily brief: running it, opening it, reading it out',
-    'resume': 'tailoring the resume to a job description',
-    'agents': 'creating, changing or scheduling saved agents (what Newsroom covers and how long it is, too), and how a running or finished agent job is doing',
-    'friday': 'the assistant itself: her voice, abilities, settings, keys and connections, her mistakes, and rules to remember from now on',
-    'unclear': 'no request can be made out: background talk, a cut-off sentence, stray words',
+    'resume': 'tailoring the resume to a job, and only when they ask for a resume',
+    'agents': 'looking after saved and running agents, never doing a job: creating, changing or scheduling saved agents (what Newsroom covers and how long it is, too), and how a running or finished agent job is doing',
+    'friday': 'the assistant itself: her voice, abilities, settings, keys and connections, complaints that she did the wrong thing, and rules to remember from now on',
+    'unclear': 'nothing is asked of Friday: a television or video, talk with someone else in the room, a cut-off sentence, stray words',
 }
 DECIDE_SYSTEM = """You are the deciding step of Friday, a voice assistant on a Mac. You never do the task or answer it. You read one request and \
 return one card that says who should handle it.
@@ -11236,7 +11236,7 @@ Workers:
 Return only this JSON, on one line:
 {"want": "what they want, at most 10 words", "worker": "one name from the list", "size": "simple or big", "reply": "short or long", "sure": true or false}
 
-worker: the one that does the main part.
+worker: the one that does the main part. A big goal goes to the worker its main part needs, never to agents, which only looks after agents themselves.
 size: "big" only when the goal needs several workers or steps that build on each other and is worth planning first. One action, one \
 question, or one saved agent is "simple".
 reply: "short" (one or two sentences) for actions, single facts, yes or no, and anything unclear. "long" only when they asked for a \

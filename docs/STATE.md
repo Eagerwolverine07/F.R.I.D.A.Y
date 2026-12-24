@@ -16,6 +16,11 @@ Nothing reads the card yet, so Friday acts exactly as before. Off switch: Settin
 - No Sonnet for unsure cards: Haiku was unsure on 96 of 276, and Sonnet on 60 of them raised the right worker only from 96% to 97% for 1.5 s each.
 - The practice brain does not see her facts and rules, only the ask and the two turns before.
 - `tests/__init__.py` switches practice off for every other test, or each would start a real Claude.
+- 24 Dec, after the install (in the branch, not on her Mac): Amber asked for a bigger test, so `brain_labels.json` has 199 made-up requests across
+  all workers. The new ones scored lower than her real ones: 89% right worker. Instructions were changed on one half (`BRAIN_WORKERS`: agents never
+  do a job; screen, mac, unclear sharper), then checked once on the held-back half: 89 to 93 of 100. Of the 81 it was sure of, 79 right.
+  So: when unsure, act as today. "This" asks fail for lack of context: give the brain the front app and window title when it is switched on.
+  Not yet re-run on her past requests with the new wording: do that before switching on.
 Next: after about 30 asks, compare decisions.jsonl with what happened, then let the card decide reply length and worker, and count corrections.
 
 ## Friday 2.10: would the brain decide right? (same branch `claude/project-thread-txljh5`; installs nothing; run 24 Dec 01:38, cleared the bar)
