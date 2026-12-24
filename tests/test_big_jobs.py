@@ -117,6 +117,7 @@ class TheLead(unittest.TestCase):
     def test_one_word_after_a_minute_and_only_when_she_may_speak(self):
         row = self.prepare(big=True); small = self.prepare()
         for r in (row, small): self.manager.start(r['id'])
+        self.until(lambda: row.get('sources') and small.get('sources'))   # the stand-in agent has sent all it will: its own plan must not land on top of this one
         row.update(plan=['a', 'b'], completed=1); said = lambda: [e['line'] for e in self.events if e['event'] == 'say']
         self.manager.box = {}; self.manager.tick(); self.assertEqual(said(), [])
         for r in (row, small): r['started'] -= 61
