@@ -7,6 +7,12 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+
+## The reactor moved to the top of its column (branch `claude/project-thread-8wgzxn`, on top of txljh5 aa4d05b; not merged, not yet installed)
+
+Amber, 24 Dec: "move the heart of friday up, leave the space below, we will figure out later". Only `.center` changed: same size, look and
+movement, now level with the panels beside it. The warm glow behind it moved up 5% too, or the small hint line was too faint to read against it. The space under it is kept free on purpose. Installer: `Friday 2.12 Reactor Up.command`.
+
 ## Friday 2.11: the brain practises (same branch `claude/project-thread-txljh5`; not merged; not yet run on the Mac)
 
 Step 3 of 7, first part. After every ask that needed Claude, `brain_practice` (called by `route_log`) starts `--decide` as its own process, which
