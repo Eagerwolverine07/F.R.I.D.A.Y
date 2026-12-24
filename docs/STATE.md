@@ -7,7 +7,7 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.11: the brain practises (same branch `claude/project-thread-txljh5`; not merged; not yet run on the Mac)
+## Friday 2.11: the brain practises (same branch `claude/project-thread-txljh5`; not merged; installed 24 Dec 12:22, aa4d05b, all checks passed)
 
 Step 3 of 7, first part. After every ask that needed Claude, `brain_practice` (called by `route_log`) starts `--decide` as its own process, which
 writes the brain's card to `~/.config/atticus/decisions.jsonl` beside the ask id, route and outcome (words and reply: same id in log.jsonl).
