@@ -7,7 +7,7 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.10: would the brain decide right? (same branch `claude/project-thread-txljh5`; installs nothing; not yet run on the Mac)
+## Friday 2.10: would the brain decide right? (same branch `claude/project-thread-txljh5`; installs nothing; run 24 Dec 01:38, cleared the bar)
 
 Step 2 of 7. `tools/brain_test.py` holds the worker list and the deciding prompt (step 3 moves them into atticus.py) and replays 256 different past
 requests from her log.jsonl, plus 20 made-up ones for big goals and workers she rarely uses. Haiku first, Sonnet only for cards marked unsure.
@@ -15,6 +15,8 @@ No tools, so nothing is carried out. `tools/brain_labels.json` holds the right a
 - The bar was set before the first run (`BAR`). A run cut short by the plan's limit keeps its answers in `~/.config/atticus/brain-test-*.jsonl`.
 - Finding: Haiku's card is whole about 0.6 s after asking (measured here, not on the Mac), but `claude` prints its result line 1.4 s later.
   Step 3 must act on the stream's `message_stop`, not on the result.
+- Result on her Mac, Haiku with Sonnet for unsure cards: right worker 97% (269 of 276), reply length 98%, noise left alone 20 of 21, no real request
+  taken for noise, big goals 12 of 12. Adds 0.7 s usually, 1.8 s at worst; Sonnet adds 1.5 s more. $0.25 at list price for the whole run.
 - Reflex asks are left out: they never reach the brain. The right answers were marked by Claude, several allowed where more than one is fair.
 `tests/test_brain_test.py`, 36 of 37 mutations caught; the one left is a flush that only matters if the Mac loses power.
 
