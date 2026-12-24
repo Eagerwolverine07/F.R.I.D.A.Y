@@ -7,6 +7,11 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.6: voice test (24 Dec, not yet run)
+2.5 ran and passed on her Mac: base.en 0.1 s and 8 of 9 key words, Turbo 1.7 s and 9 of 9 (Mac voice). Hearing is now base.en (ada0393).
+2.6 (tools/voice_benchmark.*) has her read 10 sentences and scores Apple, Turbo and base.en on the recordings, which stay on the Mac.
+It installs and switches nothing.
+
 ## Friday 2.5: try Whisper base.en (24 Dec, not yet run)
 Turbo took 3.4 to 3.7 s for every pass on her M2 whatever the audio length, and live words from 0.4 s of audio invented text. 2.5 (on
 branch ynvsj6, on top of 8wgzxn 2d000cd; needs 2.4 run first) adds base.en, holds live words until 1 s of audio, compares base.en
