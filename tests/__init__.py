@@ -69,3 +69,6 @@ def _one_ask(*a, **k):
             shutil.rmtree(state, True)
         os.environ.clear(); os.environ.update(env)
 atticus.main = _one_ask
+
+# The brain practises after every ask by starting a real Claude; a test that runs an ask must not. tests/test_brain.py takes the real one.
+brain_practice, atticus.brain_practice = atticus.brain_practice, lambda *a: None

@@ -7,6 +7,17 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.11: the brain practises (same branch `claude/project-thread-txljh5`; not merged; not yet run on the Mac)
+
+Step 3 of 7, first part. After every ask that needed Claude, `brain_practice` (called by `route_log`) starts `--decide` as its own process, which
+writes the brain's card to `~/.config/atticus/decisions.jsonl` beside the ask id, route and outcome (words and reply: same id in log.jsonl).
+Nothing reads the card yet, so Friday acts exactly as before. Off switch: Settings, Memory, "Brain practice" (`brain`).
+- The deciding step (`BRAIN_WORKERS`, `DECIDE_SYSTEM`, `brain_decide`) lives in atticus.py; `tools/brain_test.py` tests that same code.
+- No Sonnet for unsure cards: Haiku was unsure on 96 of 276, and Sonnet on 60 of them raised the right worker only from 96% to 97% for 1.5 s each.
+- The practice brain does not see her facts and rules, only the ask and the two turns before.
+- `tests/__init__.py` switches practice off for every other test, or each would start a real Claude.
+Next: after about 30 asks, compare decisions.jsonl with what happened, then let the card decide reply length and worker, and count corrections.
+
 ## Friday 2.10: would the brain decide right? (same branch `claude/project-thread-txljh5`; installs nothing; run 24 Dec 01:38, cleared the bar)
 
 Step 2 of 7. `tools/brain_test.py` holds the worker list and the deciding prompt (step 3 moves them into atticus.py) and replays 256 different past
