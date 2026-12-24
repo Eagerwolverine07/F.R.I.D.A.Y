@@ -7,7 +7,10 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.13: the brain is switched on (branch `claude/project-thread-txljh5`, with the reactor move merged in; not merged; not yet run on the Mac)
+## Friday 2.13: the brain is switched on (branch `claude/project-thread-txljh5`, with the reactor move merged in; not merged; installed 24 Dec 14:49, 01b9d28)
+
+On the Mac: worker 247 of 256, needless questions 1, first words 1.8 s with the brain and 2.0 s without. Its last step (automated tests) froze: `main()` moves
+itself out of Terminal's foreground, and the new tests ran it inside the test program, which macOS then paused. Only the tests were wrong; fixed after the install.
 
 Step 3 of 7, second part. `brain_start` starts a second Claude (Haiku, no tools) at key-down beside the usual one; `brain_think` gives it the words,
 two earlier turns, the front window and known facts; `brain_wait` takes the card, at most `BRAIN_WAIT` seconds after her words; `brain_move` turns it into

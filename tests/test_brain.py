@@ -133,7 +133,7 @@ class WholeAsk(unittest.TestCase):
         if commit: (self.dir / 'commit').touch()
         line = json.dumps({'front': 'Chrome', 'task': task, 'spoken': spoken, **(more or {})}) + '\n'
         with patch.object(sys, 'argv', ['atticus.py', '--wait']), patch.object(sys, 'stdin', StringIO(line)), redirect_stdout(StringIO()) as out, patch.multiple(atticus, **fakes), \
-                patch.object(atticus, 'wait_commit', return_value=commit):
+                patch.object(atticus, 'wait_commit', return_value=commit), patch.object(atticus.os, 'setpgrp'), patch.object(atticus.signal, 'signal'):   # else a test run in a Terminal window leaves its foreground and freezes for good
             atticus.main()
         self.sent, self.fakes = sent, fakes
         rows = [json.loads(l) for l in (self.dir / 'decisions.jsonl').read_text().splitlines()] if (self.dir / 'decisions.jsonl').exists() else []
