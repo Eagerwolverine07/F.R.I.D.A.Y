@@ -1,11 +1,24 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-23.
+Updated by whichever session changes it. Last updated: 2026-12-24.
 
 **Now:** on 2026-12-23 Amber asked to merge everything finished, so main holds all work up to fe2defe (`claude/project-thread-8wgzxn`), which is
 exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14:15, and both file checksums match. Base new work on main.
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
+
+## Friday 2.9: her memory works, as plain notes (branch `claude/project-thread-txljh5`, on top of ynvsj6 b2d3c7b; not merged; not yet run on the Mac)
+
+24 Dec: step 1 of 7 of Friday's brain (project files, brain-map/build-plan.html). Facts and rules moved from `me.json` and `memory.md` to notes
+in `~/Friday Memory/You/`: `About me.md` and `Rules.md` (`ME_FILE`, `MEMORY`; under ATTICUS_DIR in tests). The old files move in at the first
+read and stay as `*.backup`. The notes are the only copy; the app (`profileName`, `aboutMe` in Atticus.swift) reads the same one.
+- Finding: `profile_context` sends everything she was told while it is under 4000 characters. Matching labels missed "play unc music" for the note
+  "playlist alias". Contact details, places and Mac imports are only named until a label matches. Passwords and the like are never sent.
+- Name: "Amber" was filed as "basic", so nothing found it. `_label_name` files a bare name in Basics as the name.
+- Replacing: labels with one true value (`ONE_VALUE`, answer preferences) keep only the newest. For the rest, `--me add` and `--remember` show the AI
+  the older look-alikes, since code cannot tell a change from an addition.
+- Hand edits: saving changes only the lines that changed. A note that cannot be read is logged and never saved over.
+`tests/test_memory_notes.py`, 47 of 47 mutations caught. Next: step 2, testing the deciding brain on her 356 past asks.
 
 ## Friday 2.8: her own words (run 23 Dec 23:46, saved)
 Words found misheard in past requests go into the Dictation dictionary (`dictateWords` in settings.json), which the app already puts first in

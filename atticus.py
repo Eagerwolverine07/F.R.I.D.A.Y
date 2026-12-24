@@ -39,7 +39,8 @@ DIR = os.environ.get('ATTICUS_DIR') or os.path.join(HOME, '.config/atticus')   #
 ME = os.path.abspath(__file__)   # inside Atticus.app once built, so the AI's helper commands point here
 PLACE, LOOK, SEARCH, READ, SHOW, REMEMBER, FORGET, TYPE, PLAY, QUEUE, ABOUT, SHORTCUT, FRONT, WATCH, PICK, SET, WEB, HISTORY, HANDS, WINDOW, ROUTINE = (shlex.quote(ME) + f' --{c}' for c in ('place', 'look', 'search', 'read', 'show', 'remember', 'forget', 'type', 'play', 'queue', 'me add', 'shortcut', 'front', 'watch', 'pick', 'set', 'web', 'history', 'hands', 'window', 'routine'))
 DRAW = shlex.quote(ME) + " --draw"
-MEMORY, RECENT = os.path.join(DIR, 'memory.md'), os.path.join(DIR, 'recent.jsonl')
+NOTES = os.path.join(DIR, 'Friday Memory') if os.environ.get('ATTICUS_DIR') else os.path.join(HOME, 'Friday Memory')   # plain notes she can open, edit or point Obsidian at; the home folder, because macOS guards Documents
+MEMORY, RECENT = os.path.join(NOTES, 'You', 'Rules.md'), os.path.join(DIR, 'recent.jsonl')
 PREFS = os.path.join(DIR, 'settings.json')   # written by the Settings window
 # $5 once, sold on Gumroad. shortcut: the source is public, so a coder can delete this check; fine for a $5 app.
 GUMROAD_PRODUCT = ''   # Gumroad product ID (4o1C13Q132kPu-TW7b-sAA== when sales start); empty = free
@@ -60,13 +61,59 @@ except OSError:
 
 # About the user. Only a short name/answer-style line is always sent; category facts are attached when their
 # labels match the request or visible form. One writer: this file's --me commands.
-ME_FILE = os.path.join(DIR, 'me.json')
+ME_FILE = os.path.join(NOTES, 'You', 'About me.md')
 CATEGORIES = {
     'basics': 'Basics', 'contact': 'Contact', 'places': 'Places', 'school_work': 'School & work',
     'links': 'Links & handles', 'preferences': 'Preferences', 'people': 'People', 'notes': 'Notes',
 }
 SOURCES = ('you', 'contacts', 'mail', 'learned')
+ONE_VALUE = {'name', 'nickname', 'birthday', 'age', 'pronouns', 'city', 'time zone', 'timezone', 'home address', 'job title', 'current job', 'employer', 'school'}
 SENSITIVE = re.compile(r'\b(ssn|social security|credit card|debit card|card number|cvv|password|passcode|pin|health|medical|money|income|salary|bank|routing)\b', re.I)
+
+
+def read_note(path, old=''):
+    """A note's text, '' when there is none. Any other trouble raises, so a note that cannot be read is never saved over as if it were empty.
+    `old`: the file that held this before the notes folder. It moves in once and stays beside the original place as a backup."""
+    old = os.path.join(DIR, old) if old else ''
+    try:
+        with open(path, encoding='utf-8') as f:
+            return f.read()
+    except (FileNotFoundError, NotADirectoryError):
+        if not old or not os.path.exists(old):
+            return ''
+    with open(old, encoding='utf-8') as f:
+        text = f.read()
+    try:
+        write_note(path, text)
+        os.replace(old, old + '.backup')   # last: a crash before this only means the copy is made again
+    except OSError as error:   # she still knows what is in the old file, and tries the move again next time
+        task_problem(f'Friday could not move {os.path.basename(old)} into the notes folder: {error}')
+    return text
+
+
+def write_note(path, text):
+    folder = os.path.dirname(path)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=folder, prefix='.', delete=False) as f:
+        try:
+            f.write(text)
+            f.flush(); os.fchmod(f.fileno(), 0o600); os.replace(f.name, path)
+        finally:
+            if os.path.exists(f.name):
+                os.unlink(f.name)
+
+
+def note_lines(text):
+    """(line, heading, item) for each line. The item is '' for headings, blank lines and the properties block Obsidian puts on top."""
+    heading, props, out = '', False, []
+    for i, line in enumerate(text.splitlines()):
+        bare = line.strip()
+        fence = bare == '---' and (i == 0 or props)
+        if fence: props = i == 0
+        title = re.match(r'#{1,6}\s+(.*)', bare)
+        if title and not props: heading = title[1].strip()
+        out.append((line, heading, '' if fence or props or title else re.sub(r'^[-*+]\s+', '', bare)))
+    return out
 
 
 def category(value):
@@ -85,18 +132,18 @@ def _mask(value):
     return '••••' + (f' {tail}' if tail else '')
 
 
-def _fact(category_, kind, value, source='you', date=None, identifier=None, sensitive=None):
+def _fact(category_, kind, value, source='you', date=None, sensitive=None):
     if value is None:
         return None
-    category_, kind, value = category(category_), ' '.join(str(kind or '').split())[:40] or 'note', ' '.join(str(value).split())[:300]
+    category_, kind, value = category(category_), ' '.join(str(kind or '').replace(':', ' ').split())[:40] or 'note', ' '.join(str(value).split())[:300]
     if not value:
         return None
-    private = bool(sensitive) or bool(SENSITIVE.search(kind + ' ' + value))
+    private = bool(sensitive) or value.startswith('••••') or bool(SENSITIVE.search(kind + ' ' + value))
     if private and not value.startswith('••••'):
         value = _mask(value)
     source = source if source in SOURCES else 'you'
     key = '\0'.join((source, category_, kind.lower(), value.lower()))
-    return {'id': identifier or hashlib.sha256(key.encode()).hexdigest()[:12], 'category': category_, 'kind': kind,
+    return {'id': hashlib.sha256(key.encode()).hexdigest()[:12], 'category': category_, 'kind': kind,
             'value': value, 'source': source, 'date': date if re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(date or '')) else _profile_date(),
             **({'sensitive': True} if private else {})}
 
@@ -130,8 +177,8 @@ def _profile_locked(operation):
         with _PROFILE_MUTEX:
             if getattr(_PROFILE_STATE, 'locked', False):
                 return operation(*args, **kwargs)
-            os.makedirs(os.path.dirname(ME_FILE), mode=0o700, exist_ok=True)
-            with open(ME_FILE + '.lock', 'a') as lock:
+            os.makedirs(DIR, mode=0o700, exist_ok=True)
+            with open(os.path.join(DIR, 'me.lock'), 'a') as lock:   # not in the notes folder, where the user would see it
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 _PROFILE_STATE.locked = True
                 try:
@@ -141,24 +188,52 @@ def _profile_locked(operation):
     return locked
 
 
+def _note_facts(text, date):
+    """(line, heading, fact) for each line of the About me note; fact is None where the line holds none. Lines the user wrote by hand count too."""
+    out = []
+    for line, heading, item in note_lines(text):
+        stamp = re.search(r'\s*_\((you|contacts|mail|learned), (\d{4}-\d{2}-\d{2})\)_$', item)
+        body = item[:stamp.start()] if stamp else item
+        label = re.match(r'([^:]{1,40}):\s+(.+)', body)
+        kind, value = (label[1], label[2]) if label else ('note', body)
+        out.append((line, heading, _fact(heading, kind, value, *((stamp[1], stamp[2]) if stamp else ('you', date))) if item else None))
+    return out
+
+
 def _save_profile(profile):
-    folder = os.path.dirname(ME_FILE)
-    os.makedirs(folder, mode=0o700, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode='w', dir=folder, delete=False) as f:
-        try:
-            json.dump({'version': 2, 'facts': profile['facts']}, f, indent=1, ensure_ascii=False)
-            f.flush(); os.fchmod(f.fileno(), 0o600); os.replace(f.name, ME_FILE)
-        finally:
-            if os.path.exists(f.name):
-                os.unlink(f.name)
+    """Change only the lines that changed: everything else the user wrote in the note stays exactly as it was."""
+    text = read_note(ME_FILE)
+    if text.lstrip().startswith('{'):
+        json.loads(text)   # damaged: raises, so the file is kept instead of being replaced by an empty note
+        text = ''
+    old = _note_facts(text, _profile_date())
+    want = {f['id']: f for f in profile['facts']}
+    have = {f['id'] for _, _, f in old if f}
+    fresh = [f for f in profile['facts'] if f['id'] not in have]
+    line = lambda f: f"- {f['kind']}: {f['value']} _({f['source']}, {f['date']})_"
+    gone, out = [f for _, _, f in old if f and f['id'] not in want], []
+    for raw, heading, fact in old:
+        if fact and fact['id'] not in want:
+            if len(gone) == len(fresh) == 1 and category(heading) == fresh[0]['category']:   # an edit keeps its place
+                out.append((line(fresh.pop()), heading))
+            continue
+        out.append((raw, heading))
+    for f in fresh:
+        spots = [i for i, (raw, heading) in enumerate(out) if heading and category(heading) == f['category'] and raw.strip()
+                 and (f['category'] != 'notes' or heading.lower() == 'notes')]
+        if spots:
+            out.insert(spots[-1] + 1, (line(f), out[spots[-1]][1]))
+        else:
+            title = CATEGORIES[f['category']]
+            out += [('' if out else '# About me', '')] + ([] if out else [('', '')]) + [('## ' + title, title), (line(f), title)]
+    write_note(ME_FILE, '\n'.join(raw for raw, _ in out) + '\n')
 
 
 def _normalize_profile(raw, legacy_date=None):
     if isinstance(raw, dict) and raw.get('version') == 2 and isinstance(raw.get('facts'), list):
         facts = [_fact(f.get('category'), f.get('kind'), f.get('value'), f.get('source'), f.get('date'),
-                       f.get('id'), f.get('sensitive')) for f in raw['facts'] if isinstance(f, dict)]
-        profile = {'version': 2, 'facts': [f for f in facts if f]}
-        return profile, profile != {'version': 2, 'facts': raw['facts']}
+                       sensitive=f.get('sensitive')) for f in raw['facts'] if isinstance(f, dict)]
+        return {'version': 2, 'facts': [f for f in facts if f]}
     facts = []
     if isinstance(raw, dict):
         if raw.get('name'):
@@ -166,23 +241,35 @@ def _normalize_profile(raw, legacy_date=None):
         if raw.get('about'):
             facts.append(_fact('notes', 'about', raw['about'], 'you', legacy_date))
         facts.extend(_fact('notes', 'fact', value, 'learned', legacy_date) for value in raw.get('facts', []) if value)
-    return {'version': 2, 'facts': [f for f in facts if f]}, isinstance(raw, dict)
+    return {'version': 2, 'facts': [f for f in facts if f]}
+
+
+def _label_name(profile):
+    """A bare name typed into Basics was saved as "basic: Amber", and no code that looks for a name found it."""
+    basics = [f for f in profile['facts'] if f['category'] == 'basics']
+    if any(f['kind'].lower() == 'name' for f in basics): return
+    bare = [f for f in basics if f['kind'] == 'basic' and re.fullmatch(r"[^\W\d_][\w'’-]*( [^\W\d_][\w'’-]*){0,2}", f['value']) and f['value'].istitle()]
+    if len(bare) == 1:
+        profile['facts'][profile['facts'].index(bare[0])] = _fact('basics', 'name', bare[0]['value'], bare[0]['source'], bare[0]['date'])
 
 
 @_profile_locked
 def me():
     try:
-        with open(ME_FILE) as f:
-            raw = json.load(f)
-        legacy_date = time.strftime('%Y-%m-%d', time.localtime(os.path.getmtime(ME_FILE)))
-    except (OSError, ValueError):
+        text = read_note(ME_FILE, 'me.json')
+        date = time.strftime('%Y-%m-%d', time.localtime(os.path.getmtime(ME_FILE))) if os.path.exists(ME_FILE) else _profile_date()
+        old = json.loads(text) if text.lstrip().startswith('{') else None   # what me.json held, moved in as it was
+    except (OSError, ValueError) as error:
+        task_problem(f'Friday could not read the note About me: {type(error).__name__}: {error}')
         return {'version': 2, 'facts': []}
-    profile, migrated = _normalize_profile(raw, legacy_date)
-    if migrated:
-        try:
-            _save_profile(profile)
-        except OSError:
-            pass
+    if old is None:
+        return {'version': 2, 'facts': [f for _, _, f in _note_facts(text, date) if f]}
+    profile = _normalize_profile(old, date)
+    _label_name(profile)
+    try:
+        _save_profile(profile)
+    except OSError as error:
+        task_problem(f'Friday could not turn the saved profile into a note: {error}')
     return profile
 
 
@@ -203,7 +290,7 @@ def _answer_preferences(profile):
 def me_line(profile=None):
     profile = profile or me()
     parts = ([f'Name: {profile_name(profile)}.'] if profile_name(profile) else []) + \
-            ([f"Answer preference: {_answer_preferences(profile)[0].rstrip('.')}."] if _answer_preferences(profile) else [])
+            ([f"Answer preference: {'; '.join(_answer_preferences(profile)).rstrip('.')}."] if _answer_preferences(profile) else [])
     return ' '.join(parts)[:300]
 
 
@@ -225,12 +312,21 @@ def profile_context(task='', screen='', profile=None):
             relevant.add(f['category'])
     always = me_line(profile) if provided else me_line()
     lines = [f'About you: {always}'] if always else []
+    rest = [f for f in safe if not (f['category'] == 'basics' and f['kind'].lower() == 'name') and not _is_answer_preference(f)]
+    # What she was told goes with every ask while it is short, as rules do: matching labels missed "play unc music" for the note
+    # "playlist alias". Contact details, places and Mac imports still wait for a matching label; the AI sees only what is there.
+    told = [f for f in rest if f['source'] in ('you', 'learned') and f['category'] not in ('contact', 'places')]
+    short = sum(len(f['kind']) + len(f['value']) for f in told) < 4000
+    sent = [f for f in rest if f['category'] in relevant or short and f in told]
     for key in CATEGORIES:
-        facts = [f for f in safe if f['category'] == key and
-                 not (key == 'basics' and f['kind'].lower() == 'name') and
-                 not _is_answer_preference(f)]
-        if key in relevant and facts:
+        facts = [f for f in sent if f['category'] == key]
+        if facts:
             lines.append(CATEGORIES[key] + ': ' + '; '.join(f"{f['kind']}: {f['value']}" for f in facts))
+    held = {}
+    for f in rest:
+        if f not in sent: held.setdefault(f['category'], {})[f['kind']] = 1
+    if held:
+        lines.append(('Also saved, read with --me <category>: ' + '; '.join(f"{key} ({', '.join(kinds)})" for key, kinds in held.items()))[:400])
     return '\n'.join(lines)
 
 
@@ -274,10 +370,18 @@ def profile_add(category_, text, kind='', source=None):
     fact = _fact(category_, kind, value, source, sensitive=private)
     if not fact:
         return 'not saved: empty fact'
-    duplicate = next((f for f in profile['facts'] if all(f.get(k) == fact.get(k) for k in ('category', 'kind', 'value', 'source'))), None)
-    if not duplicate:
-        profile['facts'].append(fact); _save_profile(profile)
-    return 'saved'
+    same = [f for f in profile['facts'] if f['category'] == category_ and f['kind'].lower() == fact['kind'].lower() and f['source'] in ('you', 'learned')]
+    if any(f['value'] == fact['value'] for f in same):
+        return 'saved'
+    if fact['kind'] in ('note', CATEGORIES[category_].rstrip('s').lower()):   # the label code gives when there is none: it says nothing about what replaces what
+        same = []
+    if fact['kind'].lower() in ONE_VALUE or _is_answer_preference(fact):   # there is only one, so the newest is the true one
+        profile['facts'] = [f for f in profile['facts'] if f not in same]
+        same = []
+    profile['facts'].append(fact); _label_name(profile); _save_profile(profile)
+    # Two friends can both be "friend", so code cannot tell a change from an addition; the AI heard the user and can.
+    return 'saved' + (' beside: ' + '; '.join(f"[{f['id']}] {f['kind']}: {f['value']}" for f in same if not f.get('sensitive')) +
+                      '. If the new one replaces an old one, run --me drop <id> "<exact user words>".' if any(not f.get('sensitive') for f in same) else '')
 
 
 @_profile_locked
@@ -291,7 +395,7 @@ def profile_set(identifier, text, evidence=None):
         return 'not found'
     kind, value = _split_fact(text, fact['kind'])
     changed = _fact(fact['category'], kind, value, 'learned' if os.environ.get('ATTICUS_ASK') else 'you',
-                    identifier=identifier, sensitive=bool(SENSITIVE.search(kind + ' ' + value)))
+                    sensitive=bool(SENSITIVE.search(kind + ' ' + value)))
     if not changed:
         return 'not saved: empty fact'
     profile['facts'][profile['facts'].index(fact)] = changed; _save_profile(profile)
@@ -10449,9 +10553,8 @@ def _memory_locked(operation):
         with _MEMORY_MUTEX:
             if getattr(_MEMORY_STATE, 'locked', False):
                 return operation(*args, **kwargs)
-            os.makedirs(os.path.dirname(MEMORY), mode=0o700, exist_ok=True)
-            with open(MEMORY + '.lock', 'a') as lock:
-                os.chmod(MEMORY + '.lock', 0o600)
+            os.makedirs(DIR, mode=0o700, exist_ok=True)
+            with open(os.path.join(DIR, 'rules.lock'), 'a') as lock:   # not in the notes folder, where the user would see it
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 _MEMORY_STATE.locked = True
                 try:
@@ -10461,24 +10564,25 @@ def _memory_locked(operation):
     return locked
 
 
+@_memory_locked
 def memory_rules():
     try:
-        with open(MEMORY) as f:
-            return [line.removeprefix('- ').strip() for line in f if line.removeprefix('- ').strip()]
-    except OSError:
+        return [item for _, _, item in note_lines(read_note(MEMORY, 'memory.md')) if item]
+    except (OSError, ValueError) as error:
+        task_problem(f'Friday could not read the note Rules: {type(error).__name__}: {error}')
         return []
 
 
 def _save_memory_rules(rules):
-    folder = os.path.dirname(MEMORY)
-    os.makedirs(folder, mode=0o700, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode='w', dir=folder, delete=False) as f:
-        try:
-            f.writelines('- ' + rule + '\n' for rule in rules)
-            f.flush(); os.fchmod(f.fileno(), 0o600); os.replace(f.name, MEMORY)
-        finally:
-            if os.path.exists(f.name):
-                os.unlink(f.name)
+    """Change only the lines that changed, as _save_profile does."""
+    lines = note_lines(read_note(MEMORY))
+    have = {item for _, _, item in lines if item}
+    fresh, gone, out = [r for r in rules if r not in have], have - set(rules), []
+    swap = len(fresh) == len(gone) == 1   # an edit keeps its place
+    for raw, _, item in lines:
+        if item not in gone: out.append(raw)
+        elif swap and fresh: out.append('- ' + fresh.pop())
+    write_note(MEMORY, ''.join(line + '\n' for line in out + ['- ' + r for r in fresh]))
 
 
 @_memory_locked
@@ -10487,11 +10591,15 @@ def remember_rule(text):
     text = ' '.join(str(text).split())
     if not text:
         return 'not saved: empty rule'
+    text = text.lstrip('#*-+ ') or text   # these would make it a heading or a second bullet in the note
     rules = memory_rules()
-    if text.casefold() not in {rule.casefold() for rule in rules}:
-        rules.append(text)
-        _save_memory_rules(rules)
-    return 'saved'
+    if text.casefold() in {rule.casefold() for rule in rules}:
+        return 'saved'
+    words = _words(text) - STOP
+    near = [r for r in rules if len(words & (_words(r) - STOP)) >= .6 * len(words | (_words(r) - STOP))]
+    _save_memory_rules(rules + [text])
+    # "Play rock on Monday" and "Play rock on Tuesday" look alike too, so code never drops one by itself
+    return 'saved' + (' beside: ' + ' | '.join(near) + '. If the new one replaces an old one, run --forget "<exact old rule>".' if near else '')
 
 
 @_memory_locked

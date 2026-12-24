@@ -250,15 +250,24 @@ func sharingType(hidden: Bool, majorVersion: Int) -> NSWindow.SharingType {
     hidden && majorVersion < 27 ? .none : .readOnly
 }
 
+// The note atticus.py keeps the user's facts in (ME_FILE there); it can be edited by hand, so it is read line by line.
+let aboutMe = (ProcessInfo.processInfo.environment["ATTICUS_DIR"] ?? NSHomeDirectory()) + "/Friday Memory/You/About me.md"
+
 func profileName(_ path: String) -> String {
-    guard let profile = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path)))) as? [String: Any] else { return "" }
-    guard let facts = profile["facts"] as? [[String: Any]] else { return profile["name"] as? String ?? "" }
-    for source in ["you", "contacts", "mail", "learned"] {
-        if let value = facts.first(where: { $0["category"] as? String == "basics" && ($0["kind"] as? String)?.lowercased() == "name" && $0["source"] as? String == source })?["value"] as? String {
-            return value
+    guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return "" }
+    var heading = "", names: [String: String] = [:]
+    for line in text.components(separatedBy: .newlines) {
+        let bare = line.trimmingCharacters(in: .whitespaces)
+        if bare.hasPrefix("#") { heading = bare.lowercased(); continue }
+        guard heading.hasSuffix(" basics"), let label = bare.range(of: "^[-*+]\\s+name:\\s+", options: [.regularExpression, .caseInsensitive]) else { continue }
+        var value = String(bare[label.upperBound...]), source = "you"
+        if let stamp = value.range(of: "\\s*_\\((you|contacts|mail|learned), [0-9-]{10}\\)_$", options: .regularExpression) {
+            source = ["contacts", "mail", "learned"].first { value[stamp].contains("(" + $0) } ?? "you"
+            value = String(value[..<stamp.lowerBound])
         }
+        if names[source] == nil { names[source] = value }
     }
-    return ""
+    return ["you", "contacts", "mail", "learned"].compactMap { names[$0] }.first ?? ""
 }
 
 func audioProp<T>(_ obj: AudioObjectID, _ sel: AudioObjectPropertySelector, _ zero: T) -> [T] {
@@ -2555,7 +2564,7 @@ final class App: NSObject, WKScriptMessageHandler {
         all += lists.compactMap { $0["name"] as? String }.prefix(40)
         let fixes = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: config + "/friday-fixes.json")))) as? [String: String] ?? [:]
         all += ["unc"] + fixes.values.sorted()   // the words the user said that it misheard
-        all.append(profileName(config + "/me.json"))
+        all.append(profileName(aboutMe))
         all.append(contentsOf: shortcuts.keys.sorted())
         let appDirs = [NSHomeDirectory() + "/Applications", "/Applications", "/System/Applications", "/System/Applications/Utilities"]
         for dir in appDirs {
@@ -6895,8 +6904,7 @@ final class MeetingCopilot: NSObject, WKScriptMessageHandler {
         }
         self.demo = demo; self.nudge = nudge; minimized = false; loaded = false; generation += 1; transcript = []; brief = ""; pending = ""; partial = ""; micPending = ""; micPartial = ""; elapsed = 0; serial = 0
         archive = nil; archiveEnded = false; meetingTitle = nudge?["context"] as? String == "" ? "" : nudge?["title"] as? String ?? ""; callApp = nudge?["app"] as? String ?? "Call"
-        let config = (Prefs.path as NSString).deletingLastPathComponent
-        name = profileName(config + "/me.json")
+        name = profileName(aboutMe)
         let frames = Prefs.d["meetingFrames"] as? [String: [Double]] ?? [:]
         let screen = NSScreen.screens.first { MeetingFrame.key($0) == Prefs.str("meetingDisplay") } ?? mouseScreen
         let frame = MeetingFrame.initial(frames[MeetingFrame.key(screen)], screen.visibleFrame)

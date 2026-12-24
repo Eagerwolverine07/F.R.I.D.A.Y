@@ -123,11 +123,13 @@ Prefs.set("apiKey", "fixture-secret")
 let fm = FileManager.default
 let mode = (try! fm.attributesOfItem(atPath: Prefs.path)[.posixPermissions] as! NSNumber).intValue
 precondition(mode == 0o600, "settings were not private")
-let me = (Prefs.path as NSString).deletingLastPathComponent + "/me.json"
-try! "{\\"name\\":\\"Legacy Name\\"}".write(toFile: me, atomically: true, encoding: .utf8)
-precondition(profileName(me) == "Legacy Name", "legacy profile name was lost")
-try! "{\\"version\\":2,\\"facts\\":[{\\"category\\":\\"basics\\",\\"kind\\":\\"name\\",\\"value\\":\\"Imported Name\\",\\"source\\":\\"contacts\\"},{\\"category\\":\\"basics\\",\\"kind\\":\\"name\\",\\"value\\":\\"Chosen Name\\",\\"source\\":\\"you\\"}]}".write(toFile: me, atomically: true, encoding: .utf8)
+let me = (Prefs.path as NSString).deletingLastPathComponent + "/About me.md"
+precondition(profileName(me) == "", "a missing note must give no name")
+try! "# About me\\n\\n## Notes\\n- name: Wrong Place\\n\\n## Basics\\n- name: Imported Name _(contacts, 2026-12-24)_\\n- name: Chosen Name _(you, 2026-12-24)_\\n".write(toFile: me, atomically: true, encoding: .utf8)
 precondition(profileName(me) == "Chosen Name", "categorized profile name priority failed")
+try! "## Basics\\n* Name: Typed By Hand\\n".write(toFile: me, atomically: true, encoding: .utf8)
+precondition(profileName(me) == "Typed By Hand", "a hand-written name was missed")
+precondition(aboutMe.hasSuffix("/Friday Memory/You/About me.md"), "the app and atticus.py must read the same note")
 let format = DateFormatter(); format.dateFormat = "yyyy-MM-dd"; let day = format.string(from: Date())
 let log = "{\\"at\\":\\"\\(day) 10:00:00\\",\\"usd\\":9}\\n{\\"at\\":\\"\\(day) 10:00:01\\",\\"reply\\":\\"Done\\",\\"usd\\":0.01}\\n"
 try! log.write(toFile: (Prefs.path as NSString).deletingLastPathComponent + "/log.jsonl", atomically: true, encoding: .utf8)

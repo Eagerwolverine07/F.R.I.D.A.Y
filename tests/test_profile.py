@@ -16,9 +16,11 @@ class ProfileTests(unittest.TestCase):
         root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
         self.root = Path(root.name)
-        self.me = self.root / 'me.json'
+        self.me = self.root / 'Friday Memory/You/About me.md'   # where ATTICUS_DIR puts it for the child processes below
+        self.rules = self.me.with_name('Rules.md'); self.me.parent.mkdir(parents=True)
+        self.old = self.root / 'me.json'   # what held the profile before the notes folder
         for p in (patch.object(atticus, 'DIR', root.name), patch.object(atticus, 'ME_FILE', str(self.me)),
-                  patch.object(atticus, 'RECENT', str(self.root / 'recent.jsonl')), patch.object(atticus, 'MEMORY', str(self.root / 'memory.md'))):
+                  patch.object(atticus, 'RECENT', str(self.root / 'recent.jsonl')), patch.object(atticus, 'MEMORY', str(self.rules))):
             p.start(); self.addCleanup(p.stop)
         self.env = patch.dict(os.environ, {}, clear=False)
         self.env.start(); self.addCleanup(self.env.stop)
@@ -28,21 +30,22 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(atticus.profile_add(category, value, kind, source), 'saved')
 
     def test_legacy_profile_migrates_without_loss(self):
-        self.me.write_text(json.dumps({'name': 'Sam Example', 'about': 'Student in Chicago.', 'facts': ['Likes tea', 'Uses metric units']}))
+        self.old.write_text(json.dumps({'name': 'Sam Example', 'about': 'Student in Chicago.', 'facts': ['Likes tea', 'Uses metric units']}))
         profile = atticus.me()
         self.assertEqual(profile['version'], 2)
         self.assertEqual([f['value'] for f in profile['facts']], ['Sam Example', 'Student in Chicago.', 'Likes tea', 'Uses metric units'])
         self.assertEqual([f['source'] for f in profile['facts']], ['you', 'you', 'learned', 'learned'])
         self.assertTrue(all(f['date'] and f['id'] for f in profile['facts']))
-        saved = json.loads(self.me.read_text())
-        self.assertEqual(saved['version'], 2)
-        self.assertNotIn('name', saved)
-        self.me.write_text(json.dumps({'name': 'Still Here', 'about': '', 'facts': []}))
+        self.assertIn('- name: Sam Example _(you, ', self.me.read_text())
+        self.assertEqual(atticus.me(), profile)   # read back from the note, nothing is lost
+        self.assertFalse(self.old.exists())
+        self.me.unlink()
+        self.old.write_text(json.dumps({'name': 'Still Here', 'about': '', 'facts': []}))
         with patch.object(atticus, '_save_profile', side_effect=OSError('disk full')):
             self.assertEqual(atticus.profile_name(atticus.me()), 'Still Here')
 
     def test_profile_transactions_serialize_across_processes_including_migration(self):
-        self.me.write_text(json.dumps({'name': 'Legacy', 'facts': []}))
+        self.old.write_text(json.dumps({'name': 'Legacy', 'facts': []}))
         code = """import atticus,sys,time
 save=atticus._save_profile
 def delayed(profile):
@@ -148,7 +151,7 @@ function Application(name) {
 
     def test_memory_search_finds_profile_facts_and_rules_without_guessing_a_category(self):
         self.add('people', 'teammate', 'Pat Example')
-        (self.root / 'memory.md').write_text('- Keep project updates concise\n')
+        self.rules.write_text('- Keep project updates concise\n')
         found = atticus.memory_find('project')
         self.assertIn('Rules:', found)
         self.assertIn('Keep project updates concise', found)
@@ -167,8 +170,8 @@ atticus.remember_rule(sys.argv[1])
         results = [(child, child.communicate(timeout=10)) for child in children]
         for child, (_, err) in results:
             self.assertEqual(child.returncode, 0, err)
-        self.assertEqual((self.root / 'memory.md').read_text(), '- Keep replies concise\n')
-        self.assertEqual((self.root / 'memory.md').stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.rules.read_text(), '- Keep replies concise\n')
+        self.assertEqual(self.rules.stat().st_mode & 0o777, 0o600)
 
     def test_screen_injection_cannot_mutate_and_sensitive_values_never_leave_storage(self):
         ask = self.root / 'ask'; ask.mkdir(); atticus.save_request(ask, 'Summarize this page')
@@ -215,7 +218,7 @@ atticus.remember_rule(sys.argv[1])
         }
         measured = {name: {'before': before, 'after': len(prefix + atticus.profile_context(task, screen))}
                     for name, (task, screen) in samples.items()}
-        self.assertLessEqual(measured['unrelated']['after'], before)
+        self.assertLess(measured['unrelated']['after'], 300)   # notes she was told go every time, so "play unc music" finds its note; contact details stay names only
         self.assertTrue(all(row['after'] < 400 for row in measured.values()))
         print('PROFILE PROMPT CHARS: ' + json.dumps(measured, sort_keys=True), flush=True)
 
@@ -229,7 +232,7 @@ atticus.remember_rule(sys.argv[1])
         earlier = [("Um, can you change that? My dad's email is dad@example.com.", 'The To field now has dad@example.com.')]
         with self.asking("Can you, like, remember that that's his email?", earlier):
             self.assertEqual(atticus.profile_add('people', "My dad's email is dad@example.com", 'dad email'), 'saved')
-            self.assertEqual(atticus.profile_add('people', 'dad@example.com', 'dad email'), 'saved')   # just the value, from those words
+            self.assertTrue(atticus.profile_add('people', 'dad@example.com', 'dad email').startswith('saved'))   # just the value, from those words
         self.assertIn('dad email: dad@example.com', atticus.profile_context('Email my dad'))
 
     def test_the_gate_still_refuses_what_the_user_never_said(self):
@@ -261,15 +264,15 @@ atticus.remember_rule(sys.argv[1])
         (self.root / 'recent.jsonl').write_text(json.dumps({'t': atticus.time.time(), 'q': "My dad's email is dad@example.com.", 'a': 'Done.'}) + '\n')
         out = subprocess.run([atticus.sys.executable, atticus.ME, '--me', 'add', 'people', 'dad email', 'dad@example.com'], env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(out.stdout.strip(), 'saved', out.stderr)
-        self.assertIn('dad@example.com', (self.root / 'me.json').read_text())
+        self.assertIn('dad@example.com', self.me.read_text())
 
     def test_receipt_lists_what_the_ask_remembered_and_forgot_by_category(self):
         self.add('people', 'dad', 'Pat Example')
-        (self.root / 'memory.md').write_text('- Use Chrome for browsing\n')
+        self.rules.write_text('- Use Chrome for browsing\n')
         before = atticus.memory_items()
         self.add('people', 'dad email', 'pat@example.test', 'learned')
         self.add('places', 'home', '1 Main St', 'learned')
-        (self.root / 'memory.md').write_text('')
+        self.rules.write_text('')
         self.assertEqual(atticus.memory_receipt(before), [
             {'c': 'places', 'label': 'Places', 't': 'home: 1 Main St', 'add': True},
             {'c': 'people', 'label': 'People', 't': 'dad email: pat@example.test', 'add': True},
@@ -277,13 +280,13 @@ atticus.remember_rule(sys.argv[1])
         self.assertEqual(atticus.memory_receipt(atticus.memory_items()), [])   # nothing changed: no row
 
     def test_settings_edits_a_rule_in_place_and_forgets_one_rule_exactly(self):
-        (self.root / 'memory.md').write_text('- Work mode: Orca full screen\n- Work mode: Orca full screen, Chrome on the laptop\n- Use Chrome\n')
+        self.rules.write_text('- Work mode: Orca full screen\n- Work mode: Orca full screen, Chrome on the laptop\n- Use Chrome\n')
         env = {**os.environ, 'ATTICUS_DIR': str(self.root)}
         env.pop('ATTICUS_ASK', None)
         run = lambda *a: subprocess.run([atticus.sys.executable, atticus.ME, *a], env=env, capture_output=True, text=True, timeout=30).stdout.strip()
         self.assertEqual(run('--rule', 'Use Chrome', 'Use Chrome for browsing'), 'saved')
         self.assertEqual(run('--forget', 'Work mode: Orca full screen'), 'forgot 1 line(s)')   # not the longer rule that contains it
-        self.assertEqual((self.root / 'memory.md').read_text(), '- Work mode: Orca full screen, Chrome on the laptop\n- Use Chrome for browsing\n')
+        self.assertEqual(self.rules.read_text(), '- Work mode: Orca full screen, Chrome on the laptop\n- Use Chrome for browsing\n')
 
 
 if __name__ == '__main__':
