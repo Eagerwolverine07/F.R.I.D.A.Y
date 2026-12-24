@@ -368,7 +368,8 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     static var models = [
         Model(id: "turbo", name: "Turbo", file: "ggml-large-v3-turbo-q5_0.bin", sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", bytes: 574041195),
         Model(id: "large", name: "Large v3", file: "ggml-large-v3-q5_0.bin", sha256: "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", bytes: 1081140203),
-        Model(id: "small", name: "Small", file: "ggml-small-q5_1.bin", sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", bytes: 190085487)]
+        Model(id: "small", name: "Small", file: "ggml-small-q5_1.bin", sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", bytes: 190085487),
+        Model(id: "base.en", name: "Base (English)", file: "ggml-base.en.bin", sha256: "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002", bytes: 147964211)]
     static var base = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"   // tests point models and base at a local server
     static func model(_ id: String) -> Model { models.first { $0.id == id } ?? models[0] }
     static var installing = false   // Settings → Install runs brew in the background
@@ -4022,7 +4023,8 @@ final class App: NSObject, WKScriptMessageHandler {
                 whisperBusy = false; beginWhisperSegment(text)
             }
         }
-        guard secs - whisperSent >= 0.4, Date().timeIntervalSince(whisperAsked) >= 0.6 || quiet >= 0.3 && whisperVoice > whisperAsked else { return }
+        // from less than a second of audio Whisper invents words ("Medoval"), and the app acts on them
+        guard secs >= 1, secs - whisperSent >= 0.4, Date().timeIntervalSince(whisperAsked) >= 0.6 || quiet >= 0.3 && whisperVoice > whisperAsked else { return }
         let pcm = whisperAudio.snapshot(), segment = activeSpeechSegment, prompt = whisperPrompt
         whisperAsk += 1; let ask = whisperAsk; whisperBusy = true; whisperAsked = Date(); whisperSent = Double(pcm.count) / 16000
         Task { [weak self] in

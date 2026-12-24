@@ -42,7 +42,7 @@ precondition(Array(w[4..<8]) == [44, 0, 0, 0])               // 36 + data bytes
 precondition(Array(w[22..<28]) == [1, 0, 0x80, 0x3e, 0, 0])   // mono, 16000 Hz
 precondition(Array(w[34..<36]) == [16, 0] && String(decoding: w[36..<40], as: UTF8.self) == "data" && Array(w[40..<44]) == [8, 0, 0, 0])
 precondition(Array(w[44...]) == [0, 0, 0xff, 0x7f, 0x01, 0x80, 0xff, 0x3f])
-precondition(Whisper.models.map(\\.id) == ["turbo", "large", "small"])
+precondition(Whisper.models.map(\\.id) == ["turbo", "large", "small", "base.en"])
 precondition(Whisper.model("large").file == "ggml-large-v3-q5_0.bin" && Whisper.model("nope").id == "turbo" && Whisper.model("").id == "turbo")
 precondition(Whisper.dir.hasSuffix("/whisper") && Whisper.freePort()! > 1024 && Whisper.threads >= 1)
 let a = WhisperAudio(), f = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
@@ -80,7 +80,7 @@ print(String(decoding: try! JSONSerialization.data(withJSONObject: s, options: .
         self.assertEqual(set(s), {"server", "model", "running", "error", "models"})
         self.assertEqual((s["model"], s["running"], s["error"]), ("large", False, None))
         self.assertEqual(s["server"], shutil.which("whisper-server") is not None or os.path.exists("/opt/homebrew/bin/whisper-server"))
-        self.assertEqual([(m["id"], m["have"], m["progress"]) for m in s["models"]], [("turbo", False, None), ("large", True, None), ("small", False, None)])
+        self.assertEqual([(m["id"], m["have"], m["progress"]) for m in s["models"]], [("turbo", False, None), ("large", True, None), ("small", False, None), ("base.en", False, None)])
         self.assertEqual(s["models"][0]["size"], "574 MB")
         self.assertEqual(s["models"][1]["name"], "Large v3")
 

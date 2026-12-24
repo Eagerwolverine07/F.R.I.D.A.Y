@@ -7,6 +7,11 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.5: try Whisper base.en (24 Dec, not yet run)
+Turbo took 3.4 to 3.7 s for every pass on her M2 whatever the audio length, and live words from 0.4 s of audio invented text. 2.5 (on
+branch ynvsj6, on top of 8wgzxn 2d000cd; needs 2.4 run first) adds base.en, holds live words until 1 s of audio, compares base.en
+with Turbo on made-up sentences and switches only if it is quick and about as accurate.
+
 ## Audit findings 7 to 10, and ElevenLabs removed (branch `claude/project-thread-8wgzxn`, on top of e5k1iw 3a9cc14; not merged, not yet installed)
 
 23 Dec, Amber: "fix 6 -10 and remove eleven labs". 6 was already done on e5k1iw.

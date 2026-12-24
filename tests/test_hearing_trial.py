@@ -104,6 +104,18 @@ precondition(problems().count == 1 && problems()[0].contains("took too long") &&
         self.assertIn('"words": dictating ? "" : text]', stop)
         self.assertLess(stop.index('let released = Date()'), stop.index('let once'))
 
+    def test_base_en_is_offered_and_live_words_wait_for_a_second_of_sound(self):
+        self.assertIn('Model(id: "base.en", name: "Base (English)", file: "ggml-base.en.bin", sha256: "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002"', SOURCE)
+        guard = cut('        guard secs >= 1,', ' else { return }').replace('        guard ', '')
+        run_swift(self, '''import Foundation
+func live(_ secs: Double) -> Bool {
+    let whisperSent = 0.0, whisperAsked = Date.distantPast, quiet = 0.0, whisperVoice = Date.distantPast
+    guard ''' + guard + ''' else { return false }
+    return true
+}
+precondition(!live(0.5) && !live(0.99) && live(1.0) && live(4))
+print("ok")
+''')
 
 if __name__ == '__main__':
     unittest.main()
