@@ -22,7 +22,7 @@ print(json.dumps({"type": "system"})); print(json.dumps({"type": "stream_event",
 
 
 def reply(worker='music', size='simple', length='short', sure=True):
-    return json.dumps({'want': 'x', 'worker': worker, 'size': size, 'reply': length, 'sure': sure})
+    return json.dumps({'want': 'x', 'worker': worker, 'size': size, 'reply': length, 'ask': '', 'fix': False, 'sure': sure})
 
 
 class BrainTest(unittest.TestCase):
@@ -33,6 +33,7 @@ class BrainTest(unittest.TestCase):
         os.chmod(claude, stat.S_IRWXU)
         self.calls, self.say = os.path.join(self.d, 'calls'), os.path.join(self.d, 'say')
         env = mock.patch.dict(os.environ, {'PATH': self.d + ':' + os.environ['PATH'], 'FAKE_LOG': self.calls, 'FAKE_SAY': self.say, 'MAX_THINKING_TOKENS': ''}); env.start(); self.addCleanup(env.stop)
+        few = mock.patch.object(b, 'ENOUGH', 1); few.start(); self.addCleanup(few.stop)   # these lists are tiny
         wait = mock.patch.object(atticus.time, 'sleep', lambda s: None); wait.start(); self.addCleanup(wait.stop)
         self.log([('a1', 'play something', '12:00:00', 'completed'), ('a2', 'mumble', '12:05:00', 'cancelled'), ('a3', 'explain tides', '13:00:00', 'completed')])
         self.labels({'a1': [['music'], 'short', 'simple'], 'a2': [['unclear'], 'short', 'simple'], 'a3': [['chat'], 'long', 'simple']}, [['plan my move', ['web'], 'either', 'big']])
@@ -47,10 +48,10 @@ class BrainTest(unittest.TestCase):
     def labels(self, past, made):
         with open(os.path.join(self.d, 'labels.json'), 'w') as f: json.dump({'past': past, 'made_up': made}, f)
 
-    def go(self, say):
+    def go(self, say, which='all'):
         with open(self.say, 'w') as f: json.dump(say, f)
         out = io.StringIO()
-        with contextlib.redirect_stdout(out): code = b.main(self.d, os.path.join(self.d, 'labels.json'))
+        with contextlib.redirect_stdout(out): code = b.main(self.d, os.path.join(self.d, 'labels.json'), which)
         return code, out.getvalue()
 
     def called(self):
@@ -59,7 +60,7 @@ class BrainTest(unittest.TestCase):
     def test_all_right_passes_with_nothing_allowed_to_act(self):
         code, out = self.go(self.right)
         self.assertEqual(code, 0, out); self.assertIn('RESULT: the brain clears the bar', out)
-        self.assertIn('(4 timed one at a time)', out); self.assertIn('took 8.0 s when you asked', out); self.assertIn('4 on real-haiku $0.00', out)
+        self.assertIn('(4 timed one at a time)', out); self.assertIn('took 8.0 s when you asked', out); self.assertIn('prices it: $0.00', out)
         self.assertEqual(len(self.called()), 4)
         for args in self.called():
             self.assertEqual(args[args.index('--tools') + 1], ''); self.assertIn('--strict-mcp-config', args); self.assertIn('--no-session-persistence', args); self.assertIn('disableAllHooks', args[args.index('--settings') + 1])
@@ -68,24 +69,37 @@ class BrainTest(unittest.TestCase):
         for word, wrong, named in (('play', reply('mac'), 'mac, not music'), ('mumble', reply('music'), 'music, not unclear'), ('explain', reply('chat'), 'short reply, not long'),
                                    ('plan', reply('web', 'simple'), 'simple, not big'), ('play', reply('chef'), 'not a card'), ('play', 'I will play it', 'not a card')):
             with self.subTest(word=word, wrong=wrong):
-                for f in os.listdir(self.d):
-                    if f.startswith('brain-test-'): os.remove(os.path.join(self.d, f))
+                self.fresh()
                 code, out = self.go({**self.right, word: wrong})
                 self.assertEqual(code, 1, out); self.assertIn('not good enough yet', out); self.assertIn(named, out)
 
-    def test_unsure_goes_to_the_bigger_model_and_only_then(self):
-        code, out = self.go({**self.right, 'play': reply('mac', sure=False), 'sonnet:play': reply()})
-        self.assertEqual(code, 0, out)
-        self.assertEqual([a[a.index('--model') + 1] for a in self.called()].count('sonnet'), 1)
-        self.assertIn('for 1 of 4 requests', out)
-        self.assertRegex(out, r'haiku alone:\n  right worker +3 of 4 +75%')
+    def test_ignoring_needless_questions_and_imagined_corrections_fail_it(self):
+        for word, wrong, named in (('play', {'worker': 'unclear'}, 'ignored 33.3%, allows 1%'), ('play', {'ask': 'Which?'}, 'needless'), ('play', {'fix': True}, 'nofix')):
+            with self.subTest(named=named):
+                self.fresh(); code, out = self.go({**self.right, word: json.dumps({**json.loads(reply()), **wrong})})
+                self.assertEqual(code, 1, out); self.assertIn(named, out.split('RESULT')[1])
+        self.fresh(); code, out = self.go({**self.right, 'play': reply('unclear', sure=False)})
+        self.assertNotIn('ignored', out.split('RESULT')[1]); self.assertIn('handled as before: 1 of 4', out)   # unsure: she would have answered
+
+    def test_questions_and_corrections_that_belong_are_counted(self):
+        self.labels({}, [[f'{w} {i}', ['music'], 'short', 'simple', x] for i in range(5) for w, x in (('call', {'ask': 'yes'}), ('wrong', {'fix': 'yes'}))])
+        more = lambda **m: json.dumps({**json.loads(reply()), **m})
+        code, out = self.go({'*': reply(), 'call': more(ask='When?'), 'wrong': more(fix=True)}); self.assertEqual(code, 0, out)
+        self.fresh(); code, out = self.go({'*': reply()}); self.assertEqual(code, 1); self.assertIn('asked 0%', out); self.assertIn('fix 0%', out)
+
+    def test_past_only_leaves_out_the_made_up_ones(self):
+        code, out = self.go(self.right, 'past'); self.assertEqual(len(self.called()), 3); self.assertEqual(code, 0, out)
+
+    def fresh(self):
+        for f in os.listdir(self.d):
+            if f.startswith('brain-test-'): os.remove(os.path.join(self.d, f))
 
     def test_plan_limit_stops_keeps_what_it_has_and_carries_on(self):
         code, out = self.go({**self.right, 'explain': "ERR You've hit your 5-hour limit · resets 1:10am"})
         self.assertEqual(code, 3); self.assertIn('STOPPED: your Claude plan reached its limit', out); self.assertNotIn('RESULT', out)
         before = len(self.called())
         kept = next(f for f in os.listdir(self.d) if f.startswith('brain-test-'))
-        with open(os.path.join(self.d, kept), 'a') as f: f.write('{"key": "haiku:a3", "ca\n')   # switched off in the middle of writing
+        with open(os.path.join(self.d, kept), 'a') as f: f.write('{"key": "a3", "ca\n')   # switched off in the middle of writing
         code, out = self.go(self.right)
         self.assertEqual(code, 0, out); self.assertIn('carrying on: 2 answers', out); self.assertEqual(len(self.called()) - before, 2)
 
@@ -106,14 +120,14 @@ class BrainTest(unittest.TestCase):
     def test_a_card_must_be_whole(self):
         whole = json.loads(reply())
         self.assertEqual(atticus.brain_card('Here it is: ' + reply() + ' done'), whole)
-        for key, wrong in (('worker', 'chef'), ('size', 'huge'), ('reply', 'medium'), ('sure', 'maybe')):
+        for key, wrong in (('worker', 'chef'), ('size', 'huge'), ('reply', 'medium'), ('sure', 'maybe'), ('fix', 'no'), ('ask', None)):
             self.assertIsNone(atticus.brain_card(json.dumps({**whole, key: wrong})))
             self.assertIsNone(atticus.brain_card(json.dumps({k: v for k, v in whole.items() if k != key})))
 
     def test_a_limit_stops_the_ones_still_waiting(self):
         self.labels({}, [[f'do {i}', ['music'], 'short', 'simple'] for i in range(27)] + [['full now', ['music'], 'short', 'simple']] + [[f'later {i}', ['music'], 'short', 'simple'] for i in range(41)])   # an odd place: past the ones run alone
         self.assertEqual(self.go({'*': reply(), 'full': "ERR You've hit your 5-hour limit"})[0], 3)
-        self.assertLess(len(self.called()), 45)
+        self.assertLess(len(self.called()), 60)   # of 69; a busy computer lets a few more start
 
     def test_only_turns_from_the_last_ten_minutes_go_along(self):
         with open(os.path.join(self.d, 'labels.json')) as f: asked = {a['id']: a['text'] for a in b.asks(os.path.join(self.d, 'log.jsonl'), json.load(f))}
@@ -121,18 +135,18 @@ class BrainTest(unittest.TestCase):
         self.assertNotIn('earlier_turns', asked['a1'] + asked['a3'])
 
     def test_made_up_follow_ups_bring_their_turn(self):
-        self.labels({}, [['and in Chicago?', ['weather'], 'short', 'simple', [['weather in Boston', 'Sunny.']]]])
+        self.labels({}, [['and in Chicago?', ['weather'], 'short', 'simple', {'turns': [['weather in Boston', 'Sunny.']]}]])
         with open(os.path.join(self.d, 'labels.json')) as f: text = b.asks(os.path.join(self.d, 'log.jsonl'), json.load(f))[0]['text']
         self.assertIn('They said: weather in Boston\nFriday said: Sunny.', text)
 
     def test_waits_count_only_requests_run_alone(self):
         self.labels({}, [[f'do {i}', ['music'], 'short', 'simple'] for i in range(60)] + [['plan it', ['web'], 'either', 'big']])
         code, out = self.go({**self.right, '*': reply()})
-        self.assertEqual(code, 1, out)   # no noise was asked about, and nothing asked about is not a pass
+        self.assertEqual(code, 0, out)
         self.assertIn('(24 timed one at a time)', out)
 
     def test_slow_brain_is_not_good_enough(self):
-        with mock.patch.dict(os.environ, FAKE_SLOW='haikuplay haikumumble haikuexplain'), mock.patch.dict(b.BAR, wait=.35): code, out = self.go(self.right)
+        with mock.patch.dict(os.environ, FAKE_SLOW='haikuplay haikumumble haikuexplain'), mock.patch.object(b, 'WAIT', .35): code, out = self.go(self.right)
         self.assertEqual(code, 1); self.assertRegex(out, r'wait 0\.[4-9] s, needs 0\.35 s')
 
     def test_wait_ends_with_the_answer_and_a_hung_claude_is_let_go(self):

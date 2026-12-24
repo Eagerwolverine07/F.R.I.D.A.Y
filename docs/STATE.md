@@ -7,14 +7,26 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.11: the brain practises (same branch `claude/project-thread-txljh5`; not merged; installed 24 Dec 12:22, aa4d05b, all checks passed)
+## Friday 2.13: the brain is switched on (branch `claude/project-thread-txljh5`, with the reactor move merged in; not merged; not yet run on the Mac)
+
+Step 3 of 7, second part. `brain_start` starts a second Claude (Haiku, no tools) at key-down beside the usual one; `brain_think` gives it the words,
+two earlier turns, the front window and known facts; `brain_wait` takes the card, at most `BRAIN_WAIT` seconds after her words; `brain_move` turns it into
+one change: `short`/`long` (a line added to the prompt), `ask` (one question, never twice in a row), `quiet` (spoken background talk: shown, not said: the `∅ ` line),
+`resume` (a misheard resume ask) or nothing. Unsure, late, broken or switched off (Settings, Memory, Brain) means nothing changes.
+- Instant commands (`fast()`) answer first and are neither decided nor counted. The card's worker is otherwise only written down; steps 4 on use it.
+- `decisions.jsonl` has one line per finished ask: card, `did`, route, outcome. `corrections()` counts `fix` by week for the Control Room's Health list.
+- Measured here on real Haiku, 24 Dec: her 256 past requests: worker 95%, reply length 206 of 207, needless questions 1 of 236, real requests ignored 0 of 196,
+  background talk noticed 14 of 21 (the other 7 were unsure, so they get today's answer), corrections 8 of 10. 269 made-up: worker 94%, needless 6 of 251, ignored 0 of 254.
+  First words: 0.6 s later than without the brain (tools/brain_speed.py).
+- The installer runs both tests on the Mac against the download and installs only if they pass.
+- Known cost: one more idle Claude, about 118 MB, while she listens.
 
 ## The reactor moved to the top of its column (branch `claude/project-thread-8wgzxn`, on top of txljh5 aa4d05b; not merged, not yet installed)
 
 Amber, 24 Dec: "move the heart of friday up, leave the space below, we will figure out later". Only `.center` changed: same size, look and
 movement, now level with the panels beside it. The warm glow behind it moved up 5% too, or the small hint line was too faint to read against it. The space under it is kept free on purpose. Installer: `Friday 2.12 Reactor Up.command`.
 
-## Friday 2.11: the brain practises (same branch `claude/project-thread-txljh5`; not merged; not yet run on the Mac)
+## Friday 2.11: the brain practises (same branch `claude/project-thread-txljh5`; not merged; installed 24 Dec 12:22, aa4d05b, all checks passed)
 
 Step 3 of 7, first part. After every ask that needed Claude, `brain_practice` (called by `route_log`) starts `--decide` as its own process, which
 writes the brain's card to `~/.config/atticus/decisions.jsonl` beside the ask id, route and outcome (words and reply: same id in log.jsonl).

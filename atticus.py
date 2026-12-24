@@ -3389,7 +3389,7 @@ def route_log(turn, route, outcome):
            'model': turn.get('model'), 'secs': secs, 'outcome': outcome, 'words': str(turn.get('task') or '')[:120]}
     if route == 'agent': row['handoffs'] = len(turn.get('handoff_ids', []))   # its agents' tasks name this ask as their parent
     route_write(row)
-    brain_practice(turn, route, outcome)
+    brain_write(turn, route, outcome)
 
 
 def route_write(row):
@@ -4525,6 +4525,8 @@ def control_overview(now=None, state=None):
     count = sum((paths.get(k) or {}).get('count') or 0 for k in ('fast', 'chat', 'agent'))
     chat = (paths.get('chat') or {}).get('avg')
     add('Asks today', f'{count}' + (f' · thinking answers take {chat} s' if chat is not None else ''))
+    fixes = corrections(now)
+    if fixes: add('Corrections', f'{fixes[0]} this week · {fixes[1]} the week before')
     return {'holding': holding, 'health': health}
 
 
@@ -6828,8 +6830,8 @@ def page_text(app):
     return text.strip()
 
 
-def quick_resume(t):
-    if not RESUME_ASK.search(t): return None
+def quick_resume(t, sure=False):
+    if not sure and not RESUME_ASK.search(t): return None
     base, rules, others, problem = resume_inputs()
     if problem:
         os.makedirs(RESUME_RULES, mode=0o700, exist_ok=True)
@@ -11167,7 +11169,7 @@ def meeting_prompt(data):
     return MEETING_SYSTEM, request
 
 
-def meeting_process(system, model=None):
+def meeting_process(system, model=None, env={}):
     with tempfile.TemporaryFile(mode='w+') as errors:
         return subprocess.Popen(['claude', '-p', '--model', model or main_model(), '--effort', 'low', '--system-prompt', system,
                              '--tools', '', '--setting-sources', '', '--settings', '{"disableAllHooks":true}',
@@ -11175,7 +11177,7 @@ def meeting_process(system, model=None):
                              '--no-session-persistence', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
                              '--include-partial-messages'],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True,
-                            cwd=tempfile.gettempdir(), start_new_session=True, env={**os.environ, **server()})
+                            cwd=tempfile.gettempdir(), start_new_session=True, env={**os.environ, **server(), **env})
 
 
 def meeting_payload(request, image=None):
@@ -11207,9 +11209,9 @@ def meeting_call(system, request, model=None, label='Meeting Copilot'):
     finally:
         stop_claude(p)
 
-# ---- Friday's brain, step 3: the deciding step. While it only practises, it runs after an ask is over and writes its card down ----
+# ---- Friday's brain, step 3: the deciding step. An unsure, late or broken card changes nothing: she then does what she did before ----
 BRAIN_WORKERS = {
-    'chat': 'conversation, opinions, and anything answerable from general knowledge: facts, explanations, sums, advice',
+    'chat': 'greeting Friday or saying her name, conversation, opinions, and anything answerable from general knowledge: facts, explanations, sums, advice',
     'web': 'anything that must be looked up online because it changes: sport, prices, releases, where to watch, companies, opening a website',
     'weather': 'the forecast for any place',
     'calendar': 'reading, adding, moving or removing events and reminders at a date and time',
@@ -11221,7 +11223,7 @@ BRAIN_WORKERS = {
     'resume': 'tailoring the resume to a job, and only when they ask for a resume',
     'agents': 'looking after saved and running agents, never doing a job: creating, changing or scheduling saved agents (what Newsroom covers and how long it is, too), and how a running or finished agent job is doing',
     'friday': 'the assistant itself: her voice, abilities, settings, keys and connections, complaints that she did the wrong thing, and rules to remember from now on',
-    'unclear': 'nothing is asked of Friday, and it does not answer a question of hers: a television, a video or a presenter speaking, talk with someone else in the room, a cut-off sentence, stray words',
+    'unclear': 'nothing is asked of Friday, and it does not answer a question of hers: a television, a video or a presenter speaking, talk with someone else in the room, a cut-off sentence, stray words, a remark that makes no sense as a request',
 }
 DECIDE_SYSTEM = """You are the deciding step of Friday, a voice assistant on a Mac. You never do the task or answer it. You read one request and \
 return one card that says who should handle it.
@@ -11249,11 +11251,19 @@ ask: "" unless one of these is missing from everything above:
 - a new agent or routine: what it should do
 - a purchase, booking or application: what exactly
 Then write the one question, at most 12 words. For everything else it stays "": Friday looks things up herself (calendar, email, \
-contacts, files, the web, the screen) and picks something sensible for small matters. A resume never needs a question. Never ask to confirm, about taste, or to improve what they gave you. Never ask when \
-this request answers a question Friday just asked.
-fix: true only when they say Friday's last answer or action was wrong, or not what they asked for, too long or too short included.
-sure: false when two workers fit about equally or you had to guess what was said."""
+contacts, files, the web, the screen) and picks something sensible for small matters: which song, the wording of a birthday wish. A resume never needs a question. Never ask to \
+confirm, about taste, or to improve what they gave you. Never ask when this request answers a question Friday just asked.
+fix: true only when they say Friday's last answer or action was wrong, or not what they asked for: too long or too \
+short, or they put right what she misheard or misunderstood ("no, I meant...", "it is called..."). Asking for a different detail, asking for \
+the same thing again, or asking about a problem of their own is not a correction.
+sure: false when two workers fit about equally or you had to guess what was said. Never sure that it is "unclear" when it might be meant for Friday."""
 DECISIONS_KEEP_BYTES = 2_000_000
+BRAIN_WAIT = 1.5   # seconds from her last word; her own requests took 0.7 as a rule and 1.8 at worst
+BRAIN_QUIET = 'I took that as not meant for me.'
+BRAIN_LENGTH = {'short': '\nReply length: one or two short sentences, only what was asked.\n',
+                'long': '\nReply length: the full answer; they asked for a list, an explanation or something read in full.\n'}
+# the brain hears "tell him my resume" right, but opening or finding a finished one must never start a new job
+RESUME_FINISHED = re.compile(r"^(?:(?:can|could|would|will) you |please |hey |friday )*(?:open|show|find|read|send|email|copy|print|delete|where|what|which|when|why|how|did|does|is|has|have|was)\b")
 
 
 def brain_ask(task, turns=(), screen='', known=''):
@@ -11273,13 +11283,23 @@ def brain_card(text):
     return c if good else None
 
 
-def brain_decide(text, model='haiku', lead=0, limit=60):
-    """{card, why, secs, usd, model} for one ask; secs is missing when no answer came. No tools, so it cannot act. lead: seconds claude gets to start first."""
-    os.environ['MAX_THINKING_TOKENS'] = '0'   # thinking first would cost more than the card is worth
-    try: p = meeting_process(DECIDE_SYSTEM, model)
+def brain_start():
+    """claude for the brain, started while she is still talking; None when the brain is off."""
+    if client() != 'claude' or server() or not pref('brain', True): return None
+    try: p = meeting_process(DECIDE_SYSTEM, 'haiku', {'MAX_THINKING_TOKENS': '0'})   # thinking first would cost more than the card is worth
+    except OSError: return None   # the ask itself says what is wrong with claude
+    atexit.register(stop_claude, p)
+    return p
+
+
+def brain_decide(text, model='haiku', lead=0, limit=60, p=None, ready=lambda got: None):
+    """{card, why, secs, usd, model} for one ask; secs is missing when no answer came. No tools, so it cannot act. lead: seconds claude
+    gets to start first, when it was not started ahead (p). ready gets the card the moment it is whole."""
+    try: p = p or meeting_process(DECIDE_SYSTEM, model, {'MAX_THINKING_TOKENS': '0'})
     except OSError as error: return {'card': None, 'why': f'claude did not start: {type(error).__name__}'}
-    late, result, secs = threading.Timer(lead + limit, p.kill), {}, 0
-    late.start()
+    late, result, said, secs = threading.Timer(lead + limit, p.kill), {}, '', 0
+    late.daemon = True; late.start()
+    judge = lambda said: {'card': brain_card(said), 'why': '' if brain_card(said) else f'not a card: {said[:120]}', 'secs': round(secs, 2)}
     try:
         time.sleep(lead)
         start = time.monotonic()
@@ -11288,33 +11308,67 @@ def brain_decide(text, model='haiku', lead=0, limit=60):
             try: row = json.loads(line)
             except ValueError: continue
             if not isinstance(row, dict): continue
+            event = row.get('event') or {}
+            said += (event.get('delta') or {}).get('text') or ''
             # the card is whole here; claude spends over a second more tidying up before its result line, and Friday need not wait for that
-            if (row.get('event') or {}).get('type') == 'message_stop' and not secs: secs = time.monotonic() - start
+            if event.get('type') == 'message_stop' and not secs: secs = time.monotonic() - start; ready(judge(said))
             if row.get('type') == 'result': result, secs = row, secs or time.monotonic() - start; break
     except OSError as error: return {'card': None, 'why': type(error).__name__}
     finally:
         late.cancel(); p.kill(); p.wait(); p.stdout.close()
     said = str(result.get('result') or '')
     if result.get('is_error') or not result: return {'card': None, 'why': said[:200] or 'claude gave no answer'}
-    return {'card': brain_card(said), 'why': '' if brain_card(said) else f'not a card: {said[:120]}', 'secs': round(secs, 2),
-            'usd': result.get('total_cost_usd') or 0, 'model': next(iter(result.get('modelUsage') or {}), model)}
+    return {**judge(said), 'usd': result.get('total_cost_usd') or 0, 'model': next(iter(result.get('modelUsage') or {}), model)}
 
 
-def brain_practice(turn, route, outcome):
-    """Once an ask is over, hands it to a process of its own: the brain can neither slow the ask nor stop with it."""
-    ask, commit = turn.get('_brain'), os.environ.get('ATTICUS_COMMIT')
-    if not ask or commit and not os.path.exists(commit): return   # no commit: a guess made while she was still talking
-    try:
-        p = subprocess.Popen(['/bin/sh', ME, '--decide'], start_new_session=True, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
-        p.stdin.write(json.dumps({'ask': 'ask-' + turn['id'], 'text': ask, 'route': route, 'outcome': outcome, 'said': len(str(turn.get('reply') or ''))})); p.stdin.close()
-    except Exception as error: task_problem(f'The brain could not practise on ask-{turn.get("id")}: {type(error).__name__}: {error}')
+def brain_think(p, text):
+    """Decides beside everything else that gets ready for the ask; brain_wait collects the card."""
+    got, done, since = {'card': None, 'why': 'late'}, threading.Event(), time.monotonic()
+    def think():
+        try: got.update(brain_decide(text, p=p, ready=lambda card: (got.update(card), done.set())))
+        except Exception as error: got.update(card=None, why=f'{type(error).__name__}: {error}'[:200])
+        finally: done.set()
+    threading.Thread(target=think, daemon=True).start()
+    return got, done, since
 
 
-def brain_write(row):
-    """--decide: one line in decisions.jsonl per ask: the card, beside what Friday really did."""
-    got = brain_decide(row.pop('text'))
-    locked_append('decisions.jsonl', {'at': time.strftime('%Y-%m-%d %H:%M:%S'), **row, **got}, DECISIONS_KEEP_BYTES, lambda lines: lines[-5000:])
-    return got
+def brain_wait(thinking):
+    if not thinking: return {}
+    got, done, since = thinking
+    done.wait(max(0, BRAIN_WAIT - (time.monotonic() - since)))
+    return dict(got)
+
+
+def brain_move(card, task, turns=(), spoken=False, plain_ask=True):
+    """What the card changes about this ask: 'quiet', 'ask', 'resume', a reply length, or '' for nothing."""
+    if not card or not card['sure']: return ''
+    answering = bool(turns) and turns[-1]['a'].rstrip().endswith('?')   # she was asked something: whatever comes back is for her, and one question is enough
+    if plain_ask and card['worker'] == 'unclear': return 'quiet' if spoken and not answering else ''
+    if plain_ask and card['ask'].strip() and not answering: return 'ask'
+    if plain_ask and card['worker'] == 'resume' and card['size'] == 'simple' and not card['fix'] and re.search(r'\b(?:resume|résumé|cv)\b', task, re.I) \
+            and not RESUME_FINISHED.match(plain(task)): return 'resume'
+    return card['reply']
+
+
+def brain_write(turn, route, outcome):
+    """One line in decisions.jsonl per finished ask: the card and what came of it. The words are in log.jsonl under the same id."""
+    got, commit = turn.get('_brain'), os.environ.get('ATTICUS_COMMIT')
+    if not got or commit and not os.path.exists(commit): return   # no commit: a guess made while she was still talking
+    try: locked_append('decisions.jsonl', {'at': time.strftime('%Y-%m-%d %H:%M:%S'), 'ask': 'ask-' + turn['id'], 'route': route, 'outcome': outcome,
+                                           'said': len(str(turn.get('reply') or '')), **got}, DECISIONS_KEEP_BYTES, lambda lines: lines[-5000:])
+    except Exception as error: task_problem(f'The brain could not write down ask-{turn.get("id")}: {type(error).__name__}: {error}')
+
+
+def corrections(now=None):
+    """(this week, the week before): how often she had to say Friday got it wrong. None before the brain has decided anything."""
+    now, weeks, seen = time.time() if now is None else now, [0, 0], False
+    for line in activity_tail(os.path.join(DIR, 'decisions.jsonl'), 262144):   # about 600 asks
+        try: row = json.loads(line)
+        except ValueError: continue
+        if not isinstance(row, dict) or not isinstance(row.get('card'), dict): continue
+        seen, age = True, now - log_time(row.get('at'))
+        if row['card'].get('fix') is True and 0 <= age < 14 * 86400: weeks[int(age // (7 * 86400))] += 1
+    return tuple(weeks) if seen else None
 
 
 DICTATE_SYSTEM = (
@@ -12193,8 +12247,6 @@ def main():
         return print(control_music_action(args[1], args[2] if len(args) == 3 else ''))
     if args[:1] == ['--control-state']:   # F.R.I.D.A.Y Control Room: the window's live readings
         return print(json.dumps(control_state_timed(), ensure_ascii=False))
-    if args == ['--decide']:   # the brain's practice card for one ask, away from the ask itself
-        return print(json.dumps(brain_write(json.load(sys.stdin)), ensure_ascii=False))
     if args == ['--markets-refresh']:   # the Control Room's markets prices, fetched away from its 5-second refresh
         print(markets_refresh()); sys.stdout.flush()
         return os._exit(0)   # lookups still stuck after the deadline must not keep this process alive
@@ -12303,6 +12355,7 @@ def main():
     atexit.register(shutil.rmtree, state_dir, True)
     os.environ['ATTICUS_HANDS_STATE'] = os.path.join(state_dir, 'hands.json')
     warm = start_ai() if args == ['--wait'] else None   # Atticus.app: started at key-down, request comes on stdin at release
+    brain, thinking, spoken = brain_start() if warm else None, None, False
     os.environ['ATTICUS_ASK'] = warm.ask if warm else state_dir
     shots = []
     snap = threading.Thread(target=lambda: shots.extend(look()), daemon=True)   # only started when readable context is thin
@@ -12342,6 +12395,7 @@ def main():
             if not isinstance(front_now, str): front_now = ''
             remaining, done, marks, drawn = request.get('remaining'), request.get('done', []), request.get('point'), request.get('drawing')
             card = str(request.get('agentCard') or '')
+            spoken = request.get('spoken') is True
         else: front_now, _, task = line.rpartition('\t')
         os.environ['ATTICUS_FRONT'] = front_now or os.environ.get('ATTICUS_FRONT', '')
     task = task if args == ['--wait'] else ' '.join(a for a in args if a != '--plan') or ask()
@@ -12385,6 +12439,12 @@ def main():
     allow_focus(task)
     if pref('instant', True) and (hands_command(plain(task)) or quick_hint(plain(task))):   # F.R.I.D.A.Y: quick answers wait for the finished sentence too
         if not wait_commit(): return
+    if brain:   # before the instant commands get their look, so a card is on its way if they pass
+        seen = summaries[0] if summaries else {}
+        thinking = brain_think(brain, brain_ask(task, [r for r in recent() if time.time() - r['t'] < 600], known='\n'.join(filter(None, [profile_context(task, ''), *memory_rules()])),
+                                                screen=' '.join(f'{name}: {value}.' for name, value in (('App', seen.get('app') or os.environ.get('ATTICUS_FRONT')), ('Window', seen.get('window')),
+                                                                                                    ('Page', seen.get('page')), ('Selected text', 'yes' if selection_context() else '')) if value)))
+    plain_ask = not (done or marked or drawn or card or selection_context() or os.environ.get('ATTICUS_CARET'))   # those point at something the card never saw
     quick = not marked and (not commit or os.path.exists(commit)) and pref('instant', True) and fast(remaining if remaining is not None else task)
     if quick:
         quick_cancelled = quick.startswith('The user said no.')
@@ -12460,7 +12520,18 @@ def main():
     main_only = main_delivery_required() or bool(marked or drawn)
     model = main_model()
     offer_model = routing_mode() == 'balanced' and model == 'haiku' and client() == 'claude' and not server()
-    if TURN and client() == 'claude' and pref('brain', True): TURN['_brain'] = brain_ask(confirmed_task, turns)
+    decided = brain_wait(thinking)
+    did = brain_move(decided.get('card'), confirmed_task, turns, spoken, plain_ask)
+    if TURN and decided: TURN['_brain'] = {**decided, 'did': did}
+    if did in ('quiet', 'ask', 'resume'):   # settled without the big prompt
+        if not wait_commit(): return
+        said = BRAIN_QUIET if did == 'quiet' else decided['card']['ask'].strip() if did == 'ask' else quick_resume(confirmed_task, True)
+        if warm: stop_claude(warm)
+        if TURN: TURN['path'] = 'instant' if did == 'resume' else 'model'
+        if did != 'quiet': remember_turn(confirmed_task, said)   # her answer comes back to this question; stray words must not
+        log_turn(TURN.get('task', task), said, t, model='instant' if did == 'resume' else 'haiku', path='instant' if did == 'resume' else 'model', attempt_usd=[])
+        return say('∅' if did == 'quiet' else '✓', said)
+    prompt += BRAIN_LENGTH.get(did, '')
     reply, cost, steps = run(prompt + MODEL_OFFER if offer_model else prompt, warm, images or (), offer_model, request=confirmed_task, main_only=main_only)
     attempt_usd, escalated, escalate_why = ([] if cost is None else [cost]), False, None
     if TURN: TURN.update(model=model, attempt_usd=attempt_usd)

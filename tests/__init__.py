@@ -70,5 +70,5 @@ def _one_ask(*a, **k):
         os.environ.clear(); os.environ.update(env)
 atticus.main = _one_ask
 
-# The brain practises after every ask by starting a real Claude; a test that runs an ask must not. tests/test_brain.py takes the real one.
-brain_practice, atticus.brain_practice = atticus.brain_practice, lambda *a: None
+# The brain starts a real Claude beside every ask; a test that runs an ask must not. tests/test_brain.py puts the real one back.
+brain_start, atticus.brain_start = atticus.brain_start, lambda: None

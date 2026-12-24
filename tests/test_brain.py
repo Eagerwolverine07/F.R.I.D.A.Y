@@ -1,108 +1,204 @@
-"""The brain only practises: whatever it does or fails to do, the ask before it is over and untouched, and its card is written down."""
-import json, os, subprocess, sys, time, unittest
+"""The brain may only change an ask when it is sure and in time; otherwise the ask goes exactly as it did without it."""
+import json, os, sys, time, unittest
 from contextlib import redirect_stdout
 from io import StringIO
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import atticus
-from tests import brain_practice, scratch_dir
+from tests import brain_start, scratch_dir
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CARD = {'want': 'music', 'worker': 'music', 'size': 'simple', 'reply': 'short', 'sure': True}
 
 
-class Practice(unittest.TestCase):
-    def setUp(self):
-        self.dir = scratch_dir(self)
-        env = patch.dict(os.environ); env.start(); self.addCleanup(env.stop); os.environ.pop('ATTICUS_COMMIT', None)
-        self.turn = {'id': 'a1', '_brain': 'the ask', 'reply': 'Playing.', '_monotonic': time.monotonic()}
+def card(**more): return {'want': 'x', 'worker': 'music', 'size': 'simple', 'reply': 'short', 'ask': '', 'fix': False, 'sure': True, **more}
 
-    def start(self, turn=None):
-        with patch.object(atticus.subprocess, 'Popen') as popen: brain_practice(turn or self.turn, 'chat', 'completed')
-        return popen
 
-    def test_runs_apart_from_the_ask(self):
-        popen = self.start()
-        self.assertEqual(popen.call_args.args[0][1:], [atticus.ME, '--decide']); self.assertTrue(popen.call_args.kwargs['start_new_session'])
-        popen.return_value.wait.assert_not_called(); popen.return_value.communicate.assert_not_called()
-        self.assertEqual(json.loads(popen.return_value.stdin.write.call_args.args[0]), {'ask': 'ask-a1', 'text': 'the ask', 'route': 'chat', 'outcome': 'completed', 'said': 8})
+class Moves(unittest.TestCase):
+    def move(self, task='do it', turns=(), spoken=True, plain_ask=True, **more): return atticus.brain_move(card(**more), task, turns, spoken, plain_ask)
 
-    def test_not_for_reflexes_nor_words_she_had_not_finished(self):
-        self.start({'id': 'a1', 'reply': 'x'}).assert_not_called()
-        os.environ['ATTICUS_COMMIT'] = str(self.dir / 'commit')
-        self.start().assert_not_called()
-        (self.dir / 'commit').touch(); self.start().assert_called_once()
+    def test_length_is_the_usual_move(self):
+        self.assertEqual(self.move(), 'short'); self.assertEqual(self.move(reply='long'), 'long')
 
-    def test_a_failure_to_start_is_noted_and_goes_no_further(self):
-        with patch.object(atticus.subprocess, 'Popen', side_effect=OSError('full')), patch.object(atticus, 'task_problem') as problem: brain_practice(self.turn, 'chat', 'completed')
-        self.assertIn('could not practise on ask-a1', problem.call_args.args[0])
+    def test_unsure_or_missing_changes_nothing(self):
+        for more in ({}, {'worker': 'unclear'}, {'ask': 'When?'}, {'worker': 'resume'}): self.assertEqual(self.move('my resume', sure=False, **more), '')
+        self.assertEqual(atticus.brain_move(None, 'x'), '')
 
-    def test_every_finished_ask_is_practised_once(self):
-        with patch.object(atticus, 'brain_practice') as practice:
-            atticus.route_log(self.turn, 'agent', 'handed_off'); atticus.route_log(self.turn, 'agent', 'handed_off')
-        practice.assert_called_once_with(self.turn, 'agent', 'handed_off')
+    def test_quiet_only_for_spoken_words_that_answer_nothing(self):
+        self.assertEqual(self.move(worker='unclear'), 'quiet')
+        self.assertEqual(self.move(worker='unclear', spoken=False), '')
+        self.assertEqual(self.move(worker='unclear', turns=[{'q': 'a call', 'a': 'What time? '}]), '')
+        self.assertEqual(self.move(worker='unclear', plain_ask=False), 'short')
+        self.assertEqual(self.move(worker='unclear', ask='What?', spoken=False), '')   # typed words are answered, never met with a question
 
-    def test_card_is_written_beside_what_happened(self):
-        row = {'ask': 'ask-a1', 'text': 'the ask', 'route': 'chat', 'outcome': 'completed', 'said': 8}
-        with patch.object(atticus, 'brain_decide', return_value={'card': CARD, 'why': '', 'secs': .7}) as decide: atticus.brain_write(dict(row))
-        decide.assert_called_once_with('the ask')
-        with patch.object(atticus, 'brain_decide', return_value={'card': None, 'why': 'claude gave no answer'}): atticus.brain_write(dict(row))
-        rows = [json.loads(l) for l in (self.dir / 'decisions.jsonl').read_text().splitlines()]
-        self.assertEqual([r['card'] for r in rows], [CARD, None]); self.assertEqual(rows[1]['why'], 'claude gave no answer')
-        self.assertEqual(rows[0]['ask'], 'ask-a1'); self.assertEqual(rows[0]['route'], 'chat'); self.assertNotIn('text', rows[0])
+    def test_one_question_never_two(self):
+        self.assertEqual(self.move(ask='What time?'), 'ask'); self.assertEqual(self.move(ask='  '), 'short')
+        self.assertEqual(self.move(ask='And how long?', turns=[{'q': 'a call', 'a': 'What time?'}]), 'short')
+        self.assertEqual(self.move(ask='What time?', turns=[{'q': 'a call', 'a': 'Done.'}]), 'ask')
+        self.assertEqual(self.move(ask='What time?', plain_ask=False), 'short')
 
-    def test_two_turns_go_along_and_no_thinking_first(self):
-        text = atticus.brain_ask('now', [{'q': q, 'a': 'ok'} for q in ('one', 'two', 'three')])
-        self.assertNotIn('one', text); self.assertIn('They said: two', text); self.assertIn('They said: three', text)
-        with patch.object(atticus, 'meeting_process', side_effect=lambda *a: self.assertEqual(os.environ['MAX_THINKING_TOKENS'], '0') or MagicMock(stdout=MagicMock(__iter__=lambda s: iter(()))) ) as start:
-            os.environ['MAX_THINKING_TOKENS'] = '9'; atticus.brain_decide('x')
-        start.assert_called_once()
+    def test_resume_starts_only_for_a_new_one(self):
+        for task in ('tell him my resume for this role', 'I want to apply to this, get my resume ready', 'do my CV for this company'): self.assertEqual(self.move(task, worker='resume'), 'resume', task)
+        for task in ('open the last resume you made', 'can you show me my resume', 'did the resume come out okay', 'where is my resume', 'get me ready for this job'):
+            self.assertEqual(self.move(task, worker='resume'), 'short', task)
+        for more in ({'size': 'big'}, {'fix': True}, {'plain_ask': False}): self.assertEqual(self.move('do my resume', worker='resume', **more), 'short')
+
+
+class Deciding(unittest.TestCase):
+    def test_two_turns_window_and_facts_go_along(self):
+        text = atticus.brain_ask('now', [{'q': q, 'a': 'ok'} for q in ('one', 'two', 'three')], 'App: Chrome.', 'name: Robin')
+        self.assertNotIn('one', text.split('<open_window>')[0]); self.assertIn('They said: two', text); self.assertIn('They said: three', text)
+        self.assertIn('<open_window>\nApp: Chrome.', text); self.assertIn('<known_facts>\nname: Robin', text); self.assertTrue(text.endswith('<request>\nnow\n</request>'))
+        self.assertEqual(atticus.brain_ask('now'), '<request>\nnow\n</request>')
 
     def test_missing_claude_is_an_answer_not_a_crash(self):
         with patch.object(atticus, 'meeting_process', side_effect=FileNotFoundError()): got = atticus.brain_decide('x')
         self.assertIsNone(got['card']); self.assertIn('did not start', got['why'])
 
+    def test_starts_without_thinking_and_only_when_on(self):
+        prefs = {}
+        with patch.object(atticus, 'pref', lambda k, d=None: prefs.get(k, d)), patch.object(atticus, 'client', return_value='claude') as client, patch.object(atticus, 'server', return_value={}) as server, \
+                patch.object(atticus.atexit, 'register') as register, patch.object(atticus.subprocess, 'Popen') as popen:
+            p = brain_start(); self.assertIs(p, popen.return_value); self.assertEqual(popen.call_args.kwargs['env']['MAX_THINKING_TOKENS'], '0')
+            register.assert_called_once_with(atticus.stop_claude, p); self.assertNotEqual(os.environ.get('MAX_THINKING_TOKENS'), '0')
+            prefs['brain'] = False; self.assertIsNone(brain_start()); prefs.clear()
+            client.return_value = 'devin'; self.assertIsNone(brain_start()); client.return_value = 'claude'
+            server.return_value = {'x': 1}; self.assertIsNone(brain_start()); server.return_value = {}
+            popen.side_effect = OSError(); self.assertIsNone(brain_start())
+
+    def test_the_card_is_used_the_moment_it_is_whole(self):
+        def slow(text, p, ready): ready({'card': card(), 'why': '', 'secs': .1}); time.sleep(.5); return {'card': card(), 'why': '', 'usd': 1}
+        with patch.object(atticus, 'brain_decide', slow):
+            start = time.monotonic(); got = atticus.brain_wait(atticus.brain_think(MagicMock(), 'x'))
+        self.assertLess(time.monotonic() - start, .3); self.assertEqual(got['card'], card())
+
+    def test_a_late_card_is_not_waited_for_nor_used(self):
+        with patch.object(atticus, 'BRAIN_WAIT', .1), patch.object(atticus, 'brain_decide', lambda *a, **k: time.sleep(.4) or {'card': card(), 'why': ''}):
+            start = time.monotonic(); got = atticus.brain_wait(atticus.brain_think(MagicMock(), 'x'))
+            self.assertLess(time.monotonic() - start, .3); time.sleep(.5)
+        self.assertEqual(got, {'card': None, 'why': 'late'})
+
+    def test_a_crash_inside_ends_the_wait(self):
+        with patch.object(atticus, 'brain_decide', side_effect=RuntimeError('boom')): start = time.monotonic(); got = atticus.brain_wait(atticus.brain_think(MagicMock(), 'x'))
+        self.assertLess(time.monotonic() - start, .5)
+        self.assertIsNone(got['card']); self.assertIn('boom', got['why']); self.assertEqual(atticus.brain_wait(None), {})
+
+
+class Written(unittest.TestCase):
+    def setUp(self):
+        self.dir = scratch_dir(self); env = patch.dict(os.environ); env.start(); self.addCleanup(env.stop); os.environ.pop('ATTICUS_COMMIT', None)
+        self.turn = {'id': 'a1', '_brain': {'card': card(), 'why': '', 'did': 'short'}, 'reply': 'Playing.', '_monotonic': time.monotonic()}
+
+    def rows(self): return [json.loads(l) for l in (self.dir / 'decisions.jsonl').read_text().splitlines()] if (self.dir / 'decisions.jsonl').exists() else []
+
+    def test_each_finished_ask_once(self):
+        atticus.route_log(self.turn, 'chat', 'completed'); atticus.route_log(self.turn, 'chat', 'completed')
+        [row] = self.rows(); self.assertEqual({k: row[k] for k in ('ask', 'route', 'outcome', 'said', 'did')}, {'ask': 'ask-a1', 'route': 'chat', 'outcome': 'completed', 'said': 8, 'did': 'short'})
+
+    def test_not_for_reflexes_nor_words_she_had_not_finished(self):
+        atticus.brain_write({'id': 'a1'}, 'fast', 'completed'); os.environ['ATTICUS_COMMIT'] = str(self.dir / 'commit')
+        atticus.brain_write(self.turn, 'chat', 'cancelled'); self.assertEqual(self.rows(), [])
+        (self.dir / 'commit').touch(); atticus.brain_write(self.turn, 'chat', 'completed'); self.assertEqual(len(self.rows()), 1)
+
+    def test_a_failure_to_write_is_noted_and_goes_no_further(self):
+        with patch.object(atticus, 'locked_append', side_effect=OSError('full')), patch.object(atticus, 'task_problem') as problem: atticus.brain_write(self.turn, 'chat', 'completed')
+        self.assertIn('could not write down ask-a1', problem.call_args.args[0])
+
+    def test_corrections_by_week(self):
+        self.assertIsNone(atticus.corrections()); now = time.mktime((2026, 12, 24, 12, 0, 0, 0, 0, -1))
+        at = lambda days: time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now - days * 86400))
+        rows = [{'at': at(d), 'card': card(fix=fix)} for d, fix in ((1, True), (6, True), (2, False), (8, True), (15, True))] + [{'at': at(1), 'card': None}]
+        (self.dir / 'decisions.jsonl').write_text('broken\n' + ''.join(json.dumps(r) + '\n' for r in rows))
+        self.assertEqual(atticus.corrections(now), (2, 1))
+        health = {h['name']: h['text'] for h in atticus.control_overview(now, {})['health']}; self.assertEqual(health['Corrections'], '2 this week · 1 the week before')
+
 
 class WholeAsk(unittest.TestCase):
-    """main() itself, with only Claude's run replaced."""
-    def ask(self, prefs=None, client='claude'):
-        self.dir = scratch_dir(self); prefs = {'screen': 'never', 'instant': False, **(prefs or {})}
-        turns = [{'t': time.time(), 'q': 'who is she', 'a': 'A singer.'}]
-        def run(*a, **k): run.brain = atticus.TURN.get('_brain'); return 'Done.', 0, []
+    """main() itself, as the app runs it, with only the two Claudes replaced."""
+    def ask(self, got, task='play her songs', turns=None, spoken=True, more=None, commit=True, resume='On it.'):
+        self.dir = scratch_dir(self); turns = [{'t': time.time() - 900, 'q': 'an old one', 'a': 'Yes.'}, {'t': time.time(), 'q': 'who is she', 'a': 'A singer.'}] if turns is None else turns
+        prompts, sent = [], []
+        def run(prompt, *a, **k): prompts.append(prompt); return 'Done.', 0, []
         run.ok, run.work, run.ran, run.cmds, run.why, run.handoff, run.handoffs, run.observed = True, False, [], [], '', None, [], []
+        def decide(text, p, ready):
+            sent.append(text)
+            if isinstance(got, Exception): raise got
+            return got
+        warm = MagicMock(ask=str(self.dir / 'asked')); (self.dir / 'asked').mkdir()
         fakes = dict(run=run, fast=MagicMock(return_value=None, failed=None), osa=MagicMock(return_value=''), ping=MagicMock(), front=lambda: ('', ''), recent=lambda: turns, licensed=lambda: True,
-                     screens=lambda *a: [], describe=lambda *a: '', start_claude=lambda *a: None, client=lambda: client, tool_help=lambda *a, **k: '', relay=lambda *a: None, pref=lambda k, d=None: prefs.get(k, d))
-        with patch.object(sys, 'argv', ['atticus.py', 'play her songs']), patch.dict(os.environ), redirect_stdout(StringIO()) as out, \
-                patch.object(atticus, 'brain_practice') as practice, patch.multiple(atticus, **{k: v for k, v in fakes.items() if hasattr(atticus, k)}):
+                     screens=lambda *a: [], describe=lambda *a: '', start_ai=lambda *a: warm, stop_claude=MagicMock(), tool_help=lambda *a, **k: '', relay=lambda *a: None,
+                     window_summary=lambda *a: {'app': 'Chrome', 'window': 'Box careers', 'text': 'x'}, pref=lambda k, d=None: d, brain_start=lambda: MagicMock(), brain_decide=decide,
+                     remember_turn=MagicMock(return_value=None), quick_resume=MagicMock(return_value=resume))
+        os.environ['ATTICUS_COMMIT'] = str(self.dir / 'commit'); self.addCleanup(os.environ.pop, 'ATTICUS_COMMIT', None)
+        if commit: (self.dir / 'commit').touch()
+        line = json.dumps({'front': 'Chrome', 'task': task, 'spoken': spoken, **(more or {})}) + '\n'
+        with patch.object(sys, 'argv', ['atticus.py', '--wait']), patch.object(sys, 'stdin', StringIO(line)), redirect_stdout(StringIO()) as out, patch.multiple(atticus, **fakes), \
+                patch.object(atticus, 'wait_commit', return_value=commit):
             atticus.main()
-        self.assertIn('Done.', out.getvalue())
-        return run.brain, practice
+        self.sent, self.fakes = sent, fakes
+        rows = [json.loads(l) for l in (self.dir / 'decisions.jsonl').read_text().splitlines()] if (self.dir / 'decisions.jsonl').exists() else []
+        return out.getvalue(), prompts, rows
 
-    def test_the_brain_gets_the_ask_and_the_turn_before(self):
-        brain, practice = self.ask()
-        self.assertEqual(brain, '<earlier_turns>\nThey said: who is she\nFriday said: A singer.\n</earlier_turns>\n<request>\nplay her songs\n</request>')
-        practice.assert_called_once(); self.assertEqual(practice.call_args.args[2], 'completed')
-        self.assertNotIn('_brain', (self.dir / 'log.jsonl').read_text() if (self.dir / 'log.jsonl').exists() else '')
+    def test_reply_length_reaches_the_answer(self):
+        for length in ('short', 'long'):
+            out, prompts, rows = self.ask({'card': card(reply=length), 'why': ''})
+            self.assertIn('✓ Done.', out); self.assertIn(atticus.BRAIN_LENGTH[length], prompts[0]); self.assertEqual([r['did'] for r in rows], [length])
+        self.assertIn('They said: who is she', self.sent[0]); self.assertNotIn('an old one', self.sent[0]); self.assertIn('App: Chrome.', self.sent[0]); self.assertIn('play her songs', self.sent[0])
 
-    def test_off_switch_and_other_clients(self):
-        self.assertIsNone(self.ask({'brain': False})[0])
-        self.assertIsNone(self.ask(client='devin')[0])
+    def test_no_card_means_the_ask_as_it_always_was(self):
+        for got in ({'card': None, 'why': 'late'}, {'card': card(sure=False, worker='unclear'), 'why': ''}, RuntimeError('boom')):
+            out, prompts, rows = self.ask(got)
+            self.assertIn('✓ Done.', out); self.assertNotIn('Reply length', prompts[0]); self.assertEqual(rows[0]['did'], '')
 
-    def test_settings_has_the_switch_on_by_default(self):
-        with open(os.path.join(ROOT, 'ui', 'settings.html')) as f: self.assertIn('data-k="brain"', f.read())
-        with open(os.path.join(ROOT, 'Atticus.swift')) as f: self.assertIn('"brain": true', f.read())
+    def test_question_is_asked_and_remembered_without_the_big_prompt(self):
+        out, prompts, rows = self.ask({'card': card(ask='What time works?'), 'why': ''}, 'schedule a call with Dylan')
+        self.assertIn('✓ What time works?', out); self.assertEqual(prompts, []); self.assertEqual(rows[0]['did'], 'ask')
+        self.fakes['remember_turn'].assert_called_once_with('schedule a call with Dylan', 'What time works?'); self.fakes['stop_claude'].assert_called()
+
+    def test_background_talk_is_shown_not_said_and_not_remembered(self):
+        out, prompts, rows = self.ask({'card': card(worker='unclear'), 'why': ''}, 'and then he goes')
+        self.assertIn('∅ ' + atticus.BRAIN_QUIET, out); self.assertNotIn('✓', out); self.assertEqual(prompts, []); self.fakes['remember_turn'].assert_not_called()
+        out, prompts, _ = self.ask({'card': card(worker='unclear'), 'why': ''}, 'and then he goes', spoken=False); self.assertIn('✓ Done.', out)
+
+    def test_misheard_resume_starts_the_resume_agent(self):
+        out, prompts, rows = self.ask({'card': card(worker='resume'), 'why': ''}, 'tell him my resume for this role')
+        self.assertIn('✓ On it.', out); self.assertEqual(prompts, []); self.fakes['quick_resume'].assert_called_once_with('tell him my resume for this role', True)
+
+    def test_nothing_happens_before_she_finishes(self):
+        for more in ({'ask': 'When?'}, {'worker': 'unclear'}, {'worker': 'resume'}):
+            out, prompts, rows = self.ask({'card': card(**more), 'why': ''}, 'my resume', commit=False)
+            self.assertNotIn('✓', out); self.assertNotIn('∅', out); self.assertEqual((prompts, rows), ([], [])); self.fakes['quick_resume'].assert_not_called()
+
+    def test_pointing_at_something_the_card_never_saw(self):
+        out, prompts, _ = self.ask({'card': card(worker='unclear'), 'why': ''}, 'this one', more={'agentCard': '{}'})
+        self.assertIn('✓ Done.', out)
 
 
-class RealProcess(unittest.TestCase):
-    def test_decide_command_writes_the_card(self):
-        d = scratch_dir(self); claude = d / 'bin' / 'claude'; claude.parent.mkdir()
-        claude.write_text('#!/bin/sh\nread x\necho \'%s\'\n' % json.dumps({'type': 'result', 'result': json.dumps(CARD), 'total_cost_usd': .0002})); claude.chmod(0o755)
-        home = d / 'home'; (home / '.local' / 'bin').mkdir(parents=True); os.symlink(claude, home / '.local' / 'bin' / 'claude')   # atticus puts this folder first
-        env = {**os.environ, 'HOME': str(home), 'ATTICUS_DIR': str(d / 'conf'), 'PATH': f'{claude.parent}:{os.environ["PATH"]}'}
-        out = subprocess.run(['/bin/sh', os.path.join(ROOT, 'atticus.py'), '--decide'], input=json.dumps({'ask': 'ask-a1', 'text': 'x', 'route': 'chat', 'outcome': 'completed', 'said': 8}),
-                             capture_output=True, text=True, env=env, timeout=60)
-        self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertEqual(json.loads((d / 'conf' / 'decisions.jsonl').read_text())['card'], CARD)
+class Speed(unittest.TestCase):
+    def go(self, slower, cards=5):
+        from tools import brain_speed
+        def first_words(question, folder):
+            settings = json.loads(Path(folder, 'settings.json').read_text()); self.assertEqual(settings['voice'], 'x')
+            if settings['brain'] and cards > brain_speed.ASKS.index(question):
+                with open(os.path.join(folder, 'decisions.jsonl'), 'a') as f: f.write('{"did": "short"}\n')
+            return 2 + slower * settings['brain']
+        conf = scratch_dir(self); (conf / 'settings.json').write_text('{"voice": "x", "brain": true}')
+        with patch.object(brain_speed, 'first_words', first_words), redirect_stdout(StringIO()): return brain_speed.main(str(conf))
+
+    def test_noticeably_slower_or_missing_cards_fail(self):
+        self.assertEqual([self.go(.6), self.go(1.1), self.go(.6, cards=3), self.go(.6, cards=0)], [0, 1, 1, 1])
+
+
+class Wiring(unittest.TestCase):
+    def test_the_app_and_settings_know_it(self):
+        read = lambda *p: Path(ROOT, *p).read_text(encoding='utf-8')
+        self.assertIn('data-k="brain"', read('ui', 'settings.html')); swift = read('Atticus.swift')
+        for part in ('"brain": true', '"spoken":spoken', 'speculative: true, spoken: true', ': text, spoken: true', 'line.hasPrefix("∅ ")'): self.assertIn(part, swift)
+        self.assertNotIn('run(t, spoken', swift)   # the typing box: what she types is always meant for Friday
+
+    def test_sure_skips_only_the_wording_check(self):
+        with patch.object(atticus, 'resume_inputs', return_value=(None, None, None, 'no resume yet')), patch.object(atticus, 'RESUME_RULES', str(scratch_dir(self) / 'rules')):
+            self.assertIsNone(atticus.quick_resume('tell the my resin')); self.assertEqual(atticus.quick_resume('tell the my resin', True), 'no resume yet')
 
 
 if __name__ == '__main__': unittest.main()

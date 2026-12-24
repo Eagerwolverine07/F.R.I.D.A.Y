@@ -4258,7 +4258,7 @@ final class App: NSObject, WKScriptMessageHandler {
         if ["open", "launch", "start", "pull up", "bring up", "focus", "switch to", "go to", "snap", "move", "put", "throw", "send", "make", "play", "search", "google", "look up"].contains(where: { core.hasPrefix($0 + " ") }) || hints.contains(where: { transcriptKey($0) == transcriptKey(r) }) { return }
         dropAhead()
         ahead = r
-        run(r, speculative: true)
+        run(r, speculative: true, spoken: true)
         warm = spawn()   // ready again in case the user keeps talking
     }
 
@@ -4718,7 +4718,7 @@ final class App: NSObject, WKScriptMessageHandler {
         }
         dropAhead()
         // the rest keeps the whole sentence: "for e-bikes, open the cheapest" alone lost "on Amazon"
-        if !rest.isEmpty { return run(did.isEmpty ? rest : text, remaining: did.isEmpty ? nil : rest) }
+        if !rest.isEmpty { return run(did.isEmpty ? rest : text, spoken: true, remaining: did.isEmpty ? nil : rest) }
         busy = false; guardUntil = Date().addingTimeInterval(2); unwarm()   // nothing left for the AI; an app an instant command started can still jump forward
         if did.isEmpty { js("msg", ""); return hide(after: 0.2) }   // nothing heard: end quietly, no error line
         answer = "✓ " + did.joined(separator: " ")
@@ -4809,6 +4809,7 @@ final class App: NSObject, WKScriptMessageHandler {
                         self.mini.finish(); self.answer = "✓ " + (guided ? finish : result); self.js("line", self.answer)
                         self.deliver(guided ? finish : result, aloud: !guided); continue   // after the line: finding the read-aloud voice must not delay the answer; a guide's steps speak for themselves
                     }
+                    if line.hasPrefix("∅ ") { self.fillerToken += 1; self.fillerHush(); self.js("line", "✓ " + line.dropFirst(2)); continue }   // not meant for her: shown, never said, and a briefing being read goes on
                     if line.hasPrefix("! ") { self.js("msg", String(line.dropFirst(2))) }
                     else {
                         if line.hasPrefix("… ") && !guided { self.studioPrefetch(String(line.dropFirst(2)).replacingOccurrences(of: "\u{2028}", with: "\n")) }   // custom voice: start before the answer is done
@@ -4842,7 +4843,7 @@ final class App: NSObject, WKScriptMessageHandler {
 
     func unwarm() { warm?.p.terminate(); warm = nil }
 
-    func run(_ t: String, speculative: Bool = false, remaining: String? = nil) {
+    func run(_ t: String, speculative: Bool = false, spoken: Bool = false, remaining: String? = nil) {
         let point = pointContext, drawn = drawing.summary
         pointContext = nil; unpoint(false)
         if point != nil { js("point", false) }   // the mark went with this ask (its picture is in the bubble): the chip must not wait for the next one
@@ -4864,7 +4865,7 @@ final class App: NSObject, WKScriptMessageHandler {
             fillerArm(t)
         }
         do {
-            var request: [String:Any] = ["front":mine, "task":t]
+            var request: [String:Any] = ["front":mine, "task":t, "spoken":spoken]   // typed words are always meant for her
             if let remaining { request["remaining"] = remaining; request["done"] = did }
             if let point { request["point"] = point }
             if let drawn { request["drawing"] = drawn }
