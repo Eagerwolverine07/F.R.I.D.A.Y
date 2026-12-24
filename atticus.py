@@ -1740,7 +1740,10 @@ def http_json(url, method='GET', data=None, headers=None, form=False, timeout=10
         if r.returncode: raise urllib.error.URLError(r.stderr.decode('utf-8', 'replace').strip()[:200] or f'curl exit {r.returncode}')
         raw, _, code = r.stdout.decode('utf-8', 'replace').rpartition('\n')
         if not code.isdigit() or int(code) >= 400: raise SpotifyError(int(code) if code.isdigit() else 0, raw[:300])
-    return json.loads(raw) if raw.strip() else None
+    try: return json.loads(raw) if raw.strip() else None
+    except ValueError:
+        if method != 'PUT': raise
+        return None   # Spotify sometimes answers play and pause with a stray code, not JSON: it worked, and taking it for a failure cost 7 s
 
 
 def spotify_tokens():
@@ -2101,8 +2104,9 @@ def play(name, anything=True):
                 device = spotify_play(found[0])
                 return f'Playing {on_spotify(found[1])}' + ('' if device.get('type') == 'Computer' else f" on {device.get('name', 'your device')}") + '.'
             if not anything: return None
-        except (SpotifyError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
-            pass   # fall back to the web-search path below
+        except (SpotifyError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
+            task_problem(f'Spotify could not play "{name}" directly: {type(error).__name__}: {str(error)[:160]}')
+            if GENERIC_MUSIC.fullmatch(name.strip().rstrip('.!?')): return None   # no playlist is called "music", and looking for one reads Spotify's whole cache
     p = spotify_item(name, anything)
     if not p: return None
     mine = osa('tell application "System Events" to get name of first process whose frontmost is true')

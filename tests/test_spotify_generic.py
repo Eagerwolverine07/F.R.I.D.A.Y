@@ -56,6 +56,25 @@ class GenericMusicTests(unittest.TestCase):
             self.assertEqual(a.play('recently played'), 'ok'); self.assertEqual(a.play('Some music.'), 'ok')
         find.assert_not_called(); self.assertEqual(resume.call_count, 2)
 
+    def test_a_stray_code_after_play_is_a_yes(self):
+        def answer(raw):
+            reply = mock.MagicMock(); reply.__enter__.return_value.read.return_value = raw
+            return mock.patch.object(a.urllib.request, 'urlopen', return_value=reply)
+        with answer(b'AAABm3Zk-not-json'):
+            self.assertIsNone(a.http_json('https://x/me/player/play', 'PUT'))
+            for method in ('GET', 'POST'):
+                with self.assertRaises(ValueError): a.http_json('https://x', method, {})
+        with answer(b'{"a": 1}'): self.assertEqual(a.http_json('https://x', 'PUT'), {'a': 1})
+        with answer(b''): self.assertIsNone(a.http_json('https://x', 'PUT'))
+
+    def test_a_failed_play_music_is_written_down_and_never_scans_for_a_playlist(self):
+        with mock.patch.object(a, 'spotify_connected', return_value=True), mock.patch.object(a, 'spotify_resume', side_effect=ValueError('odd answer')), \
+             mock.patch.object(a, 'spotify_item') as scan, mock.patch.object(a, 'task_problem') as problem:
+            self.assertIsNone(a.play('music', anything=False)); self.assertIsNone(a.play('Some music.'))
+            scan.assert_not_called(); self.assertIn('odd answer', problem.call_args.args[0])
+            with mock.patch.object(a, 'spotify_find', side_effect=OSError()): scan.return_value = None; a.play('unc music', anything=False)
+            scan.assert_called_once()
+
     def test_voice_command_is_instant(self):
         with mock.patch.object(a, 'spotify_connected', return_value=True), mock.patch.object(a, 'spotify_resume', return_value='ok'):
             for phrase in ('play some music', 'play music', 'put on some music please', 'can you play something'):

@@ -19,6 +19,9 @@ one change: `short`/`long` (a line added to the prompt), `ask` (one question, ne
   background talk noticed 14 of 21 (the other 7 were unsure, so they get today's answer), corrections 8 of 10. 269 made-up: worker 94%, needless 6 of 251, ignored 0 of 254.
   First words: 0.6 s later than without the brain (tools/brain_speed.py).
 - The installer runs both tests on the Mac against the download and installs only if they pass.
+- Also in it: "play music" took 10 s to answer though the song started at once (24 Dec 13:15, ask-71621). Spotify can answer play with a stray code instead
+  of JSON; `http_json` took that for a failure, and `play()` then read Spotify's whole cache for a playlist called "music" (playlists.json was rewritten that
+  second). Now a stray answer to a PUT counts as done, and generic music never scans. Not seen directly in a log: reproduced with a fake Spotify.
 - Known cost: one more idle Claude, about 118 MB, while she listens.
 
 ## The reactor moved to the top of its column (branch `claude/project-thread-8wgzxn`, on top of txljh5 aa4d05b; not merged, not yet installed)
