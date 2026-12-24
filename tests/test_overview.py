@@ -490,6 +490,10 @@ const { chromium } = require('playwright')
             self.assertEqual(o['words'], [['rgb(255, 180, 84)', '16px', '10px', '"SF Mono"'], ['rgb(168, 116, 84)', '10px', '2px', '"SF Mono"']], name)
             self.assertAlmostEqual(o['core'], .34 * o['window'][1], delta=1)
 
+    def test_the_reactor_sits_at_the_top(self):
+        """Amber, 24 Dec: "move the heart of friday up, leave the space below, we will figure out later"."""
+        for name, o in self.pages.items(): self.assertAlmostEqual(o['reactor'], 0, delta=1, msg=name)   # level with the panels beside it
+
 
 class TheAppTakesThePicture(unittest.TestCase):
     """Swift compiles only on her Mac: its source is read. The window pictures itself, so no Screen Recording is needed."""

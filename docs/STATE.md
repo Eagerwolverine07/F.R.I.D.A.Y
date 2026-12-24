@@ -9,6 +9,13 @@ hearing setting decides whether it is used). Never merge the `friday-*` branches
 
 ## Friday 2.11: the brain practises (same branch `claude/project-thread-txljh5`; not merged; installed 24 Dec 12:22, aa4d05b, all checks passed)
 
+## The reactor moved to the top of its column (branch `claude/project-thread-8wgzxn`, on top of txljh5 aa4d05b; not merged, not yet installed)
+
+Amber, 24 Dec: "move the heart of friday up, leave the space below, we will figure out later". Only `.center` changed: same size, look and
+movement, now level with the panels beside it. The warm glow behind it moved up 5% too, or the small hint line was too faint to read against it. The space under it is kept free on purpose. Installer: `Friday 2.12 Reactor Up.command`.
+
+## Friday 2.11: the brain practises (same branch `claude/project-thread-txljh5`; not merged; not yet run on the Mac)
+
 Step 3 of 7, first part. After every ask that needed Claude, `brain_practice` (called by `route_log`) starts `--decide` as its own process, which
 writes the brain's card to `~/.config/atticus/decisions.jsonl` beside the ask id, route and outcome (words and reply: same id in log.jsonl).
 Nothing reads the card yet, so Friday acts exactly as before. Off switch: Settings, Memory, "Brain practice" (`brain`).
