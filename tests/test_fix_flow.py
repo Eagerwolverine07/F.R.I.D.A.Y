@@ -110,7 +110,7 @@ class FlowTests(unittest.TestCase):
         self.assertFalse(list((Path(self.root.name)/'pending-handoffs').glob('*.json')))
 
     def test_main_window_features_never_advertise_a_move_control(self):
-        for prefs, env in [({}, {'ATTICUS_SELECTION': 'Selected paragraph'}), ({}, {'ATTICUS_CARET': '1'})]:
+        for prefs, env in [({}, {'ATTICUS_SELECTION': 'Selected paragraph'})]:
             with self.subTest(prefs=prefs, env=env):
                 self.prefs.update(prefs)
                 p = Mock(ask=self.root.name, returncode=0, stdin=Mock(), stdout=[json.dumps({'type': 'result', 'result': '[draft] Full answer', 'total_cost_usd': 0})])
@@ -121,22 +121,42 @@ class FlowTests(unittest.TestCase):
                 self.assertEqual(reply, '[draft] Full answer')
                 self.prefs.update(draw=False, pointer=False)
 
+    def test_talking_over_a_job_moves_it_and_a_cursor_ask_never_moves_by_itself(self):
+        p = Mock(ask=self.root.name, waiting=threading.Event(), pid=0)
+        move = atticus.MainMove('Find three jobs', p, by_hand=True); self.addCleanup(move.close)
+        move.elapsed = 60
+        move.record({'message': {'content': [{'type': 'tool_use', 'id': 'read', 'name': 'Read', 'input': {}}]}})
+        with patch.object(atticus, 'stop_claude') as stop, contextlib.redirect_stdout(io.StringIO()) as output:
+            move.poll(); self.assertFalse(move.moved); stop.assert_not_called()
+            file = json.loads(output.getvalue().split('⇢ ')[1])['a']   # what the app writes when the user starts another ask
+            Path(file).write_text('go'); move.poll()
+        self.assertTrue(move.moved); self.assertEqual(move.pending['request'], 'Find three jobs'); self.assertIs(move.pending['accepted'], True)
+
+    def test_stop_that_stops_the_newest_live_job_only(self):
+        rows = [{'id': 'a' * 32, 'title': 'Old news', 'status': 'done'}, {'id': 'b' * 32, 'title': 'Finding jobs', 'status': 'running'}, {'id': 'c' * 32, 'title': 'Older', 'status': 'queued'}]
+        with patch.object(atticus, 'agent_history', return_value=rows), contextlib.redirect_stdout(io.StringIO()) as output:
+            for words in ('stop that', 'cancel that job', "stop what you're doing", 'ok stop working on that please', 'cancel the background task'):
+                self.assertEqual(atticus.quick_stop_job(words), 'Stopped: Finding jobs.', words); self.assertTrue(atticus.quick_hint(words), words)
+            self.assertEqual(set(output.getvalue().split('\n')) - {''}, {'■ ' + 'b' * 32})
+            for words in ('stop', 'stop the music', 'cancel my meeting', 'stop that song', 'stop the timer', 'end that meeting'): self.assertIsNone(atticus.quick_stop_job(words), words)
+        with patch.object(atticus, 'agent_history', return_value=rows[:1]): self.assertIsNone(atticus.quick_stop_job('stop that'))
+
     def test_drawing_settings_alone_never_block_agents(self):
         self.prefs.update(draw=True, pointer=True)
         self.addCleanup(self.prefs.update, draw=False, pointer=False)
         with patch.dict(os.environ, {'ATTICUS_SELECTION': '', 'ATTICUS_CARET': ''}), patch.object(atticus, 'selection_context', return_value=''):
             self.assertFalse(atticus.main_delivery_required())
 
-    def test_a_text_cursor_alone_lets_the_model_hand_off_but_never_moves(self):
+    def test_a_text_cursor_alone_lets_the_model_hand_off_and_moves_only_by_hand(self):
         marker = '[agent {"title":"Desk research","brief":"Compare standing desks"}]'
         p = Mock(ask=self.root.name, returncode=0, stdin=Mock(), stdout=[json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': marker}]}}),
                                                                           json.dumps({'type': 'result', 'result': marker, 'total_cost_usd': .001})])
         with patch.dict(os.environ, {'ATTICUS_UI': '1', 'ATTICUS_CARET': '1', 'ATTICUS_SELECTION': ''}), patch.object(atticus, 'selection_context', return_value=''), \
-             patch.object(atticus, 'MainMove') as moving, patch.object(atticus, 'wait_commit', return_value=True), patch.object(atticus, 'relay'), \
+             patch.object(atticus, 'MainMove', wraps=atticus.MainMove) as moving, patch.object(atticus, 'wait_commit', return_value=True), patch.object(atticus, 'relay'), \
              patch.object(atticus.threading, 'Timer'), contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertFalse(atticus.main_delivery_required())
             atticus.run('Context', p, request='Find 3 standing desks under $600')
-        moving.assert_not_called()
+        self.assertIs(moving.call_args.kwargs['by_hand'], True)
         self.assertNotIn('main-window delivery', p.stdin.write.call_args.args[0])
         self.assertEqual(output.getvalue().count('⤴ '), 1); self.assertEqual(atticus.run.handoff['title'], 'Desk research')
 

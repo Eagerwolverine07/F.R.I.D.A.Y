@@ -7,7 +7,20 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.14: thinking answers start sooner (branch `claude/project-thread-txljh5`, on top of 2.13; not merged, not yet installed)
+## Friday 2.15: talking no longer cancels (branch `claude/project-thread-txljh5`, on top of 2.14; not merged, not yet installed)
+
+Step 4 of 7, first part. Pressing the key (or typing) while she worked was a cancel button. Now `setAside()` in Atticus.swift moves the job to a background agent
+through the existing `MainMove` file and frees the box; the old worker is kept in `asides` only until its hand-off (or answer, if it finished first) arrives, and
+everything else it prints is dropped. If it ends with neither, she says so. `accept()` leaves the box alone while the user is already asking something else.
+- A job started with a text cursor in the front app can now move too, but only by hand (`by_hand`), never by itself after 15 s. Most asks have a cursor.
+- Still cancelled by the key: a request whose words are not confirmed yet, and work on selected, marked or drawn text. An open Allow card moves with the job when
+  she is spoken to; typing is refused until the card is answered.
+- Esc and the box's stop still cancel. "Stop that" / "cancel that job" (`quick_stop_job`) stops the newest live background job. While one runs, "forget that" also
+  means the job, not a memory.
+- A moved job starts again as an agent with its results so far, so it takes a little longer than it would have.
+- No Swift compiler in the cloud: `tests/test_talk_over.py` runs the app's own methods on the Mac, inside the installer, before it installs.
+
+## Friday 2.14: thinking answers start sooner (branch `claude/project-thread-txljh5`, on top of 2.13; not merged, installed 24 Dec 15:56, 0491784, all checks passed: first words 1.5 s with the brain, 0.7 s without)
 
 Her log (58 asks since 9 Dec) showed about 9 s for an answer that needs a tool: 1 to 2.6 s of reading the Mac before the model started, about 2 s per model
 turn, half a second waiting for claude to close, and 11 asks held up by a "which one?" card. Changes:

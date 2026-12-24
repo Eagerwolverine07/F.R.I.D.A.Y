@@ -3859,7 +3859,7 @@ QUICK_HINT = re.compile(r"\b(?:text.to.speech|weather|forecast|rain|raining|snow
 
 def quick_hint(t):
     """Could this be a quick answer? Then the ask waits for the finished sentence before trying one."""
-    if QUICK_HINT.search(t): return True
+    if QUICK_HINT.search(t) or STOP_JOB.fullmatch(t): return True
     try:   # F.R.I.D.A.Y: right after the morning hello, a short yes or no is its answer
         with open(MORNING) as f: asked = json.load(f).get('asked') or 0
     except (OSError, ValueError, AttributeError, NameError): return False
@@ -5065,11 +5065,23 @@ def voice_approval(ask):
     return 'Done, it is allowed.' if answer == 'y' else 'Okay, I told it no.'
 
 
+STOP_JOB = re.compile(r"(?:ok |okay |please )?(?:stop|cancel|end|drop|forget)(?: working on| doing)? (?:that|(?:(?:that|the|this|your) )?(?:background )?(?:job|task|work|agent)|what (?:you're|youre|you are) (?:doing|working on))(?: please)?")
+
+
+def quick_stop_job(t):
+    """Talking no longer cancels a running job, so the words do: the newest live one stops."""
+    if not STOP_JOB.fullmatch(t): return None
+    row = next((r for r in agent_history(full=False) if r.get('status') in ('running', 'needs-you', 'waiting-screen', 'queued')), None)
+    if not row: return None   # nothing of hers is running: "that" is something else
+    say('■', row['id'])   # the app passes it to the agents' supervisor, as its own Stop button does
+    return f'Stopped: {row.get("title") or "the background job"}.'
+
+
 def quick_answer(t):
     """F.R.I.D.A.Y's Siri-style answers, in order; any surprise falls back to the AI."""
     t = re.sub(r"^(?:hey )?f\.?r\.?i\.?d\.?a\.?y\.?,? ", '', t).strip()
     t = spoken_numbers(spoken_clock(t))
-    for answer in (quick_approval, quick_resume, quick_morning, quick_style, quick_home, quick_voice, quick_control, quick_news, quick_hearing_fix, spotify_quick, quick_time, quick_timer, quick_math, quick_currency, quick_units, quick_mac, quick_sun, quick_air, quick_define, quick_wiki):
+    for answer in (quick_approval, quick_stop_job, quick_resume, quick_morning, quick_style, quick_home, quick_voice, quick_control, quick_news, quick_hearing_fix, spotify_quick, quick_time, quick_timer, quick_math, quick_currency, quick_units, quick_mac, quick_sun, quick_air, quick_define, quick_wiki):
         try:
             reply = answer(t)
         except OSError:   # no network and the like: the AI can still try
@@ -9776,11 +9788,11 @@ def handoff_context(known, work):
 
 
 class MainMove:
-    """The running main ask moves to a background agent: by itself once its tools run 15 s (many quick steps stay: a short task is nearly done), or by the user (⌃⌥↩) at any time."""
+    """The running main ask moves to a background agent: by itself once its tools run 15 s (many quick steps stay: a short task is nearly done), or by the user (⌃⌥↩, or talking to her again) at any time."""
     carried = {}   # ask folder → state: a continuation or retry keeps its clock, trace and move file
 
-    def __init__(self, task, p, request=None):
-        self.task, self.p, self.request = task, p, request
+    def __init__(self, task, p, request=None, by_hand=False):
+        self.task, self.p, self.request, self.by_hand = task, p, request, by_hand   # by_hand: never by itself
         c = MainMove.carried.pop(p.ask, {})
         self.answer = c.get('answer') or os.path.join(p.ask, 'move-' + uuid.uuid4().hex)
         self.trace = c.get('trace', {}); self.elapsed = c.get('elapsed', 0); self.last = time.monotonic()
@@ -9828,7 +9840,7 @@ class MainMove:
                 with open(self.answer) as f: answer = f.read()
             except OSError: answer = ''
             # Writing-only replies reveal their draft mode only when the answer arrives.
-            if answer != 'go' and (waiting or not self.trace or self.elapsed < 15): return
+            if answer != 'go' and (self.by_hand or waiting or not self.trace or self.elapsed < 15): return
             # Stopping a write mid-way leaves an effect without its receipt; a card waiting for the user goes with the ask instead.
             if not waiting and any(s.get('write') and s['status'] == 'in-flight' for s in self.trace.values()): return
             try:
@@ -9934,8 +9946,8 @@ def run(task, p=None, shots=(), auto_work=False, *, request=None, main_only=Fals
     action_indexes, evidence, redirected = [], False, set()
     live, shown, drew = '', '', False   # the answer so far, as the box shows it ("… <text>"); the final reply always replaces it
     streams = os.environ.get('ATTICUS_UI') == '1' and pref('showAnswers', 'stream') != 'once'   # Settings › Show answers: All at once
-    # a draft for the caret shows its mode only in the final answer, so a cursor ask never moves mid-way
-    move = MainMove(task, p, request) if not main_only and not os.environ.get('ATTICUS_CARET') and getattr(p, 'ask', '') and os.environ.get('ATTICUS_UI') == '1' else None
+    # a draft for the caret shows its mode only in the final answer, so a cursor ask never moves by itself, only when the user starts another one
+    move = MainMove(task, p, request, by_hand=bool(os.environ.get('ATTICUS_CARET'))) if not main_only and getattr(p, 'ask', '') and os.environ.get('ATTICUS_UI') == '1' else None
     if move:
         move.thread = threading.Thread(target=move.watch, daemon=True); move.thread.start()
     try:

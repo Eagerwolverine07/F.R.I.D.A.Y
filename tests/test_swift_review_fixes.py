@@ -249,7 +249,7 @@ print("hidden rewrite target kept")
     def test_agent_handoff_drops_the_foreground_mini_screen_before_fading(self):
         panels = self.swift[self.swift.index("final class AgentPanels"):self.swift.index("final class RoutineWake")]
         accept = panels[panels.index("    func accept("):panels.index("    func launch()")]
-        self.assertLess(accept.index("if from != nil { app.mini.reset() }"), accept.index("app.hide(after:3.5)"))
+        self.assertLess(accept.index("if from != nil, !elsewhere { app.mini.reset() }"), accept.index("app.hide(after:3.5)"))
 
     def test_interrupted_agent_card_releases_pin_and_return(self):
         panels = self.swift[self.swift.index("final class AgentPanels"):self.swift.index("final class RoutineWake")]

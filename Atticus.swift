@@ -2489,6 +2489,7 @@ final class App: NSObject, WKScriptMessageHandler {
     var askNeed: [String:Any] = [:]
     var agentMoveFile = "" { didSet { moveKey() } }   // set while atticus.py watches it: the running ask can move to an agent
     var moveRef: EventHotKeyRef?
+    var asides: [ObjectIdentifier: Bool] = [:]   // jobs the user talked over, while their process lives; true once its hand-off or answer arrived
     var retryOffer = false, offerText: String?   // answering a choices or failure card preserves its original request
     var picking: Bool { retryOffer && askNeed["pick"] != nil }   // a choices card waits: the shortcut hides it while the user says the answer
     var hovering = false, pinned = false, stuck = false, lastDone = Date.distantPast   // pinned: the user clicked the box, so only Esc / click-out / ✕ close it; stuck: the user dragged it, so only ✕
@@ -3698,6 +3699,25 @@ final class App: NSObject, WKScriptMessageHandler {
         do { try "go".write(toFile:agentMoveFile,atomically:true,encoding:.utf8); agentMoveFile = ""; askFile = ""; retryOffer = false; js("movePending") }
         catch { js("moveFailed") }
     }
+    // Talking while a job runs: the job goes on in the background and the box is free. False: it cannot move (nothing confirmed yet, or it edits the user's selection).
+    func setAside() -> Bool {
+        guard let p = proc, busy, !agentMoveFile.isEmpty else { return false }
+        moveToAgent()
+        guard agentMoveFile.isEmpty else { return false }
+        asides[ObjectIdentifier(p)] = false; proc = nil; busy = false; fillerHush()
+        js("finished"); js("agentSteered", "Still on it, in the background.")
+        return true
+    }
+    // The last words of a job set aside: its hand-off, or its answer if it finished first.
+    func aside(_ p: Process, _ line: String) {
+        guard ["⤴ ", "✓ ", "! "].contains(where: { line.hasPrefix($0) }) else { return }
+        let rest = String(line.dropFirst(2))
+        if line.hasPrefix("⤴ ") {
+            guard let brief = try? JSONSerialization.jsonObject(with: Data(rest.utf8)) as? [String: Any] else { return }
+            agentsUI.prepare(brief)
+        } else { announce(rest.replacingOccurrences(of: "\u{2028}", with: " ")) }
+        asides[ObjectIdentifier(p)] = true
+    }
     func gone() {
         defaultKey(false)
         mini.reset()
@@ -3838,11 +3858,10 @@ final class App: NSObject, WKScriptMessageHandler {
             if Date().timeIntervalSince(pausedNotice) > 4 { pausedNotice = Date(); js("paused"); show(); hide(after: 4) }
             return
         }
-        if shush() { if conversing && !busy { start() }; return }   // voice mode: cut in, then talk
+        if shush() && agentMoveFile.isEmpty { if conversing && !busy { start() }; return }   // voice mode: cut in, then talk
         if quietFollowUp { hush() }
         if engine.isRunning { return toggleTalk ? stop() : dismiss() }
-        if busy && !retryOffer && !drawing.active { return cancel() }
-        start()
+        start()   // while she works: the job goes to the background, or is cancelled if it cannot
     }
 
     func prepareForInactiveSession() {
@@ -4087,9 +4106,7 @@ final class App: NSObject, WKScriptMessageHandler {
         }
         dictating = dictate   // hush invalidates the previous listen before this one starts
         if engine.isRunning { return dismiss() }   // the shortcut stops click-to-talk
-        if busy && !replying {   // pressed again while it works = cancel
-            return cancel()
-        }
+        if busy && !replying && !setAside() { return cancel() }   // talked over: the job goes on in the background
         cancelFast(); noteHidden()
         if dictate {
             dictateCleanup = Prefs.str("dictateMode") == "cleanup"
@@ -4669,6 +4686,7 @@ final class App: NSObject, WKScriptMessageHandler {
         }
         if retryOffer && !askFile.isEmpty { js("respond", t); return }
         if quietFollowUp { hush() }
+        if askFile.isEmpty { _ = setAside() }   // an open Allow card is answered first
         guard !busy, !engine.isRunning else { refused(); return }
         if ["report feedback", "report a bug"].contains(transcriptKey(t)) { Atticus.settings.open(tab:"feedback"); return }
         if selectionPending {
@@ -4736,10 +4754,11 @@ final class App: NSObject, WKScriptMessageHandler {
         var buffer = Data(), guided = false   // guided: this ask put a guide on screen, whose callouts carry the explanation
         let feed = { [weak self] (d: Data) in
             DispatchQueue.main.async {
-                guard let self, self.proc === p else { return }   // buffered output from a cancelled request stays cancelled
+                guard let self, self.proc === p || self.asides[ObjectIdentifier(p)] != nil else { return }   // buffered output from a cancelled request stays cancelled
                 buffer += d
                 while let i = buffer.firstIndex(of: 10) {
                     let line = String(decoding: buffer[..<i], as: UTF8.self); buffer.removeSubrange(...i)
+                    if self.proc !== p { self.aside(p, line); continue }
                     if line == "! setup" { onboarding.open(automatic: true); continue }   // Claude not installed, signed out or no plan
                     if line == "! feedback" { Atticus.settings.open(tab:"feedback"); continue }
                     if line == "! improve" { self.js("improve"); continue }   // the one-time "help make Atticus better?" card
@@ -4782,6 +4801,7 @@ final class App: NSObject, WKScriptMessageHandler {
                         continue
                     }
                     if line.hasPrefix("▤ ") { self.showAgent = String(line.dropFirst(2)); continue }
+                    if line.hasPrefix("■ ") { agentsUI.send(["action": "stop", "id": String(line.dropFirst(2))]); continue }   // "stop that"
                     if line.hasPrefix("▥ ") { agentsUI.openView(String(line.dropFirst(2))); continue }
                     if line.hasPrefix("⇢ "), let value = try? JSONSerialization.jsonObject(with:Data(line.dropFirst(2).utf8)) as? [String:Any] {   // movable: ⌃⌥↩ moves it / {}: no longer movable
                         self.agentMoveFile = self.busy ? value["a"] as? String ?? "" : ""; continue
@@ -4824,6 +4844,7 @@ final class App: NSObject, WKScriptMessageHandler {
             feed(pipe.fileHandleForReading.readDataToEndOfFile())   // the answer may still be in the pipe
             DispatchQueue.main.async {
                 try? FileManager.default.removeItem(atPath: commit)
+                if let self, self.asides.removeValue(forKey: ObjectIdentifier(p)) == false { self.announce("I lost the job I was doing in the background. Please ask me again.") }   // never silently
                 guard let self, self.proc === p else { return }   // a cancelled run ending late must not touch the next one
                 if !self.ahead.isEmpty { self.proc = nil; self.ahead = ""; self.busy = !self.engine.isRunning; return }
                 // Exit 70 means Python already reported the crash; a signal is always an unreported process death.
@@ -5089,9 +5110,10 @@ final class AgentPanels: NSObject, WKScriptMessageHandler {
         send(["action":"start","id":id,"text":text.isEmpty ? NSNull() as Any : text as Any]); app.pinned = false
         flying.append((id,from))   // agents from one ask all take their places first, or a later chip pushes an earlier orb's landing spot
         if moveFrom.isEmpty { launch() } else { DispatchQueue.main.asyncAfter(deadline:.now() + 0.4) { [weak self] in self?.launch() } }
-        app.js("agentStarted",row)   // the box says it started an agent while the orb swims to the chip
+        let elsewhere = app.busy || app.engine.isRunning   // the user talked over this job: the box belongs to what they are asking now
+        if !elsewhere { app.js("agentStarted",row) }   // the box says it started an agent while the orb swims to the chip
         if !quiet { app.sound("Blow",Float(Prefs.num("volume"))) }   // a soft whoosh, apart from Pop (listening) and Glass (done)
-        if from != nil { app.mini.reset() }   // its last hidden-window preview belongs to the foreground ask, not the agent
+        if from != nil, !elsewhere { app.mini.reset() }   // its last hidden-window preview belongs to the foreground ask, not the agent
         if from != nil, app.panel.isVisible { app.hide(after:3.5) }   // started from the box: long enough to read its one line
     }
     func launch() {
