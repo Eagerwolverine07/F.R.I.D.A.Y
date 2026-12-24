@@ -1,3 +1,4 @@
+import os
 import unittest
 from pathlib import Path
 
@@ -22,6 +23,9 @@ class VoiceBenchmark(unittest.TestCase):
 
     def test_every_sentence_is_labelled_the_way_the_app_takes_it(self):
         for said, start in v.SENTENCES: self.assertEqual(bool(v.resume_ask(ROOT / 'atticus.py').search(said)), start, said)
+
+    def test_loading_a_version_leaves_the_path_alone(self):
+        before = os.environ['PATH']; v.resume_ask(ROOT / 'atticus.py'); self.assertEqual(os.environ['PATH'], before)
 
 
 if __name__ == '__main__':

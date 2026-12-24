@@ -26,7 +26,9 @@ def hints(swift, playlists):
 
 def resume_ask(path):
     spec = importlib.util.spec_from_file_location('version_' + str(abs(hash(path))), path)
+    path_before = os.environ['PATH']
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    os.environ['PATH'] = path_before   # atticus.py sets its own while loading; the test must keep finding whisper-server
     return m.RESUME_ASK
 
 
