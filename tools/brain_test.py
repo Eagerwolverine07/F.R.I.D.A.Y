@@ -36,7 +36,7 @@ def asks(log, labels):
             recent = [t for t in turns[-2:] if 0 <= (at - t[0]).total_seconds() <= 600]
             out.append(ask(key, row['task'], labels['past'][key], recent, row.get('first_answer_secs') or row.get('secs') if row.get('status') == 'completed' else None))
         turns.append((at, row['task'], row.get('reply') or ''))
-    return out + [ask(f'made-up-{i}', text, right, []) for i, (text, *right) in enumerate(labels['made_up'], 1)]
+    return out + [ask(f'made-up-{i}', text, right, [(None, *t) for t in (right[3] if len(right) > 3 else [])]) for i, (text, *right) in enumerate(labels['made_up'], 1)]
 
 
 def ask(key, task, right, turns, wait=None):

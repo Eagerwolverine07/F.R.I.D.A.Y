@@ -120,6 +120,11 @@ class BrainTest(unittest.TestCase):
         self.assertIn('They said: play something\nFriday said: reply to a1', asked['a2'])
         self.assertNotIn('earlier_turns', asked['a1'] + asked['a3'])
 
+    def test_made_up_follow_ups_bring_their_turn(self):
+        self.labels({}, [['and in Chicago?', ['weather'], 'short', 'simple', [['weather in Boston', 'Sunny.']]]])
+        with open(os.path.join(self.d, 'labels.json')) as f: text = b.asks(os.path.join(self.d, 'log.jsonl'), json.load(f))[0]['text']
+        self.assertIn('They said: weather in Boston\nFriday said: Sunny.', text)
+
     def test_waits_count_only_requests_run_alone(self):
         self.labels({}, [[f'do {i}', ['music'], 'short', 'simple'] for i in range(60)] + [['plan it', ['web'], 'either', 'big']])
         code, out = self.go({**self.right, '*': reply()})
@@ -144,7 +149,7 @@ class BrainTest(unittest.TestCase):
         with open(os.path.join(ROOT, 'tools', 'brain_labels.json')) as f: labels = json.load(f)
         for key, right in labels['past'].items(): self.assertRegex(key, r'^\d+-\d{19}$')
         for right in [*labels['past'].values(), *(m[1:] for m in labels['made_up'])]:
-            self.assertEqual(len(right), 3); self.assertTrue(right[0]); self.assertLessEqual(set(right[0]), set(atticus.BRAIN_WORKERS))
+            self.assertIn(len(right), (3, 4)); self.assertTrue(right[0]); self.assertLessEqual(set(right[0]), set(atticus.BRAIN_WORKERS))
             self.assertIn(right[1], ('short', 'long', 'either')); self.assertIn(right[2], ('simple', 'big', 'either'))
         self.assertEqual({w for r in labels['past'].values() for w in r[0]} | {'timer'}, set(atticus.BRAIN_WORKERS))
 
