@@ -17,7 +17,7 @@ word = re.search(r"<request>\\n(\\w+)", text).group(1); reply = say.get(model + 
 if reply == "SILENT": sys.exit(1)
 bad = reply.startswith("ERR ")
 if model + word in os.environ.get("FAKE_SLOW", ""): time.sleep(.4)
-print(json.dumps({"type": "system"})); print(json.dumps({"type": "stream_event", "event": {"type": "message_stop"}}), flush=True) if not bad else None; time.sleep(.3 if os.environ.get("FAKE_LATE") else 0); print(json.dumps({"type": "result", "is_error": bad, "result": reply[4:] if bad else reply, "total_cost_usd": 0.001, "modelUsage": {"real-" + model: {}}}), flush=True); time.sleep(5)
+print(json.dumps({"type": "system", "event": "plain words"})); print(json.dumps({"type": "stream_event", "event": {"type": "message_stop"}}), flush=True) if not bad else None; time.sleep(.3 if os.environ.get("FAKE_LATE") else 0); print(json.dumps({"type": "result", "is_error": bad, "result": reply[4:] if bad else reply, "total_cost_usd": 0.001, "modelUsage": {"real-" + model: {}}}), flush=True); time.sleep(5)
 ''' % sys.executable
 
 

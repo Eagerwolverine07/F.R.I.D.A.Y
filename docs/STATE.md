@@ -7,7 +7,24 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.15: talking no longer cancels (branch `claude/project-thread-txljh5`, on top of 2.14; not merged, not yet installed)
+## Friday 2.16: big jobs are planned and split (branch `claude/project-thread-txljh5`, on top of 2.15; not merged, not yet installed)
+
+Step 4 of 7, second part. When the brain's card says "big", `brain_big()` sends the ask to one background "lead" agent (Sonnet) instead of the Haiku main ask:
+`big_handoff()` says "On it, boss: <goal>", saves the hand-off and frees the box. Small asks do not change.
+- The lead (`big: True` in the agent's row) gets `BIG_SYSTEM`: plan of 2 to 6 steps first, up to three `helper` sub-agents at once (`BIG_HELPERS`: search and read
+  only, `gate()` refuses any other kind), everything that changes something done by itself one at a time, one answer that names a missing part in its first sentence.
+- After `BIG_UPDATE_SECS` (60) she says once that she is still on it, only at a moment she may speak, so it can never come out after the answer.
+- Size is what counts, not `sure`: unsure on a big goal is nearly always about which one worker fits. Unsure with a question to ask, or `unclear`, still goes the old way.
+- Not sent to the lead: work on selected, marked or drawn text, words for the text cursor, and anything naming her resume (her rules live in the resume agent). So
+  "find three jobs and tailor my resume to each" still only starts the resume agent. Not solved yet.
+- Two older bugs found on the way: an answer written after its [agent-plan] or [agent-result] tag was cut off everywhere it is shown (`agent_tags()` cuts only the
+  tag), and a claude output line with plain words under "event" ended the brain for that ask.
+Measured here with real Claude: comparing three companies took 60 s with three helpers (first try 102 s and 88 searches; the helpers' limit fixed that) against 48 s for
+one agent doing it alone; a trip plan 23 s against 33 s. The lead decides whether splitting is worth it. $0.12 to $0.80 of plan use a job. Wording change to `DECIDE_SYSTEM`
+retested on all 269 made-up requests: 95% right worker, big goals 21 of 22, 1 of 247 small ones taken for big. `tools/big_job_check.py` runs one small job for real.
+Not done: trimming the brain's 0.8 s.
+
+## Friday 2.15: talking no longer cancels (branch `claude/project-thread-txljh5`, on top of 2.14; not merged, installed 24 Dec 16:22, a633270, all checks passed)
 
 Step 4 of 7, first part. Pressing the key (or typing) while she worked was a cancel button. Now `setAside()` in Atticus.swift moves the job to a background agent
 through the existing `MainMove` file and frees the box; the old worker is kept in `asides` only until its hand-off (or answer, if it finished first) arrives, and
