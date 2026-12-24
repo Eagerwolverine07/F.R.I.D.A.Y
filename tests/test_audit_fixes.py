@@ -89,6 +89,13 @@ class SleepAndRestart(Scratch):
         for name in ('afplay', 'say', 'osascript', 'caffeinate'): self.fake(name, f'echo "{name} $*" >> "{self.calls}"')
         p = mock.patch.dict(os.environ, {'PATH': f'{self.bin}:{os.environ["PATH"]}', 'ATTICUS_DIR': self.dir.name}); p.start(); self.addCleanup(p.stop)
 
+        self.addCleanup(self.rung)   # last added, so first run: a shell still writing would make removing the folder fail
+
+    def rung(self):
+        for row in a.saved_timers():
+            try: os.waitpid(row.get('pid', 1), 0)
+            except ChildProcessError: pass   # already ended and collected
+
     def fake(self, name, body): f = self.bin / name; f.write_text('#!/bin/sh\n' + body + '\n'); f.chmod(0o755)
     def status(self, i): return a.task_fold(a.task_rows(), now=0)[i]['status']
     def said(self): return self.calls.read_text() if self.calls.exists() else ''

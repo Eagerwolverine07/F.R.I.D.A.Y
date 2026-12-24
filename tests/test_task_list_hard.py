@@ -148,6 +148,14 @@ class QuietJobTests(Scratch):
 
 class RealTimerTests(Scratch):
     """Real shells, real sleep, real signals: only the Mac's sounds are stand-ins."""
+    def setUp(self):
+        super().setUp(); self.addCleanup(self.rung)   # before its folder goes: a shell still writing there made the removal fail on her Mac (23 Dec)
+
+    def rung(self):
+        """Wait until every timer's shell has ended."""
+        for row in a.saved_timers():
+            try: os.waitpid(row['pid'], 0)
+            except ChildProcessError: pass   # already ended and collected
 
     def test_a_timer_goes_off_and_reports(self):
         calls = self.fake_mac()
@@ -177,7 +185,7 @@ class RealTimerTests(Scratch):
         with mock.patch.object(a, 'ME', os.path.join(self.dir.name, 'missing.py')):
             a.start_timer(1, 'egg timer', 'Eggs.')
         identifier = a.timers()[0]['task']
-        time.sleep(2.5)
+        self.rung()
         self.assertEqual(self.task(identifier)['status'], 'running')
         t = self.task(identifier, now=time.time() + 400)
         self.assertEqual((t['status'], t['why']), ('failed', 'It never reported going off.'))

@@ -12,7 +12,7 @@ Turbo took 3.4 to 3.7 s for every pass on her M2 whatever the audio length, and 
 branch ynvsj6, on top of 8wgzxn 2d000cd; needs 2.4 run first) adds base.en, holds live words until 1 s of audio, compares base.en
 with Turbo on made-up sentences and switches only if it is quick and about as accurate.
 
-## Audit findings 7 to 10, and ElevenLabs removed (branch `claude/project-thread-8wgzxn`, on top of e5k1iw 3a9cc14; not merged, not yet installed)
+## Audit findings 7 to 10, and ElevenLabs removed (branch `claude/project-thread-8wgzxn`, on top of e5k1iw 3a9cc14; not merged; installed 23 Dec 22:48)
 
 23 Dec, Amber: "fix 6 -10 and remove eleven labs". 6 was already done on e5k1iw.
 7. Nothing is sent to Atticus's maker: `POSTHOG_KEY` is empty, so neither usage counts nor failure reports leave the Mac whatever her saved
@@ -24,6 +24,8 @@ with Turbo on made-up sentences and switches only if it is quick and about as ac
    (25 s, longer than CONTROL_DEADLINE) the pill says "Not updating since 2:14 PM" and tasks-problems.log gets the reason, once per 10 minutes.
 10. `use_voice(engine)` in atticus.py is the only place that switches voices; it turns the other engine off and keeps its settings.
 ElevenLabs is out of atticus.py, Atticus.swift and the tests; `elevenDir` became `voiceDir`. The installer deletes its files, including the saved key.
+Friday 2.4 ran on the Mac 23 Dec 22:48: all passed but one error in the tests' own tidying up. A timer test removed its scratch folder while the
+timer's shell was still writing there. Both timer test classes now wait for the shell to end; the app needed no change.
 `tests/test_control_honest.py`, 26 of 26 mutations caught. Installer: `Friday 2.4 Audit 7 to 10.command` (project files, audit-7-10/); it also does
 2.3's work (code and Kokoro's files).
 
