@@ -4809,7 +4809,7 @@ final class App: NSObject, WKScriptMessageHandler {
                         self.mini.finish(); self.answer = "✓ " + (guided ? finish : result); self.js("line", self.answer)
                         self.deliver(guided ? finish : result, aloud: !guided); continue   // after the line: finding the read-aloud voice must not delay the answer; a guide's steps speak for themselves
                     }
-                    if line.hasPrefix("∅ ") { self.fillerToken += 1; self.fillerHush(); self.js("line", "✓ " + line.dropFirst(2)); continue }   // not meant for her: shown, never said, and a briefing being read goes on
+                    if line.hasPrefix("∅ ") { self.fillerToken += 1; self.fillerHush(); self.js("line", "✓ \(line.dropFirst(2))"); continue }   // not meant for her: shown, never said, and a briefing being read goes on
                     if line.hasPrefix("! ") { self.js("msg", String(line.dropFirst(2))) }
                     else {
                         if line.hasPrefix("… ") && !guided { self.studioPrefetch(String(line.dropFirst(2)).replacingOccurrences(of: "\u{2028}", with: "\n")) }   // custom voice: start before the answer is done
