@@ -7,11 +7,12 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.7: the "tailor" fix, benchmarked (24 Dec, not yet run)
+## Friday 2.7: the "tailor" fix, benchmarked (installed 23 Dec 23:26, 5d01080)
 2.6 ran on her Mac with her voice, 10 sentences: Apple 89% of words and 10 of 13 names, 0.4 s; Turbo 98%, 13 of 13, 1.7 s; base.en 91%,
 12 of 13, 0.2 s. Hearing stays base.en. It heard "tailor my resume" as "tell him I resume", so "tailor my resume", Grafana and AlphaSense
 joined the hint words and RESUME_ASK accepts that mishearing when "for this role" or the like follows. 2.7 (tools/voice_benchmark.*) has
 her read 10 sentences, scores the installed version against the fix on the same recordings, and installs the fix only if it is no worse.
+Result with her voice: resume asks caught 4 of 6 before, 6 of 6 after; words 77% before, 98% after; no wrong starts. All checks passed.
 
 ## Friday 2.5: try Whisper base.en (24 Dec, not yet run)
 Turbo took 3.4 to 3.7 s for every pass on her M2 whatever the audio length, and live words from 0.4 s of audio invented text. 2.5 (on
