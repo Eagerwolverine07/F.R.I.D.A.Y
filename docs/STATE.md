@@ -7,7 +7,18 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.9: her memory works, as plain notes (branch `claude/project-thread-txljh5`, on top of ynvsj6 b2d3c7b; not merged; not yet run on the Mac)
+## Friday 2.10: would the brain decide right? (same branch `claude/project-thread-txljh5`; installs nothing; not yet run on the Mac)
+
+Step 2 of 7. `tools/brain_test.py` holds the worker list and the deciding prompt (step 3 moves them into atticus.py) and replays 256 different past
+requests from her log.jsonl, plus 20 made-up ones for big goals and workers she rarely uses. Haiku first, Sonnet only for cards marked unsure.
+No tools, so nothing is carried out. `tools/brain_labels.json` holds the right answers by log id: the repo is public, so never her words.
+- The bar was set before the first run (`BAR`). A run cut short by the plan's limit keeps its answers in `~/.config/atticus/brain-test-*.jsonl`.
+- Finding: Haiku's card is whole about 0.6 s after asking (measured here, not on the Mac), but `claude` prints its result line 1.4 s later.
+  Step 3 must act on the stream's `message_stop`, not on the result.
+- Reflex asks are left out: they never reach the brain. The right answers were marked by Claude, several allowed where more than one is fair.
+`tests/test_brain_test.py`, 36 of 37 mutations caught; the one left is a flush that only matters if the Mac loses power.
+
+## Friday 2.9: her memory works, as plain notes (branch `claude/project-thread-txljh5`, on top of ynvsj6 b2d3c7b; not merged; installed 24 Dec 00:54, f6e8eb3, all checks passed)
 
 24 Dec: step 1 of 7 of Friday's brain (project files, brain-map/build-plan.html). Facts and rules moved from `me.json` and `memory.md` to notes
 in `~/Friday Memory/You/`: `About me.md` and `Rules.md` (`ME_FILE`, `MEMORY`; under ATTICUS_DIR in tests). The old files move in at the first
