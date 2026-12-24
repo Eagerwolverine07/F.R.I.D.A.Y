@@ -36,12 +36,13 @@ def asks(log, labels):
             recent = [t for t in turns[-2:] if 0 <= (at - t[0]).total_seconds() <= 600]
             out.append(ask(key, row['task'], labels['past'][key], recent, row.get('first_answer_secs') or row.get('secs') if row.get('status') == 'completed' else None))
         turns.append((at, row['task'], row.get('reply') or ''))
-    return out + [ask(f'made-up-{i}', text, right, [(None, *t) for t in (right[3] if len(right) > 3 else [])]) for i, (text, *right) in enumerate(labels['made_up'], 1)]
+    return out + [ask(f'made-up-{i}', text, right, [(None, *t) for t in (right[3:] or [{}])[0].get('turns', [])]) for i, (text, *right) in enumerate(labels['made_up'], 1)]
 
 
 def ask(key, task, right, turns, wait=None):
-    return {'id': key, 'task': task, 'workers': right[0], 'reply': right[1], 'size': right[2], 'today': wait,
-            'text': brain_ask(task, [{'q': t[1], 'a': t[2]} for t in turns])}
+    more = (right[3:] or [{}])[0]   # what the few unusual ones add: turns, screen, ask (does it need a question?), fix (is it a correction?)
+    return {'id': key, 'task': task, 'ask': more.get('ask', 'no'), 'fix': more.get('fix', 'no'), 'workers': right[0], 'reply': right[1], 'size': right[2], 'today': wait,
+            'text': brain_ask(task, [{'q': t[1], 'a': t[2]} for t in turns], more.get('screen', ''))}
 
 
 def run(todo, model, saved, keep, together=3):
@@ -85,6 +86,10 @@ def score(asked, cards):
             'noise': part(noise, lambda a: got(a, 'worker') == 'unclear'),
             'deaf': part([a for a in asked if 'unclear' not in a['workers']], lambda a: got(a, 'worker') == 'unclear'),
             'reply': part([a for a in asked if a['reply'] != 'either'], lambda a: got(a, 'reply') == a['reply']),
+            'asked': part([a for a in asked if a['ask'] == 'yes'], lambda a: got(a, 'ask')),
+            'needless': part([a for a in asked if a['ask'] == 'no'], lambda a: got(a, 'ask')),
+            'fix': part([a for a in asked if a['fix'] == 'yes'], lambda a: got(a, 'fix')),
+            'nofix': part([a for a in asked if a['fix'] == 'no'], lambda a: got(a, 'fix')),
             'big': part([a for a in asked if a['size'] == 'big'], lambda a: got(a, 'size') == 'big'),
             'overplanned': part([a for a in asked if a['size'] == 'simple'], lambda a: got(a, 'size') == 'big')}
 
