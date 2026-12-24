@@ -69,10 +69,10 @@ class GenericMusicTests(unittest.TestCase):
 
     def test_a_failed_play_music_is_written_down_and_never_scans_for_a_playlist(self):
         with mock.patch.object(a, 'spotify_connected', return_value=True), mock.patch.object(a, 'spotify_resume', side_effect=ValueError('odd answer')), \
-             mock.patch.object(a, 'spotify_item') as scan, mock.patch.object(a, 'task_problem') as problem:
+             mock.patch.object(a, 'spotify_item', side_effect=AssertionError('looked for a playlist')) as scan, mock.patch.object(a, 'task_problem') as problem:
             self.assertIsNone(a.play('music', anything=False)); self.assertIsNone(a.play('Some music.'))
             scan.assert_not_called(); self.assertIn('odd answer', problem.call_args.args[0])
-            with mock.patch.object(a, 'spotify_find', side_effect=OSError()): scan.return_value = None; a.play('unc music', anything=False)
+            with mock.patch.object(a, 'spotify_find', side_effect=OSError()): scan.side_effect = None; scan.return_value = None; a.play('unc music', anything=False)
             scan.assert_called_once()
 
     def test_voice_command_is_instant(self):
