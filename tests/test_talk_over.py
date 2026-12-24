@@ -10,7 +10,7 @@ class TalkOver(unittest.TestCase):
     def test_every_way_of_talking_sets_the_job_aside_before_it_would_cancel(self):
         self.assertIn('if busy && !replying && !setAside() { return cancel() }', cut('    func start(dictate: Bool, quiet', '    func heard('))
         press = cut('    func shortcut(_ pressed', '    func prepareForInactiveSession')
-        self.assertNotIn('return cancel()', press); self.assertIn('if shush() && agentMoveFile.isEmpty {', press)
+        self.assertIn('&& agentMoveFile.isEmpty { return cancel() }', press); self.assertIn('if shush() && agentMoveFile.isEmpty {', press)
         typed = cut('    func typed(', '    func finish()')
         self.assertLess(typed.index('if askFile.isEmpty { _ = setAside() }'), typed.index('guard !busy, !engine.isRunning'))
         self.assertIn('else if busy {\n            cancel()', cut('    func escape()', '    func hush()'))   # Esc still stops the job
@@ -36,7 +36,7 @@ final class Harness {
     func js(_ name: String, _ value: Any? = nil) { calls.append(name) }
     func announce(_ line: String) { said.append(line) }
     func fillerHush() { hushed += 1 }
-''' + cut('    func moveToAgent()', '    func gone()') + '''}
+''' + cut('    func moveToAgent()', '    func gone()') + cut('    func setAside()', '    func clearPointContext()') + '''}
 let file = NSTemporaryDirectory() + "talk-over-" + UUID().uuidString
 let early = Harness()
 precondition(!early.setAside() && early.busy && early.proc != nil && early.asides.isEmpty, "A job that cannot move was set aside")

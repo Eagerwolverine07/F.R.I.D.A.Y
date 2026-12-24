@@ -561,7 +561,7 @@ final class Harness {
     var resets = 0, sends = 0
     func stopWake() {}; func pill(_ on: Bool) {}; func show() {}; func hide(after: Double) {}
     func js(_ name: String, _ value: Any? = nil) {}; func shush() {}
-    func dismiss() { hush() }; func cancel() { hush() }
+    func dismiss() { hush() }; func cancel() { hush() }; func setAside() -> Bool { false }
     func dictateShortcut(_ pressed: Bool) { stop() }
     func stopOfferInput() { hush() }
     func hush(keepReply: Bool = false) {
@@ -629,7 +629,7 @@ final class Harness {
     let engine = Engine(), panel = Panel(), quietAudio = QuietAudio()
     var askNeed: [String:Any] = [:]
 """ + source[source.index('    var picking:'):source.index('\n', source.index('    var picking:'))] + """
-    var retryOffer=false,offerText:String?,askFile="fixture-answer",agentCard="",listenID=0,stops=0
+    var retryOffer=false,offerText:String?,askFile="fixture-answer",agentCard="",listenID=0,stops=0,agentMoveFile=""
     var feed:Input?,reading:Input?,quiet:Input?,analyzer:Analyzer?,speechInputs:SpeechInputs?=SpeechInputs()
     var nextFeed:Input?,nextReading:Input?,nextAnalyzer:Analyzer?,nextSpeechInputID:Int?,nextSpeechSegment=0
     var shortcutDown = false, toggleTalk = false, clickTalk = false, busy = false, speaking = false
@@ -690,6 +690,7 @@ precondition(reply.speechInputs!.finished && reply.reading!.cancelled, "reply in
 reply.shortcut(true);precondition(reply.events==["pickHear","start"], "card reply shortcut cancelled its worker")
 let speakingReply=Harness();speakingReply.retryOffer=true;speakingReply.engine.isRunning=true;speakingReply.escape();precondition(speakingReply.events.contains("hush") && !speakingReply.engine.isRunning, "Esc did not stop card dictation")
 let working=Harness();working.busy=true;working.shortcut(true);precondition(working.events.contains("cancel") && !working.engine.isRunning, "hotkey without a card stopped cancelling")
+let over=Harness();over.busy=true;over.speaking=true;over.agentMoveFile="/move";over.shortcut(true);precondition(over.events==["quiet","start"], "talking over a job that can move did not listen")
 let waiting=Harness();waiting.busy=true;waiting.retryOffer=true;waiting.escape();precondition(waiting.events.contains("cancel"), "Esc did not cancel a waiting card")
 let pickEsc=Harness();pickEsc.retryOffer=true;pickEsc.askNeed=["pick":true];pickEsc.busy=true;pickEsc.offerText="Original task";pickEsc.engine.isRunning=true;pickEsc.escape()
 precondition(pickEsc.events==["pickHear"] && !pickEsc.engine.isRunning && pickEsc.busy && pickEsc.askFile=="fixture-answer" && pickEsc.text=="Original task", "Esc while answering a choices card lost the card or its task")

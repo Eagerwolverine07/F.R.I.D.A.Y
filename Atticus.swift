@@ -3239,6 +3239,25 @@ final class App: NSObject, WKScriptMessageHandler {
         speak(line); agentsUI.send(["action":"said","line":line])
     }
     func linger(_ s: Double) -> Double { s * (["short": 0.5, "long": 2][Prefs.str("linger")] ?? 1) }
+    // Talking while a job runs: the job goes on in the background and the box is free. False: it cannot move (nothing confirmed yet, or it edits the user's selection).
+    func setAside() -> Bool {
+        guard let p = proc, busy, !agentMoveFile.isEmpty else { return false }
+        moveToAgent()
+        guard agentMoveFile.isEmpty else { return false }
+        asides[ObjectIdentifier(p)] = false; proc = nil; busy = false; fillerHush()
+        js("finished"); js("agentSteered", "Still on it, in the background.")
+        return true
+    }
+    // The last words of a job set aside: its hand-off, or its answer if it finished first.
+    func aside(_ p: Process, _ line: String) {
+        guard ["⤴ ", "✓ ", "! "].contains(where: { line.hasPrefix($0) }) else { return }
+        let rest = String(line.dropFirst(2))
+        if line.hasPrefix("⤴ ") {
+            guard let brief = try? JSONSerialization.jsonObject(with: Data(rest.utf8)) as? [String: Any] else { return }
+            agentsUI.prepare(brief)
+        } else { announce(rest.replacingOccurrences(of: "\u{2028}", with: " ")) }
+        asides[ObjectIdentifier(p)] = true
+    }
     func clearPointContext() {
         if let path = pointContext?["image"] as? String { try? FileManager.default.removeItem(atPath:path) }
         pointContext = nil; drawing.deselect(); js("point", false)
@@ -3699,25 +3718,6 @@ final class App: NSObject, WKScriptMessageHandler {
         do { try "go".write(toFile:agentMoveFile,atomically:true,encoding:.utf8); agentMoveFile = ""; askFile = ""; retryOffer = false; js("movePending") }
         catch { js("moveFailed") }
     }
-    // Talking while a job runs: the job goes on in the background and the box is free. False: it cannot move (nothing confirmed yet, or it edits the user's selection).
-    func setAside() -> Bool {
-        guard let p = proc, busy, !agentMoveFile.isEmpty else { return false }
-        moveToAgent()
-        guard agentMoveFile.isEmpty else { return false }
-        asides[ObjectIdentifier(p)] = false; proc = nil; busy = false; fillerHush()
-        js("finished"); js("agentSteered", "Still on it, in the background.")
-        return true
-    }
-    // The last words of a job set aside: its hand-off, or its answer if it finished first.
-    func aside(_ p: Process, _ line: String) {
-        guard ["⤴ ", "✓ ", "! "].contains(where: { line.hasPrefix($0) }) else { return }
-        let rest = String(line.dropFirst(2))
-        if line.hasPrefix("⤴ ") {
-            guard let brief = try? JSONSerialization.jsonObject(with: Data(rest.utf8)) as? [String: Any] else { return }
-            agentsUI.prepare(brief)
-        } else { announce(rest.replacingOccurrences(of: "\u{2028}", with: " ")) }
-        asides[ObjectIdentifier(p)] = true
-    }
     func gone() {
         defaultKey(false)
         mini.reset()
@@ -3861,7 +3861,8 @@ final class App: NSObject, WKScriptMessageHandler {
         if shush() && agentMoveFile.isEmpty { if conversing && !busy { start() }; return }   // voice mode: cut in, then talk
         if quietFollowUp { hush() }
         if engine.isRunning { return toggleTalk ? stop() : dismiss() }
-        start()   // while she works: the job goes to the background, or is cancelled if it cannot
+        if busy && !retryOffer && !drawing.active && agentMoveFile.isEmpty { return cancel() }   // a job that can move goes on in the background instead: start() sets it aside
+        start()
     }
 
     func prepareForInactiveSession() {
