@@ -83,9 +83,7 @@ class WiringTests(unittest.TestCase):
         self.assertIn('window.control = {', PAGE); self.assertIn('update(s)', PAGE); self.assertIn('mode(name)', PAGE)
         self.assertIn(".scroll{flex:1 1 0;min-height:0;overflow-y:auto", PAGE)   # the transcript box keeps its size and scrolls
         self.assertEqual(PAGE.count('    stick()\n'), 2)   # finished turns and words in flight both follow the newest line
-        self.assertIn('id="wave"', PAGE); self.assertIn("wave.target = name === 'talk' ? 20 : 0", PAGE)   # the light bars rise only while she speaks
-        self.assertEqual(PAGE.count('<line x1'), PAGE.count('<line x1'))
-        self.assertIn('id="spec"', PAGE); self.assertNotIn("setAttribute('d'", PAGE)   # the outer ring itself never bends
+        self.assertIn('level(v) {', PAGE)   # the voice bars move on the real sound (test_reactor)
         self.assertIn("prefers-reduced-motion: reduce)').matches", PAGE)
         for field in ('r.you', 'plain(r.friday)', 'live.heard', 'plain(live.answer)', 'cap(t.title)', 'cap(f.title)', 'cap(r.title)', 'f.sub', 'cap(g.label.toLowerCase())', 'q.name'):
             self.assertIn('esc(' + field + ')', PAGE)   # every word from her data is escaped (the page tests run it too)
@@ -104,10 +102,9 @@ class WiringTests(unittest.TestCase):
         self.assertIn('live(kind, text)', PAGE); self.assertIn('esc(live.heard)', PAGE); self.assertIn('esc(plain(live.answer))', PAGE)
 
     def test_stays_light_on_the_mac(self):
-        # spinning parts are separate layers turned by the GPU; the ripple only runs while she speaks; hidden means paused
-        self.assertIn('.layer{position:absolute;inset:0;width:100%;height:100%;will-change:transform}', PAGE)
+        # spinning parts are separate layers turned by the GPU; the voice bars only run while there is sound; hidden means paused
         self.assertNotIn('<g class="r1">', PAGE)
-        self.assertIn('if (wave.still || document.body.classList.contains(\'paused\')) { wave.running = false; return }', PAGE)
+        self.assertIn('if (document.body.classList.contains(\'paused\')) { wave.running = false; return }', PAGE)
         self.assertIn('body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}', PAGE); self.assertIn('pause(on)', PAGE)
         room = SWIFT[SWIFT.index('final class ControlRoom'):SWIFT.index('let app = App()')]
         for piece in ('windowDidChangeOcclusionState', 'windowDidMiniaturize', 'p.qualityOfService = .background', 'withTimeInterval: 5,'):

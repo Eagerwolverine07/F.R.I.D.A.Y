@@ -585,7 +585,7 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn('["--music", action, String(max(0, ms))]', handler)   # a jump can never be a negative number
         self.assertIn('self?.refresh()', handler)   # the panel catches up the moment Spotify answers
         self.assertIn('body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:paused}', PAGE)
-        self.assertIn('@media (prefers-reduced-motion:reduce){.layer,.tape,.pill i{animation:none}', PAGE)
+        self.assertIn('@media (prefers-reduced-motion:reduce){.layer,.tape,.pill i{animation:none!important}', PAGE)
         allowed = r'https://(?:i\.scdn\.co|mosaic\.scdn\.co|image-cdn-(?:ak|fa)\.spotifycdn\.com)'   # album covers, named in the rule below
         self.assertNotRegex(PAGE, rf'https?://(?!www\.w3\.org|i\.scdn\.co|mosaic\.scdn\.co|image-cdn-(?:ak|fa)\.spotifycdn\.com)')   # nothing else reaches the network
         policy = re.search(r'Content-Security-Policy" content="([^"]+)"', PAGE)[1]
@@ -594,9 +594,9 @@ class PageWiringTests(unittest.TestCase):
             self.assertRegex(host.rstrip('",'), allowed)   # and the page names no other
 
     def test_every_hook_the_app_calls_is_there(self):
-        for hook in ('update(s) {', 'live(kind, text) {', 'pause(on) {', 'mode(name) {', 'post({ready:true})', 'post({close:true})', "post({send:t})", 'post({send:b.dataset.say})'):
+        for hook in ('update(s) {', 'live(kind, text) {', 'pause(on) {', 'mode(name) {', 'level(v) {', 'post({ready:true})', 'post({close:true})', "post({send:t})", 'post({send:b.dataset.say})'):
             self.assertIn(hook, PAGE)
-        for hook in ('control.pause(false)', 'control.pause(true)', 'control.update(', "control.mode('", 'control.live(...'):
+        for hook in ('control.pause(false)', 'control.pause(true)', 'control.update(', "control.mode('", 'control.level(', 'control.live(...'):
             self.assertIn(hook, SWIFT)
 
 

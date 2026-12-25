@@ -7,6 +7,17 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.20: Amber's final reactor (branch `claude/reactor-final`, on top of 2.19; not merged, in the Downloads folder, not run yet)
+
+Amber's own design ("FINAL: idle, listening, thinking, speaking", artifact Qxw8SLPzJVExP8EJW3bUs8, project/Motion.dc.html, approved 25 Dec) replaces the old reactor. Every other panel is dot for dot the same.
+- `ui/control.html`: the drawing is the design's own code, copied by script. The twelve layers all four states share are there once; `.on-hear`, `.on-busy`, `.on-talk` are the
+  extra ones. Speeds are in `TURNS`: idle is plain CSS, the others change the playback rate, so a ring never jumps when the state changes.
+- State = what she is doing (`ControlRoom.mirror()`): speaking now also counts the short "On it, boss." lines and the spoken steps of a screen drawing.
+- Voice bars = real loudness, `control.level(0...1)`: the microphone while she listens; her own player's sound (`StreamPlayer.loud`, a tap) or the short line's meter while she speaks.
+  The newest reading is at the top and flows down both sides. No sound, no movement, no frames. **The backup Mac voice (`say`) is another program and gives no loudness: the bars rest then.**
+- `tools/voice_levels.py` runs her real player on the Mac, muted, before installing. `control.overviewInfo().states` is what the installer reads in the real window.
+- The reactor's code is pinned by a hash in tests/test_overview.py: a change needs a new yes from Amber.
+
 ## Friday 2.19: goals (branch `claude/project-thread-txljh5`, on top of 2.18; not merged, in her Downloads, not run yet)
 
 Step 6 of 7, first half (2.20 = the list in the Control Room, due dates in the morning hello, a reminder the day before, asking after two quiet weeks, and offering

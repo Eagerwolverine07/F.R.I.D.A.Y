@@ -2705,12 +2705,27 @@ final class App: NSObject, WKScriptMessageHandler {
         private let engine = AVAudioEngine(), node = AVAudioPlayerNode()
         private let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: App.pcmRate, channels: 1, interleaved: false)!
         private var attached = false, scheduled = 0, played = 0, gen = 0, drained: (() -> Void)?
+        var loud: ((Double) -> Void)?   // how loud the sound playing right now is, 0 to 1, on the main thread
         func begin() -> Bool {   // (not "start"/"stop": tests slice this file at App's own `func start()` and `func stop()`)
             silence()
             // With the display asleep there is often no live sound output, and play() then throws an Objective-C exception
             // Swift cannot catch ("player did not see an IO cycle"): it killed the app on 11 Dec. False hands the line to the Mac voice.
             if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { NSLog("Voice player: display asleep, Mac voice instead"); return false }
-            if !attached { engine.attach(node); engine.connect(node, to: engine.mainMixerNode, format: format); attached = true }
+            if !attached {
+                engine.attach(node); engine.connect(node, to: engine.mainMixerNode, format: format); attached = true
+                // The Control Room's voice bars follow the sound really playing. It can arrive a tenth of a second at a time,
+                // so it is cut into 40 ms steps, each shown at its own moment.
+                node.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
+                    guard let ch = buffer.floatChannelData?[0] else { return }
+                    let total = Int(buffer.frameLength), step = Int(App.pcmRate * 0.04)
+                    for from in stride(from: 0, to: total, by: step) {
+                        let to = min(total, from + step); var sum: Float = 0
+                        for i in from..<to { sum += ch[i] * ch[i] }
+                        let v = Double(min(1, sqrt(sum / Float(to - from)) * 6))   // 6: her loudest 1 in 30 moments measure 0.15
+                        DispatchQueue.main.asyncAfter(deadline: .now() + Double(from) / App.pcmRate) { self?.loud?(v) }
+                    }
+                }
+            }
             if !engine.isRunning { do { engine.prepare(); try engine.start() } catch { NSLog("Voice player could not start: %@", error.localizedDescription); return false } }
             node.play(); return true
         }
@@ -2746,7 +2761,9 @@ final class App: NSObject, WKScriptMessageHandler {
     static let pcmRate = 24000.0
     var pieces: [String: SpeechPiece] = [:], pieceWaiting: [SpeechPiece] = [], pieceRunning = 0
     var streamGen = 0, streamTalk: (() -> Void)?   // the active answer's "more sound arrived" step
-    lazy var streamPlayer = StreamPlayer()
+    lazy var streamPlayer: StreamPlayer = {
+        let p = StreamPlayer(); p.loud = { controlRoom.relay("level", $0) }; return p
+    }()
     @discardableResult func deepgramPiece(_ text: String) -> SpeechPiece {
         if let p = pieces[text] { return p }
         let p = SpeechPiece(text); pieces[text] = p
@@ -2931,13 +2948,18 @@ final class App: NSObject, WKScriptMessageHandler {
     }
     final class FillerPlayer: NSObject, AVAudioPlayerDelegate {
         private var player: AVAudioPlayer?
-        var onEnd: (() -> Void)?
+        var onEnd: (() -> Void)?, loud: ((Double) -> Void)?
         var playing: Bool { player?.isPlaying == true }
         func sound(_ url: URL) -> Bool {
             hushNow()
             guard let p = try? AVAudioPlayer(contentsOf: url) else { return false }
-            p.delegate = self; p.prepareToPlay(); player = p
-            return p.play()
+            p.delegate = self; p.isMeteringEnabled = true; p.prepareToPlay(); player = p
+            guard p.play() else { return false }
+            Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { [weak self] t in   // "On it, boss." moves the Control Room's voice bars too
+                guard p.isPlaying else { t.invalidate(); return }
+                p.updateMeters(); self?.loud?(min(1, pow(10, Double(p.averagePower(forChannel: 0)) / 20) * 6))
+            }
+            return true
         }
         func hushNow() { player?.stop(); player = nil }   // no onEnd: whatever waited for it is dropped by the caller
         func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully flag: Bool) {
@@ -2950,6 +2972,7 @@ final class App: NSObject, WKScriptMessageHandler {
     lazy var fillerPlayer: FillerPlayer = {
         let f = FillerPlayer()
         f.onEnd = { [weak self] in guard let self, let then = self.fillerThen else { return }; self.fillerThen = nil; then() }
+        f.loud = { controlRoom.relay("level", $0) }
         return f
     }()
     var fillerToken = 0, fillerThen: (() -> Void)?, fillerRecent: [String] = [], fillerMaking: Set<String> = []
@@ -4187,7 +4210,7 @@ final class App: NSObject, WKScriptMessageHandler {
             var sum: Float = 0
             for i in 0..<Int(buf.frameLength) { sum += ch[i] * ch[i] }
             let v = Double(min(1, sqrt(sum / Float(buf.frameLength)) * 14))
-            DispatchQueue.main.async { if self?.listenID == listeningID, self?.engine.isRunning == true { if self?.quietFollowUp == false { self?.js("level", v) }; if whisper && v > 0.1 { self?.whisperVoiced() } } }
+            DispatchQueue.main.async { if self?.listenID == listeningID, self?.engine.isRunning == true { if self?.quietFollowUp == false { self?.js("level", v) } else { controlRoom.relay("level", v) }; if whisper && v > 0.1 { self?.whisperVoiced() } } }
         }
         engine.start(device, sampleRate: want.sampleRate, onBuffer) { [weak self] result in
             guard let self, listenID == listeningID else { return }
@@ -9267,7 +9290,8 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
         Whisper.append(f.string(from: Date()) + " Control Room stopped updating: " + why, to: Whisper.folder + "/tasks-problems.log")
     }
     func mirror() {
-        let mode = app.voice?.isRunning == true ? "talk" : app.engine.isRunning ? "hear" : app.busy ? "busy" : "standby"
+        let talking = app.voice?.isRunning == true || app.fillerPlayer.playing || app.drawing.voice?.isRunning == true
+        let mode = talking ? "talk" : app.engine.isRunning ? "hear" : app.busy ? "busy" : "standby"
         guard mode != lastMode else { return }
         lastMode = mode; web?.evaluateJavaScript("control.mode('\(mode)')")
     }
@@ -9311,7 +9335,8 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
             guard let data = try? JSONSerialization.data(withJSONObject: [kind, text]), let args = String(data: data, encoding: .utf8) else { return }
             web.evaluateJavaScript("control.live(...\(args))")
         }
-        if call == "listen" { send("reset", "") }
+        if call == "level", let v = arg as? Double { web.evaluateJavaScript("control.level(\(v))") }
+        else if call == "listen" { send("reset", "") }
         else if call == "words", let w = arg as? String { send("heard", w) }
         else if call == "line", let l = arg as? String, l.hasPrefix("… ") || l.hasPrefix("✓ ") {
             send("answer", String(l.dropFirst(2)).replacingOccurrences(of: "\u{2028}", with: "\n"))

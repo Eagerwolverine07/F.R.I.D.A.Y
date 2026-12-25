@@ -482,10 +482,10 @@ const { chromium } = require('playwright')
         for name, o in self.pages.items(): self.assertEqual(o['tape']['state'], 'none running', name)
 
     def test_the_reactor_is_untouched(self):
-        """Amber, 22 Dec: "do not change anything with reactor". A change here needs a new yes."""
-        page = (test_activity.ROOT / 'ui' / 'control.html').read_text(); core = page[page.index('<div class="reactor"'):page.index('<section class="fbox">')]
+        """Amber's own final design, put in at Amber's yes of 25 Dec (test_reactor). A change here needs a new yes."""
+        page = (test_activity.ROOT / 'ui' / 'control.html').read_text(); core = page[page.index('<div class="reactor gyro"'):page.index('<section class="fbox">')]
         core += page[page.index('.reactor{position'):page.index('/* the reactor and its words')]   # its size, layers and movement
-        self.assertEqual(hashlib.sha256(core.encode()).hexdigest()[:16], '5592ff4f9811e66f')
+        self.assertEqual(hashlib.sha256(core.encode()).hexdigest()[:16], '9b80757d761de251')
         for name, o in self.pages.items():
             self.assertEqual(o['words'], [['rgb(255, 180, 84)', '16px', '10px', '"SF Mono"'], ['rgb(168, 116, 84)', '10px', '2px', '"SF Mono"']], name)
             self.assertAlmostEqual(o['core'], .34 * o['window'][1], delta=1)
