@@ -1,13 +1,13 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-24.
+Updated by whichever session changes it. Last updated: 2026-12-25.
 
 **Now:** on 2026-12-23 Amber asked to merge everything finished, so main holds all work up to fe2defe (`claude/project-thread-8wgzxn`), which is
 exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14:15, and both file checksums match. Base new work on main.
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.18: Done notes (branch `claude/project-thread-txljh5`, on top of 2.17; not merged, in her Downloads; first try 25 Dec 00:18 stopped at its live check and installed nothing)
+## Friday 2.18: Done notes (branch `claude/project-thread-txljh5`, on top of 2.17; not merged, installed 25 Dec 00:51, 6d49a21, all checks passed)
 
 Step 5 of 7, second part, which finishes step 5. No change to Atticus.swift. One plain Markdown note per kind of job in `~/Friday Memory/Done`; hers to read, edit or delete.
 - Code writes it (`done_save()`), so nothing depends on the model remembering to. `Agents.finish()` calls it for every background job that ended done or not done by its own word.
