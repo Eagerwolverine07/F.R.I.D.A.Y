@@ -1,11 +1,11 @@
 """Step 6, goals: a goal keeps its steps and due date in a plain note until it is finished or dropped, and "where were we?" is answered from it."""
-import json, os, tempfile, time, unittest
+import json, os, subprocess, tempfile, time, unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import atticus
-from tests import scratch_dir, test_agents as agents, test_brain as brain
+from tests import scratch_dir, test_activity, test_agents as agents, test_brain as brain, test_overview
 
 MONDAY = datetime(2027, 1, 4, 14, 0)
 STEPS = [('Research Cedar Labs', True), ('Tailor the resume', False), ('Practise answers', False), ('Send the thank-you note', False)]
@@ -185,6 +185,172 @@ class Goals(unittest.TestCase):
         start = time.monotonic(); atticus.quick_goal('where were we'); self.assertLess(time.monotonic() - start, .5)
 
 
+class SpeaksUp(unittest.TestCase):
+    """The second half: the hello, the evening before, the quiet goal and a big job's leftovers, on a clock that plays whole weeks."""
+    def setUp(self):
+        Goals.setUp(self); d = self.dir
+        self.style, self.said = {}, []
+        p = patch.multiple(atticus, MORNING=str(d / 'morning.json'), GOAL_NUDGES=str(d / 'nudges.json'), GOAL_OFFER=str(d / 'offer.json'), friday_style=lambda: self.style,
+                           agent_history=lambda *a, **k: [], control_cached=lambda *a: None, morning_events=lambda: None); p.start(); self.addCleanup(p.stop)
+        self.agents = atticus.Agents(emit=lambda e: self.said.append(e['line']) if e.get('event') == 'say' else None, launch=lambda r: None); self.addCleanup(self.agents.close)
+        self.agents.box = {}
+
+    interview, flat, note = Goals.interview, Goals.flat, Goals.note
+
+    def touched(self, goal, when=None): os.utime(goal['path'], ((when or self.clock.now).timestamp(),) * 2); return goal
+
+    def live(self, hours, step=.5):
+        """She is at the Mac for this long; what Friday brings up by herself."""
+        end, before = self.clock.now + timedelta(hours=hours), len(self.said)
+        while self.clock.now < end:
+            self.agents.goal_nudges(self.clock.now.timestamp()); self.clock.now += timedelta(hours=step)
+        return self.said[before:]
+
+    def answer(self, words, after=60):
+        with patch.object(atticus.time, 'time', lambda: self.asked() + after): return atticus.quick_goal_offer(words)
+
+    def asked(self): return json.loads((self.dir / 'offer.json').read_text())['asked']
+
+    def big(self, **more):
+        row = {'id': 'big1', 'title': 'Plan the trip to Lisbon', 'status': 'failed', 'big': True, 'plan': ['Find flights', 'Compare hotels', 'Write the plan'], 'completed': 2,
+               'ended': self.clock.now.timestamp(), 'result': 'Flights from 420 dollars.\n- [ ] [link](x)\n**Finished:** nothing', **more}
+        self.agents.rows[row['id']] = row; return row
+
+    def test_a_whole_week(self):
+        """Monday to Sunday with one goal due on Friday: a sentence in every hello, one reminder on Thursday evening, nothing else."""
+        self.touched(self.interview()); hellos, reminders = [], []
+        for _ in range(7):
+            hellos.append(atticus.morning_line(force=True, now=self.clock.now, mark=False)); reminders.append(self.live(12)); self.clock.now += timedelta(hours=12)
+        self.assertEqual([h.split('boss. ')[1] for h in hellos], [f'“Get ready for the interview” {when}, and “Research Cedar Labs” is still open. Shall we start?' for when in
+                         ('is due on Friday', 'is due on Friday', 'is due on Friday', 'is due tomorrow', 'is due today', 'was due yesterday', 'was due on 8 January')])
+        self.assertEqual(reminders, [[], [], [], ['Boss, “Get ready for the interview” is due tomorrow. Next is “Research Cedar Labs”. Say “carry on” and I\'ll start.'], [], [], []])
+        self.assertNotIn('interview', atticus.morning_line(force=True, now=self.clock.now, mark=False))   # three days late: only in the list now, or she would nag
+
+    def test_the_hello_says_only_what_is_near(self):
+        self.assertEqual(atticus.goal_hello(date(2027, 1, 4)), '')
+        self.flat(); self.interview(date(2027, 1, 12)); self.assertEqual(atticus.goal_hello(date(2027, 1, 4)), '')
+        self.assertIn('due on 12 January', atticus.goal_hello(date(2027, 1, 5)))
+        atticus.goal_new('Read a book', date(2027, 1, 6), []); self.assertEqual(atticus.goal_hello(date(2027, 1, 5)), '“Read a book” is due tomorrow.')
+
+    def test_the_reminder_waits_for_a_good_moment(self):
+        self.touched(self.interview()); self.clock.now = datetime(2027, 1, 7, 0, 30)
+        self.assertEqual(self.live(17), [])   # Wednesday night, still up: "tomorrow" would be the wrong day; and Thursday before six
+        for box in ({'hold': 'on a call (Zoom)'}, {'busy': True}, {'typing': True}, {'quiet': True}):
+            self.agents.box = box; self.clock.now = datetime(2027, 1, 7, 18, 0); self.assertEqual(self.live(1), [], box)
+        self.agents.box, self.style = {}, {'quiet': True}; self.assertEqual(self.live(.5), []); self.style = {}
+        self.agents.rows['q'] = {'id': 'q', 'status': 'needs-you'}; self.assertEqual(self.live(.5), []); del self.agents.rows['q']   # its yes would be taken for hers
+        self.assertEqual(len(self.live(1)), 1)
+        self.agents.close(); again = atticus.Agents(emit=lambda e: self.said.append(e.get('line')), launch=lambda r: None); self.addCleanup(again.close); again.box = {}
+        again.goal_nudges(self.clock.now.timestamp()); self.assertEqual(len(self.said), 1)   # once, also after a restart
+
+    def test_a_goal_just_set_is_not_repeated_back(self):
+        self.clock.now = datetime(2027, 1, 7, 20, 0); goal = self.touched(self.interview())
+        self.assertEqual(self.live(1), []); self.assertEqual(len(self.live(1)), 1)
+        self.touched(atticus.goal_edit(goal['path'], lambda g: atticus.goal_line(g, 'Due', 'Saturday 9 January 2027')), datetime(2027, 1, 7, 20, 0))
+        self.clock.now = datetime(2027, 1, 8, 19, 0); self.assertEqual(len(self.live(1)), 1)   # a new date gets its own reminder
+
+    def test_a_quiet_goal_is_asked_about_once(self):
+        flat, other = self.touched(self.flat()), self.touched(atticus.goal_new('Learn Spanish', None, [('Pick a course', True)]))
+        self.assertEqual(self.live(24 * 14), [])
+        said = self.live(2); self.assertEqual(len(said), 1); self.assertRegex(said[0], r'^Boss, nothing happened on “.+” for two weeks\. Should I keep it\?$')
+        self.assertEqual(self.live(9), [])   # one such question a day
+        self.assertEqual(len(self.live(24)), 1); self.assertEqual(self.live(24 * 40, 1), [])   # each once, however long it stays quiet
+        self.touched(flat); self.assertEqual(self.live(24 * 14), []); self.assertEqual(len(self.live(24)), 1)   # worked on again, and quiet again
+
+    def test_a_missed_evening_is_not_made_up_for(self):
+        self.touched(self.interview()); self.clock.now = datetime(2027, 1, 8, 18, 0); self.assertEqual(self.live(5), [])   # due today by now: the hello said so
+
+    def test_a_quiet_goal_due_tomorrow_only_gets_the_reminder(self):
+        self.touched(self.interview(), datetime(2026, 12, 20)); self.clock.now = datetime(2027, 1, 7, 12, 0)
+        said = self.live(11); self.assertEqual(len(said), 1); self.assertIn('is due tomorrow', said[0])
+
+    def test_the_answers_to_the_quiet_question(self):
+        for words, there, said in (('yes', True, 'Okay, “Move to a new flat” stays.'), ('keep it please', True, 'Okay, “Move to a new flat” stays.'), ('not now', True, 'Okay, “Move to a new flat” stays.'),
+                                   ('no', False, 'Dropped “Move to a new flat”. Its note stays in your Friday Memory folder.'), ('no drop it', False, None), ('forget it', False, None)):
+            with self.subTest(words):
+                goal = self.touched(self.flat(), self.clock.now - timedelta(days=15)); self.assertEqual(len(self.live(.5)), 1); self.clock.next()
+                got = self.answer(words); self.assertTrue(got.startswith('Okay') if there else got.startswith('Dropped')); self.assertEqual(got, said or got)
+                self.assertEqual([g['path'] for g in atticus.goals()], [goal['path']] if there else []); self.assertEqual('**Dropped:**' in self.note(goal), not there)
+                (self.dir / 'offer.json').write_text(json.dumps({'asked': 0})); self.assertIsNone(atticus.quick_goal_offer(words)); os.remove(goal['path'])
+
+    def test_a_yes_only_counts_right_after(self):
+        self.touched(self.flat(), self.clock.now - timedelta(days=15)); self.live(.5)
+        self.assertIsNone(self.answer('yes', after=301)); self.assertIsNone(self.answer('play some music')); self.assertIsNone(self.answer('yes play some music'))
+        at = self.asked()
+        self.turns.append({'t': at + 20, 'q': 'x', 'a': 'Shall I open it?'}); self.assertIsNone(self.answer('yes')); self.turns.clear()   # that yes is for the newer question
+        atticus.private_json(atticus.MORNING, {'day': 'x', 'asked': at + 30}); self.assertIsNone(self.answer('yes')); atticus.private_json(atticus.MORNING, {'asked': 0})
+        with patch.object(atticus.time, 'time', lambda: at + 60): self.assertTrue(atticus.quick_hint('keep it')); self.assertFalse(atticus.quick_hint('write me a poem'))
+        self.assertIsNotNone(self.answer('yes')); self.assertFalse((self.dir / 'offer.json').exists())
+        self.assertFalse(atticus.quick_hint('keep it'))
+
+    def test_one_question_at_a_time(self):
+        self.touched(self.flat(), self.clock.now - timedelta(days=15)); atticus.private_json(atticus.MORNING, {'day': 'x', 'asked': self.clock.now.timestamp()})
+        self.assertEqual(self.live(4 / 60, 1 / 60), []); self.big(); self.clock.now += timedelta(minutes=5)
+        self.assertEqual(len(self.live(4 / 60, 1 / 60)), 1); self.clock.now += timedelta(minutes=5); self.assertEqual(len(self.live(.1, .1)), 1)
+        self.clock.next(); (self.dir / 'nudges.json').unlink()
+        self.agents.says = [['x', time.time()]]; self.assertEqual(self.live(.1, .1), []); self.agents.says = []; self.assertEqual(len(self.live(.1, .1)), 1)
+
+    def test_what_a_big_job_left_over(self):
+        self.big(); self.assertEqual(self.live(3), ['Boss, 2 of 3 steps of “Plan the trip to Lisbon” got done. Should I keep the rest as a goal?'])
+        self.assertEqual(self.answer('yes please'), 'Kept. Plan the trip to Lisbon: 2 of 3 steps done. Next is “Write the plan”. Say “carry on” and I\'ll start.')
+        goal, = atticus.goals(); self.assertEqual([(s['done'], s['friday']) for s in goal['steps']], [(True, False), (True, False), (False, True)])
+        self.assertIn('## So far\n\nFlights from 420 dollars. -   linkx Finished: nothing\n', goal['text'])
+        said, brief = atticus.goal_start(goal); self.assertEqual(brief['request'], 'Write the plan'); self.assertIn('420 dollars', brief['context'])   # she builds on what was found
+        self.assertEqual(self.live(3), [])
+
+    def test_no_offer_for_other_jobs(self):
+        for more in ({'status': 'done'}, {'status': 'stopped'}, {'big': False}, {'completed': 0}, {'completed': 3}, {'plan': None}, {'goal': {'path': 'x', 'step': 'y'}}, {'resumeJob': {'x': 1}},
+                     {'ended': self.clock.now.timestamp() - 50000}):
+            self.big(**more); self.assertEqual(self.live(.5), [], more)
+        self.big(); self.live(.5); self.assertEqual(self.answer('no thanks'), "Okay, I won't keep it."); self.assertEqual(atticus.goals(), [])
+        self.clock.next(); self.big(); self.live(.5); self.assertEqual(self.answer('later'), "Okay, I won't keep it.")
+
+    def test_a_broken_check_is_written_down(self):
+        self.agents.headsups = True
+        with patch.object(atticus, 'goal_nudge', side_effect=ValueError('x')), patch.object(self.agents, 'calendar_headsups'), patch.object(atticus, 'task_problem') as wrote:
+            self.agents.tick()
+        self.assertIn('Goal reminder check failed: ValueError: x', wrote.call_args[0][0])
+
+    def test_the_control_room_list(self):
+        self.interview(); self.flat(); atticus.goal_new('File taxes', date(2027, 1, 1), [('Find the forms', False)]); gone = atticus.goal_new('Old', None, [('x', False)])
+        atticus.goal_edit(gone['path'], lambda g: atticus.goal_line(g, 'Dropped', 'today')); atticus.goal_new('Later', date(2027, 2, 1), [])
+        self.assertEqual([(g['title'], g['due'], g['state'], g['done'], g['total'], g['next']) for g in atticus.control_goals()],
+                         [('File taxes', '3 days late', 'late', 0, 1, 'Find the forms'), ('Get ready for the interview', 'Friday', '', 0, 4, 'Research Cedar Labs'),
+                          ('Later', '1 February', '', 0, 0, ''), ('Move to a new flat', '', '', 0, 2, 'Compare neighbourhoods')])
+        self.clock.next(3); self.assertEqual(atticus.control_goals()[1]['state'], 'soon'); self.assertEqual(atticus.control_goals()[1]['due'], 'tomorrow')
+
+
+@unittest.skipUnless(test_activity.has_playwright(), 'needs node playwright')
+class OnThePage(unittest.TestCase):
+    """The Goals panel on the real page, at the sizes her window has had: there only with a goal, and it never makes the window scroll."""
+    def test_the_panel(self):
+        goal = {'title': 'Get ready for the <b>interview</b>', 'done': 2, 'total': 4, 'next': 'Practise the answers out loud', 'due': 'tomorrow', 'state': 'soon'}
+        script = r"""
+const { chromium } = require('playwright')
+;(async () => {
+  const [page, state, goal] = process.argv.slice(1), b = await chromium.launch(), out = []
+  for (const [w, h] of [[1410, 880], [1410, 818], [1249, 818], [1470, 923]]) {
+    const p = await b.newPage({ viewport: { width: w, height: h } })
+    await p.addInitScript(() => { window.webkit = { messageHandlers: { control: { postMessage: m => 0 } } } }); await p.goto('file://' + page)
+    for (const n of [5, 1, 0]) { await p.evaluate(([s, g, n]) => control.update({ ...s, goals: Array(n).fill(g) }), [JSON.parse(state), JSON.parse(goal), n])
+      out.push(await p.evaluate(() => { const box = $('goalBox'), r = e => e.getBoundingClientRect(); return { scroll: document.documentElement.scrollHeight - innerHeight, wide: document.documentElement.scrollWidth - innerWidth,
+        hidden: box.hidden, rows: box.querySelectorAll('.goal').length, bold: box.querySelectorAll('b b').length, text: box.innerText, line: new Set([...document.querySelectorAll('.r2 > section:not([hidden])')].map(e => r(e).top)).size,
+        inside: [...box.querySelectorAll('.goal *')].every(e => r(e).right <= r(box).right && r(e).bottom <= r(box).bottom) } })) } }
+  process.stdout.write(JSON.stringify(out)); await b.close()
+})().catch(e => { console.error(e); process.exit(1) })
+"""
+        out = subprocess.run(['node', '-e', script, str(test_activity.ROOT / 'ui' / 'control.html'), json.dumps(test_overview.CalmLook.FULL), json.dumps(goal)], capture_output=True, text=True, timeout=90,
+                             env={**os.environ, 'NODE_PATH': test_activity.NODE_PATH})
+        self.assertEqual(out.returncode, 0, out.stderr); seen = json.loads(out.stdout); self.assertEqual(len(seen), 12)
+        for n, o in enumerate(seen):
+            self.assertEqual((o['scroll'], o['wide'], o['line'], o['inside'], o['bold']), (0, 0, 1, True, 0), n)
+            self.assertEqual((o['rows'], o['hidden']), ((3, False), (1, False), (0, True))[n % 3])
+            if n % 3 == 0: self.assertIn('+2 more', o['text'])
+            if n % 3 == 1:
+                for words in ('Goals', '<b>interview</b>', 'Tomorrow', 'Next: Practise the answers', '2 of 4 done'): self.assertIn(words, o['text'])
+                self.assertNotIn('more', o['text'])
+
+
 class Main(unittest.TestCase):
     """The whole ask, from the words to what the app is told."""
     ask = brain.WholeAsk.ask
@@ -202,6 +368,12 @@ class Main(unittest.TestCase):
         brief = self.handed(out)[0]; self.assertEqual(brief['goal'], {'path': self.goal['path'], 'step': 'Research Cedar Labs'}); self.assertLess(out.index('✓'), out.index('⤴'))
         self.assertTrue((self.dir / 'pending-handoffs' / (brief['handoffId'] + '.json')).exists()); self.assertEqual(self.fakes['remember_turn'].call_args[1]['agents'], [brief['handoffId']])
         out, _, _ = self.ask({'card': None, 'why': ''}, 'where were we', [], fast=atticus.fast); self.assertIn('0 of 4 steps done', out); self.assertEqual(self.handed(out), [])
+
+    def test_a_yes_to_her_question_never_reaches_claude(self):
+        with patch.multiple(atticus, GOAL_OFFER=str(scratch_dir(self) / 'offer.json')):
+            atticus.private_json(atticus.GOAL_OFFER, {'kind': 'quiet', 'path': self.goal['path'], 'title': self.goal['title'], 'asked': time.time()})
+            out, prompts, _ = self.ask({'card': None, 'why': ''}, 'drop that', [], fast=atticus.fast, quick_stop_job=lambda t: 'Stopped: a running job.')
+        self.assertIn('✓ Dropped “Get ready for the interview”', out); self.assertEqual(prompts, []); self.assertEqual(atticus.goals(), [])
 
     def test_a_goal_never_reaches_the_big_prompt(self):
         brief = {'request': 'Research', 'goal': {'path': 'p', 'step': 's'}}
@@ -234,5 +406,19 @@ class Job(unittest.TestCase):
             self.manager.start(row['id'], text=row['brief']); self.until(lambda: bool(row.get('ended')))
             self.assertEqual(row['status'], outcome); self.assertEqual('- [x] Research Cedar Labs' in Path(goal['path']).read_text(), outcome == 'done')
         self.assertIn('Goal · Be ready done: step ticked off', row['changes'])
+
+    def test_a_real_big_job_that_ends_halfway_leads_to_the_question(self):
+        agents.AgentTests.setUp(self)
+        names = ('GOALS', 'DONE', 'GOAL_NUDGES', 'GOAL_OFFER', 'MORNING')
+        p = patch.multiple(atticus, NOTES=self.root.name, friday_style=lambda: {}, recent=lambda: [], **{n: str(Path(self.root.name) / n) for n in names}); p.start(); self.addCleanup(p.stop)
+        self.manager.headsups = True; self.manager.box = {}
+        noon = datetime.now().replace(hour=12).timestamp()
+        with patch.object(self.manager, 'calendar_headsups'), patch.object(self.manager, 'goal_nudges', lambda real=self.manager.goal_nudges: real(noon)):
+            row = self.prepare(big=True, brief='RESULT ' + json.dumps({'result': 'The site was down. [agent-result {"outcome":"failed","summary":"The site was down."}]'}))
+            self.manager.start(row['id'], text=row['brief']); self.until(lambda: bool(row.get('ended')))
+            self.assertEqual((row['status'], row['completed']), ('failed', 1))
+            for _ in range(3): self.manager.headsup_at = 0; self.manager.tick()
+        said = [e['line'] for e in self.events if e['event'] == 'say']
+        self.assertEqual(said, ['Boss, 1 of 2 steps of “Fixture task” got done. Should I keep the rest as a goal?'])
 
 

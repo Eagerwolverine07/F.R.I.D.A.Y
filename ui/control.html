@@ -84,6 +84,8 @@ body.hear .core{animation-duration:1.6s}body.busy .core{animation:pulse 2.4s eas
 .card .ico{color:var(--dim)}.card b{font-weight:500;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .st{font-size:12px;white-space:nowrap}.card .rt{font-size:12px;color:var(--soft);white-space:nowrap}
 .card .low{grid-column:2;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.goal{border-radius:12px;background:var(--well);padding:4px 10px;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:9px;row-gap:1px;font-size:12px;color:var(--soft)}
+.goal>:nth-child(even){text-align:right}.goal b,.goal .low{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.goal b{font-weight:500;font-size:13px;color:var(--text)}.goal .low{color:var(--dim)}
 .more-n{font-size:12px;color:var(--dim);text-align:right}
 /* Approvals: what waits for your yes, answered right here exactly as on the task's own card */
 .abox{display:flex;flex-direction:column}
@@ -170,6 +172,7 @@ body.paused .layer,body.paused .tape,body.paused .pill i{animation-play-state:pa
 <section><h2>Tasks <small id="running">Nothing running.</small></h2><div class="cards" id="agents"></div></section>
 <section class="abox"><h2>Approvals <small id="waitingN">Nothing waiting for your yes.</small></h2><div class="stack" id="approvals" style="gap:5px"></div><div class="limits" id="limits"></div></section>
 <section><h2>Today <small id="todayN">Nothing scheduled.</small></h2><div class="stack" id="today" style="gap:7px"></div></section>
+<section id="goalBox" hidden><h2>Goals <small id="goalsN"></small></h2><div class="cards" id="goals"></div></section>
 </div>
 <section class="actv" id="activity" hidden aria-label="Activity and logs"><h2>Activity &amp; Logs · Last 24 Hours <span class="af" id="actFilters"></span></h2><div class="scroll" id="actList"></div></section>
 <div class="row3 r3">
@@ -283,6 +286,13 @@ function todayRows(s) {
   $('todayN').textContent = rows.length ? '' : 'Nothing scheduled.'
   return rows.join('')
 }
+// Goals: what is open and its next step; the panel is only there while there is one. Three, because a fourth would make the window scroll at 818 px high
+function goalRows(s) {
+  const all = s.goals || [], col = {late:'var(--rose)', soon:'var(--gold)'}
+  $('goalBox').hidden = !all.length
+  $('goalsN').textContent = all.length > 3 ? '+' + (all.length - 3) + ' more' : ''
+  return all.slice(0, 3).map(g => `<div class="goal"><b title="${esc(g.title)}">${esc(g.title)}</b><span style="color:${col[g.state] || 'var(--soft)'}">${esc(cap(g.due))}</span><span class="low" title="${esc(g.next)}">${g.next ? 'Next: ' + esc(g.next) : ''}</span><span>${esc(g.done)} of ${esc(g.total)} done</span></div>`).join('')
+}
 // Health: whether everything works, from local files (control_overview). Tasks and the schedule have their own panels, so they are not repeated here.
 let ovAt = null   // when Health last got a reading, so a picture of it can say it was not an empty page
 function overview(s) {
@@ -351,6 +361,7 @@ window.control = {
     $('feed').innerHTML = feedRows(s)
     $('approvals').innerHTML = approvalRows(s)
     $('today').innerHTML = todayRows(s)
+    $('goals').innerHTML = goalRows(s)
     overview(s)
     tapeFill(marketTape(s))
     act.look = Array.isArray(s.needsLook) ? s.needsLook : null

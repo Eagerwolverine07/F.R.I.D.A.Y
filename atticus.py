@@ -2921,12 +2921,13 @@ def goal_flat(text, most):
 
 
 @_profile_locked
-def goal_new(title, due, steps):
+def goal_new(title, due, steps, so_far=''):
     name = ' '.join(re.sub(r'[/\\:"<>|?^\x00-\x1f]+', ' ', goal_flat(title, 80)).split()).strip(' .') or 'Goal'
     path, n = os.path.join(GOALS, name + '.md'), 2
     while os.path.exists(path): path, n = os.path.join(GOALS, f'{name} {n}.md'), n + 1
     write_note(path, f'# {name}\n\n' + (f'**Due:** {due.strftime("%A %-d %B %Y")}\n' if due else '') + f'**Started:** {time.strftime("%A %-d %B %Y")}\n\n'
-               + ''.join(f'- [ ] {text}{" " + GOAL_CAN if friday else ""}\n' for text, friday in steps))
+               + ''.join(f'- [ ] {text}{" " + GOAL_CAN if friday else ""}\n' for text, friday in steps)
+               + (f'\n## So far\n\n{so_far}\n' if so_far else ''))
     return next(g for g in goals() if g['path'] == path)
 
 
@@ -3130,6 +3131,90 @@ def goal_job_done(row):
     hits = [(mine['path'], mine['step'])] if mine else [(g['path'], s['text']) for g in goals() for s in g['steps'] if not s['done'] and len(goal_words(s['text'])) >= 2 and goal_words(s['text']) <= about]
     if len(hits) != 1: return {}
     return goal_tick(hits[0][0], [hits[0][1]], f' by Friday: {goal_flat(row.get("summary"), 200)}')
+
+
+def goal_hello(today):
+    """One sentence for the day's hello: the goal due soonest, from a week before until two days after. Later it only stands in the list, or she would nag."""
+    goal = next((g for g in goals() if g['due'] and -2 <= (g['due'] - today).days <= 7), None)
+    if not goal: return ''
+    left = next((s['text'] for s in goal['steps'] if not s['done']), '')
+    return f"“{goal['title']}” {'was' if goal['due'] < today else 'is'} due {goal_day(goal['due'], today)}" + (f', and “{left}” is still open.' if left else '.')
+
+
+GOAL_NUDGES, GOAL_OFFER = os.path.join(DIR, 'goal-nudges.json'), os.path.join(DIR, 'goal-offer.json')
+GOAL_QUIET_DAYS = 14
+GOAL_OFFER_SECS = 300   # how long a plain "yes" still answers her question
+GOAL_KEEP = re.compile(r"(?:yes|yeah|yep|yup|sure|ok|okay|of course|please do|go ahead|(?:(?:yes|yeah|yep|sure|ok|okay) )?(?:please )?keep (?:it|that|the goal|the rest|the rest of it|them)(?: open| as a goal)?)(?: please| friday| thanks)*")
+GOAL_NO = re.compile(r"(?:no|nope|nah|no thanks|no need|(?:(?:no|nope|nah|yes|yeah|ok|okay) )?(?:just )?(?:drop|forget|remove|don't keep|dont keep) (?:it|that|the goal|the rest|them))(?: please| friday| thanks)*")
+GOAL_LATER = re.compile(r"(?:not now|not yet|later|maybe later|not today)(?: please| friday| thanks)*")
+
+
+def json_dict(path):
+    try:
+        with open(path) as f: data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError): return {}
+
+
+def goal_offer(now=None):
+    """Her question about a goal, while a short answer can still only mean that one: nothing else was asked or said since."""
+    offer, now = json_dict(GOAL_OFFER), time.time() if now is None else now
+    asked = offer.get('asked') or 0
+    if not 0 <= now - asked < GOAL_OFFER_SECS or now - (json_dict(MORNING).get('asked') or 0) < GOAL_OFFER_SECS: return None
+    return None if any(r['t'] > asked for r in recent()) else offer
+
+
+def goal_nudge(rows, now, record):
+    """The one thing about a goal she should bring up herself now, as {'key', 'line', 'offer'}: due tomorrow, what a big job left over, or a goal that went quiet. Each is said once."""
+    said, day = record.get('said') or [], datetime.fromtimestamp(now)
+    if day.hour < 5: return None   # after midnight "tomorrow" still means today for someone who hasn't slept
+    for r in rows:
+        plan, done = r.get('plan') or [], r.get('completed') or 0
+        key = f'rest|{r.get("id")}|{r.get("ended")}'
+        if (r.get('big') and r.get('status') == 'failed' and 0 < done < len(plan) and not r.get('goal') and not r.get('resumeJob')
+                and now - (r.get('ended') or 0) < 43200 and key not in said):
+            title = goal_flat(r.get('title'), 80) or 'that job'
+            steps = [text for text in (goal_flat(s, 120) for s in plan) if text]
+            return {'key': key, 'line': f'Boss, {done} of {len(plan)} steps of “{title}” got done. Should I keep the rest as a goal?',
+                    'offer': {'kind': 'rest', 'title': title, 'steps': steps, 'done': steps[:done], 'soFar': goal_flat(r.get('result'), 1500)}}
+    open_goals = goals()
+    for g in open_goals:
+        key = f'due|{g["path"]}|{g["due"]}'
+        if g['due'] and (g['due'] - day.date()).days == 1 and day.hour >= 18 and now - g['at'] > 3600 and key not in said:   # the evening before: the hello already said it that morning
+            return {'key': key, 'line': f'Boss, “{g["title"]}” is due tomorrow. {goal_next(g, goal_running())}'}
+    if record.get('quietDay') == str(day.date()): return None   # one such question a day, however many went quiet over a holiday
+    for g in open_goals:
+        key = f'quiet|{g["path"]}|{int(g["at"])}'
+        if now - g['at'] > GOAL_QUIET_DAYS * 86400 and key not in said and not (g['due'] and 0 <= (g['due'] - day.date()).days <= 1):
+            return {'key': key, 'quiet': True, 'line': f'Boss, nothing happened on “{g["title"]}” for two weeks. Should I keep it?', 'offer': {'kind': 'quiet', 'path': g['path'], 'title': g['title']}}
+    return None
+
+
+def quick_goal_offer(t):
+    """A short yes or no right after she asked whether to keep a goal."""
+    yes, no, later = GOAL_KEEP.fullmatch(t), GOAL_NO.fullmatch(t), GOAL_LATER.fullmatch(t)
+    offer = goal_offer() if yes or no or later else None
+    if not offer: return None
+    os.remove(GOAL_OFFER); fast.cmds = []
+    if offer.get('kind') == 'quiet':
+        if not no: return f"Okay, “{offer['title']}” stays."
+        goal_edit(offer['path'], lambda g: goal_line(g, 'Dropped', time.strftime('%A %-d %B %Y')))
+        return f"Dropped “{offer['title']}”. Its note stays in your Friday Memory folder."
+    if not yes: return 'Okay, I won\'t keep it.'
+    goal = goal_new(offer['title'], None, [(text, True) for text in offer['steps']], offer.get('soFar') or '')
+    if offer['done']: goal_tick(goal['path'], offer['done'], ' by Friday')
+    return f"Kept. {goal_status(next(g for g in goals() if g['path'] == goal['path']))}"
+
+
+def control_goals():
+    """The open goals for the Control Room, from the notes alone."""
+    today, rows = datetime.now().date(), []
+    for g in goals():
+        left = [s['text'] for s in g['steps'] if not s['done']]
+        away = (g['due'] - today).days if g['due'] else None
+        rows.append({'title': g['title'], 'done': len(g['steps']) - len(left), 'total': len(g['steps']), 'next': left[0] if left else '',
+                     'due': '' if away is None else f'{-away} day{"s" * (away != -1)} late' if away < 0 else goal_day(g['due'], today).removeprefix('on '), 'state': '' if away is None else 'late' if away < 0 else 'soon' if away <= 1 else ''})
+    return rows
 
 
 def fast(text):
@@ -4240,6 +4325,7 @@ QUICK_HINT = re.compile(r"\b(?:text.to.speech|weather|forecast|rain|raining|snow
 def quick_hint(t):
     """Could this be a quick answer? Then the ask waits for the finished sentence before trying one."""
     if QUICK_HINT.search(t) or STOP_JOB.fullmatch(t) or GOAL_WHERE.fullmatch(t) or GOAL_CARRY.fullmatch(t): return True
+    if (GOAL_KEEP.fullmatch(t) or GOAL_NO.fullmatch(t) or GOAL_LATER.fullmatch(t)) and goal_offer(): return True
     try:   # F.R.I.D.A.Y: right after the morning hello, a short yes or no is its answer
         with open(MORNING) as f: asked = json.load(f).get('asked') or 0
     except (OSError, ValueError, AttributeError, NameError): return False
@@ -4950,6 +5036,7 @@ def control_state():
     part('last', lambda: {k: r[-1].get(k) for k in ('at', 'route', 'outcome', 'words')} if (r := routes(limit=1)) else None)   # her latest ask and its path
     part('feed', control_feed)
     part('today', control_today)
+    part('goals', control_goals)
     part('paths', control_paths)
     part('markets', control_markets)
     part('approvals', control_approvals)
@@ -5069,6 +5156,7 @@ def morning_line(force=False, now=None, mark=True):
         parts.append(f"First up is {title} at {clock(start).replace(':00', '')}" + (f", then {more} more." if more else '.'))
     elif events == []:
         parts.append('Your calendar looks clear.')
+    if goal := goal_hello(now.date()): parts.append(goal)
     parts.append('Shall we start?')
     if mark: morning_said(now)
     return ' '.join(parts)
@@ -5473,7 +5561,7 @@ def quick_answer(t):
     """F.R.I.D.A.Y's Siri-style answers, in order; any surprise falls back to the AI."""
     t = re.sub(r"^(?:hey )?f\.?r\.?i\.?d\.?a\.?y\.?,? ", '', t).strip()
     t = spoken_numbers(spoken_clock(t))
-    for answer in (quick_approval, quick_stop_job, quick_goal, quick_resume, quick_morning, quick_style, quick_home, quick_voice, quick_control, quick_news, quick_hearing_fix, spotify_quick, quick_time, quick_timer, quick_math, quick_currency, quick_units, quick_mac, quick_sun, quick_air, quick_define, quick_wiki):
+    for answer in (quick_approval, quick_goal_offer, quick_stop_job, quick_goal, quick_resume, quick_morning, quick_style, quick_home, quick_voice, quick_control, quick_news, quick_hearing_fix, spotify_quick, quick_time, quick_timer, quick_math, quick_currency, quick_units, quick_mac, quick_sun, quick_air, quick_define, quick_wiki):
         try:
             reply = answer(t)
         except OSError:   # no network and the like: the AI can still try
@@ -9686,6 +9774,19 @@ class Agents:
         private_json(record, warned)
         self.pump_ping()
 
+    def goal_nudges(self, now=None):
+        """Due tomorrow, a goal gone quiet, the rest of a big job: only brought up at a moment she may really speak, so a question is never said late, after its yes stopped counting."""
+        now = time.time() if now is None else now
+        if self.says or self.pings or not agent_ping_ready(self.box) or friday_style().get('quiet') or any(r.get('status') == 'needs-you' for r in self.rows.values()): return
+        if any(0 <= now - (json_dict(path).get('asked') or 0) < GOAL_OFFER_SECS for path in (MORNING, GOAL_OFFER)): return   # one question at a time
+        record = json_dict(GOAL_NUDGES)
+        nudge = goal_nudge(list(self.rows.values()), now, record)
+        if not nudge: return
+        private_json(GOAL_NUDGES, {'said': [*(record.get('said') or []), nudge['key']][-300:], 'quietDay': str(datetime.fromtimestamp(now).date()) if nudge.get('quiet') else record.get('quietDay')})   # before she speaks: rather unsaid than twice
+        if nudge.get('offer'): private_json(GOAL_OFFER, {**nudge['offer'], 'asked': now})
+        self.says.append([nudge['line'], time.time()])
+        self.pump_ping()
+
     def waited(self, line):
         """Handed to Swift to say: keep how long it waited, so 'said' (from Swift, once it is really spoken) can tell the view."""
         reason, since = self.held.pop(line, None) or ['', 0]
@@ -9944,6 +10045,8 @@ class Agents:
                 self.headsup_at = time.monotonic() + HEADSUP_CHECK_SECS
                 try: self.calendar_headsups()
                 except Exception as error: task_problem(f'Calendar heads-up check failed: {type(error).__name__}: {error}')   # never silently
+                try: self.goal_nudges()
+                except Exception as error: task_problem(f'Goal reminder check failed: {type(error).__name__}: {error}')
             now = time.monotonic()
             if now >= self.named_at:
                 self.named_at = now + 1

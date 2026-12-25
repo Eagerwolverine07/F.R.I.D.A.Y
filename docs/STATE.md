@@ -7,7 +7,20 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.22: no glow behind the reactor (branch `claude/no-reactor-glow`, on top of 2.21; not merged, in the Downloads folder, not run yet)
+## Friday 2.23: goals, second half (branch `claude/project-thread-txljh5`, with 2.20 to 2.22 merged in; not merged to main, in the Downloads folder, not run yet)
+
+This finishes step 6 of 7. No change to Atticus.swift. In the section "Step 6: goals" of atticus.py, from `goal_hello()` on.
+- The day's hello has one sentence about the goal due soonest, from a week before until two days after its date. Later it only stands in the list.
+- `Agents.goal_nudges()` looks every 30 seconds, beside the calendar heads-ups, and brings up at most one thing: a goal due tomorrow (from 6 PM, not within an hour of a change to it),
+  what a big job left over (it ended failed with some of its plan's steps done), or a goal untouched for 14 days (one such question a day). Each is said once (`goal-nudges.json`, also across restarts).
+  It is only written down and said when she may speak right then (no call, not away, not in quiet mode, nothing waiting for a yes, no hello or other question in the last 5 minutes), so
+  it never comes late. Nothing before 5 AM: Amber is often up past midnight, when "tomorrow" would be the wrong day.
+- The two questions wait 5 minutes for a short answer (`goal-offer.json`, `quick_goal_offer()`, no AI). Anything said in between, or the hello, ends that: a later "yes" is for something newer.
+  "No" to a quiet goal drops it (the note stays); no answer keeps it. A kept rest becomes a goal with the done steps ticked and the job's words under "So far", so "carry on" builds on them.
+- Control Room: a Goals panel beside Today, only there while a goal is open. Three rows, because a fourth makes the window scroll at 818 px high; "+N more" says the rest. `control_goals()` only reads the notes.
+Known limit: a big job that ends "done" but names a missing part makes no offer; nothing tells reliably what would be left.
+
+## Friday 2.22: no glow behind the reactor (branch `claude/no-reactor-glow`, on top of 2.21; not merged; installed 25 Dec 02:25 ET, every check passed)
 
 The wide orange light in the page's background behind the reactor is gone, at Amber's request (25 Dec). The reactor itself and the soft corner colours are unchanged.
 
@@ -19,7 +32,7 @@ One file for all three: it contains 2.19 and 2.20, which were not run on their o
   (new `--control-room display`: the screen that is not the laptop's own). "and play music" opens it and leaves the rest to the AI, which is now told what the Control Room is.
 - "Dashboard", "HUD" and "command center" stay strict, since those can be somebody else's. "Control center" stays macOS's.
 
-## Friday 2.20: Amber's final reactor (branch `claude/reactor-final`, on top of 2.19; not merged, in the Downloads folder, not run yet)
+## Friday 2.20: Amber's final reactor (branch `claude/reactor-final`, on top of 2.19; not merged; installed inside 2.21)
 
 Amber's own design ("FINAL: idle, listening, thinking, speaking", artifact Qxw8SLPzJVExP8EJW3bUs8, project/Motion.dc.html, approved 25 Dec) replaces the old reactor. Every other panel is dot for dot the same.
 - `ui/control.html`: the drawing is the design's own code, copied by script. The twelve layers all four states share are there once; `.on-hear`, `.on-busy`, `.on-talk` are the
@@ -30,9 +43,9 @@ Amber's own design ("FINAL: idle, listening, thinking, speaking", artifact Qxw8S
 - `tools/voice_levels.py` runs her real player on the Mac, muted, before installing. `control.overviewInfo().states` is what the installer reads in the real window.
 - The reactor's code is pinned by a hash in tests/test_overview.py: a change needs a new yes from Amber.
 
-## Friday 2.19: goals (branch `claude/project-thread-txljh5`, on top of 2.18; not merged, in her Downloads, not run yet)
+## Friday 2.19: goals (branch `claude/project-thread-txljh5`, on top of 2.18; not merged; installed inside 2.21)
 
-Step 6 of 7, first half (2.20 = the list in the Control Room, due dates in the morning hello, a reminder the day before, asking after two quiet weeks, and offering
+Step 6 of 7, first half (second half = 2.23: the list in the Control Room, due dates in the morning hello, a reminder the day before, asking after two quiet weeks, and offering
 to keep what is left of a big job as a goal). No change to Atticus.swift. In the section "Step 6: goals" above `def fast(text)`.
 - One plain note per goal in `~/Friday Memory/Goals`: title, due date, steps as checkboxes. "(Friday can)" after a step means she can do it; without it the step is the user's.
   A line **Finished:** or **Dropped:** closes it. Hand edits count; only this code writes, under the same lock as the profile (box and background job both change it).

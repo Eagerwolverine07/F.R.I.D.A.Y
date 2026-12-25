@@ -46,6 +46,7 @@ class StateTests(unittest.TestCase):
         with mock.patch.object(a.subprocess, 'run', side_effect=OSError), mock.patch.object(a, 'weather_data', return_value=None), \
              mock.patch.object(a, 'spotify_connected', return_value=False):
             state = json.loads(json.dumps(a.control_state()))
+            self.assertIsInstance(state['goals'], list)
         self.assertEqual(state['system'], {})
         self.assertEqual([r['you'] for r in state['transcript']], ['q0', 'q1', 'q2', 'q3', 'q4', 'q5'])
         tasks = {t['title']: t for t in state['tasks']}   # agents and timers both come from the one task list
