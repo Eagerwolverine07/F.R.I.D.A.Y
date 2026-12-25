@@ -424,6 +424,12 @@ const { chromium } = require('playwright')
     def test_words_are_big_enough_and_panels_have_no_lines(self):
         for name, o in self.pages.items(): self.assertEqual((o['small'], o['spaced'], o['borders']), ([], [], 0), name)
 
+    def test_nothing_glows_behind_the_reactor(self):
+        """Amber, 25 Dec: "remove the orange glow from behind the arc reactor". The corners keep theirs: the glass panels need something to show."""
+        page = (test_activity.ROOT / 'ui' / 'control.html').read_text(); back = page[page.index('body::before{'):]; back = back[:back.index('}')]
+        spots = [int(x) for x in re.findall(r'radial-gradient\([^,]* at (\d+)% ', back)]
+        self.assertEqual(len(spots), 3); self.assertTrue(all(x < 10 or x > 90 for x in spots), spots)
+
     def test_every_panel_is_glass_over_the_glow(self):
         """Amber, 22 Dec: "its own warm glow". Live blur would cost her 8 GB Mac on every frame, so there is none, and the glow never moves."""
         for name, o in self.pages.items():

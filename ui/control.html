@@ -11,7 +11,7 @@ html{background:var(--bg)}html,body{margin:0;min-height:100%;color:var(--text);f
 body{overflow-x:hidden;overflow-y:auto}
 /* The warm glow behind the glass, drawn once and never animated. Because it is already soft, a see-through panel over it looks
    frosted with no blur to work out, which would cost her Mac on every frame. */
-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(54vw 45vh at 50% 22%,rgba(214,108,40,.40),transparent 74%),radial-gradient(46vw 60vh at 4% 96%,rgba(150,64,40,.40),transparent 74%),radial-gradient(48vw 64vh at 98% 4%,rgba(86,74,130,.44),transparent 74%),radial-gradient(40vw 52vh at 92% 100%,rgba(60,80,130,.32),transparent 74%),#0d0b0d}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(46vw 60vh at 4% 96%,rgba(150,64,40,.40),transparent 74%),radial-gradient(48vw 64vh at 98% 4%,rgba(86,74,130,.44),transparent 74%),radial-gradient(40vw 52vh at 92% 100%,rgba(60,80,130,.32),transparent 74%),#0d0b0d}
 /* The bright rim of the glass: strongest top left and bottom right, as if lit from above */
 section::before,.chip::before,.pill::before,form::before,.btn::before,.mbtn::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;background:linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.1) 32%,rgba(255,255,255,.06) 62%,rgba(255,255,255,.34));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
 .pill.warn::before{background:var(--rose)}
