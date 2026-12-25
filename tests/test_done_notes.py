@@ -122,6 +122,42 @@ class Jobs(unittest.TestCase):
         self.assertEqual(self.notes(), {})
 
 
+class ClosingLine(unittest.TestCase):
+    """On her Mac 10 of 35 answers came without their closing line, and whatever was in them counted as failed."""
+    prepare, until = (getattr(agents.AgentTests, name) for name in ('prepare', 'until'))
+    TAG = '[agent-result {"outcome":"done","summary":"Six jobs."}]'
+
+    def job(self, *answers):
+        says = agents.WORKER.replace("  if text.startswith('WAIT'): continue\n", "  if 'ANSWERS' in text or 'closing agent-result' in text:\n   A=json.loads(os.environ['FIXTURE_ANSWERS']);n=globals().get('n',-1)+1\n"
+                                     "   print(json.dumps({'type':'result','is_error':False,'total_cost_usd':.001,'result':A[min(n,len(A)-1)]}),flush=True);continue\n  if text.startswith('WAIT'): continue\n")
+        self.assertNotEqual(says, agents.WORKER)
+        with patch.object(agents, 'WORKER', says): agents.AgentTests.setUp(self)
+        p = patch.multiple(atticus, NOTES=self.root.name, DONE=str(Path(self.root.name) / 'Done')); p.start(); self.addCleanup(p.stop)
+        self.sent, send = [], self.manager.send
+        self.manager.send = lambda row, text: (self.sent.append(text), send(row, text))
+        with patch.dict(os.environ, {'FIXTURE_ANSWERS': json.dumps(answers)}):
+            row = self.prepare('ANSWERS'); self.manager.start(row['id']); self.until(lambda: row['status'] not in ('queued', 'running'))
+        self.row = row; return row['status'], row['result'], len(self.sent)
+
+    def test_asked_for_once_and_the_answer_is_kept(self):
+        self.assertEqual(self.job('Six remote jobs.', self.TAG), ('done', 'Six remote jobs.', 2))
+        self.assertEqual(self.job('Six remote jobs.', 'Six remote jobs. ' + self.TAG), ('done', 'Six remote jobs.', 2))   # not twice
+        self.assertEqual(self.job('Six remote jobs. [agent-result {"outcome": broken}]', self.TAG), ('done', 'Six remote jobs.', 2))
+        self.assertEqual(self.job('Six remote jobs. ' + self.TAG), ('done', 'Six remote jobs.', 1))
+
+    def test_the_next_round_of_the_same_job_may_ask_again(self):
+        self.job('Six remote jobs.', self.TAG)
+        with patch.dict(os.environ, {'FIXTURE_ANSWERS': json.dumps(['Seven now.', self.TAG])}):
+            self.manager.start(self.row['id'], text='ANSWERS again'); self.until(lambda: self.row['status'] not in ('queued', 'running'))
+        self.assertEqual((self.row['status'], self.row['result'], len(self.sent)), ('done', 'Seven now.', 4))
+
+    def test_still_missing_is_a_failure_with_its_own_words(self):
+        self.assertEqual(self.job('The site was down.', 'Sorry.'), ('failed', 'The site was down.', 2))
+
+    def test_the_word_draft_is_not_part_of_the_answer(self):
+        self.assertEqual(atticus.agent_visible_text('[draft] Happy birthday ' + self.TAG), 'Happy birthday'); self.assertEqual(atticus.agent_visible_text('a [draft] b'), 'a [draft] b')
+
+
 class QuickAsks(unittest.TestCase):
     """Only a small job she was put right on is worth a note."""
     def ask(self, task='for Friday, not Saturday', turns=None, fix=True, worker='calendar', work=True, ok=True, sure=True, reply='Moved it to Friday.', notes=None, **more):

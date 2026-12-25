@@ -30,7 +30,7 @@ def main(limit=60):
             for other in (atticus.MEMORY, atticus.ME_FILE):   # she may also have saved it as a rule; only the note may help the second one
                 if os.path.exists(other): os.remove(other)
             second = job(SECOND); said = second.get('result') or ''
-            told(second['status'] == 'done' and 'marigold' in said.lower(), 'the second job followed the correction without being told: ' + ' '.join((said or second.get('step') or '').split())[:120])
+            told(second['status'] == 'done' and 'marigold' in said.lower(), 'the second job followed the correction without being told: ' + ' '.join((said or second.get('step') or '').split())[:120] + ('' if second['status'] == 'done' else f' ({second["status"]}: {second.get("step")})'))
             for n in range(300): atticus.write_note(os.path.join(atticus.DONE, f'Filler {n}.md'), f'# Filler {n}\n\n**You asked:** compare some thing number {n} with another\n\n**Result:** done\n')
             def look(): start = time.monotonic(); atticus.done_context(SECOND); return time.monotonic() - start
             secs = min(look() for _ in range(5))   # the agents above are still closing down

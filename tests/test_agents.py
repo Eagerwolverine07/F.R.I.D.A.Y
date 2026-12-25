@@ -1240,8 +1240,8 @@ class AgentTests(unittest.TestCase):
         self.manager.command({'action':'box','busy':False})
         for payload, expected in [
             ({'result':'The goal is incomplete. Which workspace? [agent-result '+json.dumps({'outcome':'needs-you','question':{'pick':'Which workspace?','options':['A','B']}})+']'}, 'needs-you'),
-            ({'result':'A normal response without a task outcome.'}, 'failed'),
-            ({'result':'[agent-result {"outcome": broken}]'}, 'failed'),
+            ({'result':'A normal response without a task outcome.'}, 'done'),   # asked once more for its closing line, and it gave it
+            ({'result':'[agent-result {"outcome": broken}]'}, 'done'),   # asked once more for its closing line, and it gave it
             ({'result':'[agent-result {"outcome":"done","summary":"Verified."}]'}, 'done'),
             ({'result':'[agent-result {"outcome":"done"}]','is_error':True}, 'failed'),
         ]:

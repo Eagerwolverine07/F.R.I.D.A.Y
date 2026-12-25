@@ -7,7 +7,7 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.18: Done notes (branch `claude/project-thread-txljh5`, on top of 2.17; not merged, in her Downloads, not run yet)
+## Friday 2.18: Done notes (branch `claude/project-thread-txljh5`, on top of 2.17; not merged, in her Downloads; first try 25 Dec 00:18 stopped at its live check and installed nothing)
 
 Step 5 of 7, second part, which finishes step 5. No change to Atticus.swift. One plain Markdown note per kind of job in `~/Friday Memory/Done`; hers to read, edit or delete.
 - Code writes it (`done_save()`), so nothing depends on the model remembering to. `Agents.finish()` calls it for every background job that ended done or not done by its own word.
@@ -21,6 +21,9 @@ Step 5 of 7, second part, which finishes step 5. No change to Atticus.swift. One
 Measured with real Claude: a file job and a research job run twice with a correction between. With the note the second followed it 3 of 3; with notes and rules both taken away 0 of 3.
 Without notes she often saved such a correction as a general rule already, which also helps: the note adds what the rule leaves out. Small calendar asks: a 90-minute gym class carried over 4 of 4,
 a corrected date was not carried to another day 4 of 4, and the time did not change (about 5.3 s). Looking through 300 notes takes 0.07 s.
+The first try did not install: the second tiny job gave the right answer but was not counted as done. Most likely cause (that test's own record is gone): the answer came without its closing
+`agent-result` line. Her saved jobs show the same: 10 of 35 results lacked it, and such a job always counted as failed. Now `Agents.read()` keeps the answer and asks once for the line (`_tagRetry`).
+"[draft]", a word meant for the main box, no longer shows in an agent's answer.
 `tools/done_note_check.py` does one tiny job, a correction and a similar job for real on her Mac.
 
 ## Friday 2.17: she checks before saying "done" (branch `claude/project-thread-txljh5`, on top of 2.16; not merged, installed 24 Dec 17:20, 914f2f5, all checks passed)

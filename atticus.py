@@ -8529,7 +8529,7 @@ def agent_tags(text):
 
 
 def agent_visible_text(text):
-    return agent_tags(text)[0]
+    return re.sub(r'\A\s*\[draft\]\s*', '', agent_tags(text)[0])   # that word is for the main box; here it was shown to her
 
 
 def agent_sources(value, most=12):
@@ -9049,7 +9049,7 @@ class Agents:
                 if identifier in self.processes: self.stop_process(identifier)
                 row.update(status='queued', step='Queued', followup=text); self.save(row); return
             row.update(status='running', step='Starting…', seen=False, question=None, missingConnector='', started=time.time())
-            row.pop('ended', None); row.pop('_routingRetry', None); row.pop('_revived', None); row.pop('keptWindow', None)
+            row.pop('ended', None); row.pop('_routingRetry', None); row.pop('_tagRetry', None); row.pop('_untagged', None); row.pop('_revived', None); row.pop('keptWindow', None)
             self.save(row)   # the shelf appears before any process/model work
             try:
                 if identifier not in self.processes:
@@ -9507,7 +9507,15 @@ class Agents:
                                     continue
                                 self.finish(row, 'failed', 'The agent returned a routing control instead of completing the task.')
                                 return
-                            if not event.get('is_error') and self.check_big(row, p, result): continue
+                            if not event.get('is_error'):
+                                kept = row.pop('_untagged', '')
+                                if kept: result = kept + ''.join(re.findall(r'\[agent-result\s+(?=\{).*', result, re.S))   # only the line that was asked for, or the answer would be there twice
+                                match = re.search(r'.*\[agent-result\s+(?=\{)', result, re.S)
+                                if not (match and tag_json(result, match.end())) and not row.get('_tagRetry'):   # the answer is there, only its closing line is not: that made finished work count as failed
+                                    row.update(_tagRetry=True, _untagged=result + '\n', step='Finishing up'); self.save(row)
+                                    self.send(row, 'Your answer is kept, but its closing agent-result line is missing or broken. Send only that line now, for the answer you just gave. Do no more work and do not repeat the answer.')
+                                    continue
+                                if self.check_big(row, p, result): continue
                             row['previousCost'] = row['cost']
                             self.finish(row, 'failed' if event.get('is_error') else 'done', result)
                             return
