@@ -4234,7 +4234,7 @@ def quick_wiki(t):
 QUICK_HINT = re.compile(r"\b(?:text.to.speech|weather|forecast|rain|raining|snow|snowing|temperature|degrees|cold|hot|time|date|day is|timers?|alarms?|wake me|percent|plus|minus|"
                         r"times|divided|square root|power of|squared|cubed|how many|convert|dollars?|euros?|pounds?|yen|rupees?|battery|volume|louder|quieter|"
                         r"mute|unmute|brightness|brighter|dimmer|sunrise|sunset|sun|air quality|aqi|mean|define|definition|meaning|who is|who's|who was|"
-                        r"what is|what's|whats|tell me about|track|left|longer|spotify|playing|song|phone|speaker|tv|hear|heard|brief|briefing|news|newsroom|headlines|world|stop|enough|quiet|shut|pause|music|tunes|jams|left off|recently played|control room|command center|hud|dashboard|full ?screen|fullscreen|maximi[sz]e|mode|normal|morning|voice|voices|credits|kokoro|cocoro|deep ?gram|city|location|live in|where am i)\b|\d", re.I)
+                        r"what is|what's|whats|tell me about|track|left|longer|spotify|playing|song|phone|speaker|tv|hear|heard|brief|briefing|news|newsroom|headlines|world|stop|enough|quiet|shut|pause|music|tunes|jams|left off|recently played|control(?:led|s)? ?r(?:oo|u)m(?:oom)?|command room|command center|hud|dashboard|full ?screen|fullscreen|maximi[sz]e|mode|normal|morning|voice|voices|credits|kokoro|cocoro|deep ?gram|city|location|live in|where am i)\b|\d", re.I)
 
 
 def quick_hint(t):
@@ -5309,7 +5309,9 @@ def quick_voice(t):
     return quick_deepgram(t) or quick_kokoro(t)
 
 
-CONTROL_NAME = r"(?:the |my )?(?:control room|command center|hud|dashboard)"
+CONTROL_ROOM = r"(?:the |my |your )?(?:control(?:led|s)? ?r(?:oo|u)m(?:oom)?|command room)"   # also as she has misheard it: "control roomoom" (21 Dec)
+CONTROL_NAME = rf"(?:{CONTROL_ROOM}|(?:the |my )?(?:command center|hud|dashboard))"
+CONTROL_OPEN = re.compile(rf"(?:(?:open(?:ing|ed)?|show|launch|start|bring|pull|put|get|give|go to|take|switch to|display|see|view)(?: (?:up|me|to))* )?{CONTROL_ROOM}(?: (.+))?")
 
 def control_open():
     """True while the Control Room is on screen: Atticus.swift touches control-open every few seconds while it shows."""
@@ -5327,6 +5329,16 @@ def quick_control(t):
     "it" means the Control Room only while it is on screen; otherwise these words go on to the AI (another app's window)."""
     t = re.sub(r"(?:\s+(?:please|now|for me))+$", '', re.sub(r"^(?:(?:ok|okay|can you|could you|please)\s+)+", '', t))
     full = r"(?:full ?screen|fullscreen|maximi[sz]ed?|bigger)"
+    # "control room" is only ever hers, so words after it never hand the ask to the AI, which looks for an app by that name and
+    # ends up in macOS Control Center ("Open Control Room on my extended decision", 23 Dec).
+    said = re.sub(r"^(?:(?:ok|okay|can you|could you|please|just|go ahead and|i said|i want(?: you)? to|i'd like to|i need(?: you)? to|let me|let's|now)\s+)+", '', t)
+    m = CONTROL_OPEN.fullmatch(said); rest = m and m[1] or ''
+    if m and (said.split()[0] not in ('control', 'the', 'my', 'your', 'command', 'controls', 'controlled') or rest in ('', 'open', 'up')) and not re.search(r'\b(?:files?|folder|documents?|code|page|website|settings)\b', rest):
+        big = re.search(r"\bfull|\bmaximi[sz]e|\bmake (?:it |a |the )?(?:big|screen)", rest)   # "and make a screen" is how "make it full screen" was heard (4 Dec)
+        away = re.search(r"\b(?:on|to|in) (?:the |my |a )?(?:extended|external|other|second|big|bigger|monitor|display|tv)\b", rest)
+        if not (control_send('display' if away else '') and (not big or control_send('full'))): return None
+        if re.match(r'(?:and|then)\b', rest) and not big: return None   # it is open; the other half of the ask is for the AI
+        return 'Going full screen.' if big else 'Opening the Control Room.'
     if re.fullmatch(rf"(?:open|show|launch|bring up|pull up|go to)(?: me)? {CONTROL_NAME}", t):
         return 'Opening the Control Room.' if control_send() else None
     if (re.fullmatch(rf"(?:make|put|turn|set|go|open)? ?{CONTROL_NAME}(?: to| in)? {full}|(?:full ?screen|maximi[sz]e) {CONTROL_NAME}|open {CONTROL_NAME} (?:in )?{full}", t)
@@ -13149,6 +13161,8 @@ def main():
     if os.environ.get('ATTICUS_SCREEN'): scr += '; Request screen (default for unnamed moves and drawings): ' + os.environ['ATTICUS_SCREEN']
     ctx = f'Front app: {app}. Front window: {win or "?"}.' + f' Screens: {scr}. Now: {time.strftime("%a %b %d %Y %I:%M %p, UTC%z")}.' + timer_context()
     ctx += dialogs()
+    if re.search(rf'\b{CONTROL_ROOM}\b', plain(task)):   # it is no app the AI could find, and Control Center is something else
+        ctx += ' The Control Room is your own window, not an app and not macOS Control Center.' + (' It is open now: do only the rest of the request.' if control_open() else '')
     try:
         with open(WORKED) as f: w = json.load(f) if time.time() - os.path.getmtime(WORKED) < 600 else None
     except (OSError, ValueError):

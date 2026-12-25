@@ -65,6 +65,31 @@ class VoiceTests(unittest.TestCase):
             with mock.patch.object(a.subprocess, 'run') as run:
                 self.assertEqual(a.quick_control(phrase), 'Opening the Control Room.', phrase)
             self.assertEqual(run.call_args[0][0], [a.APP, '--control-room'])
+        for words, sent, reply in (   # as she said it, or as it was heard (log, 26 Nov to 23 Dec)
+                ('Open control room.', [[]], 'Opening the Control Room.'), ('Hey Friday, can you open control roomoom?', [[]], 'Opening the Control Room.'),
+                ('Opening control room. All I.', [[]], 'Opening the Control Room.'), ('Control room', [[]], 'Opening the Control Room.'), ('I said open the control room', [[]], 'Opening the Control Room.'),
+                ('Let me see my control room', [[]], 'Opening the Control Room.'), ('Bring up controlroom please', [[]], 'Opening the Control Room.'), ('Open up control rum', [[]], 'Opening the Control Room.'),
+                ('Open Control Room on my extended decision', [['display']], 'Opening the Control Room.'), ('Open control room on the other monitor in full screen', [['display'], ['full']], 'Going full screen.'),
+                ('Open control room and make a screen.', [[], ['full']], 'Going full screen.'), ('Open control room in full screen.', [[], ['full']], 'Going full screen.'),
+                ('Open control room and play music', [[]], None),   # open, and the AI does the other half
+                ('What is a control room?', [], None), ("Don't open the control room", [], None), ('The control room is too dark', [], None), ('Open the control room folder', [], None),
+                ('When I say open control room it should open', [], None), ('Do you have control over control room interface?', [], None), ('Open the dashboard in Tableau', [], None)):
+            said = a.plain(words)
+            with mock.patch.object(a.subprocess, 'run') as run: got = a.quick_control(re.sub('^friday ', '', said))
+            self.assertEqual(([c[0][0][2:] for c in run.call_args_list], got), (sent, reply), words)
+            if sent: self.assertTrue(a.quick_hint(said), words)   # without the hint the finished sentence is never waited for
+        with mock.patch.object(a, 'control_send', return_value=False): self.assertIsNone(a.quick_control('open control room'))   # never says it opened when it could not
+
+    def test_the_ai_knows_what_the_control_room_is(self):
+        """Without this it looked for an app by that name and ended up in macOS Control Center (23 Dec)."""
+        source = open(os.path.join(ROOT, 'atticus.py')).read(); i = source.index("if re.search(rf'\\b{CONTROL_ROOM}\\b', plain(task)):")
+        self.assertIn('not an app and not macOS Control Center', source[i:i + 400]); self.assertIn('if control_open() else', source[i:i + 500])
+
+    def test_the_other_screen(self):
+        case = SWIFT[SWIFT.index('case "display":'):SWIFT.index('case "picture": open()')]
+        self.assertIn('CGDisplayIsBuiltin(', case); self.assertIn('== 0', case); self.assertIn('!w.styleMask.contains(.fullScreen)', case); self.assertLess(case.index('open()\n'), case.index('setFrame'))
+
+    def test_words_that_are_not_it(self):
         self.assertIsNone(a.quick_control('what is a control room'))
         self.assertTrue(a.QUICK_HINT.search('open the control room'))
 
@@ -135,7 +160,7 @@ class WiringTests(unittest.TestCase):
         room = SWIFT[SWIFT.index('final class ControlRoom'):SWIFT.index('let app = App()')]
         for piece in ('case "full":', 'toggleFullScreen(nil)', 'case "exit":', 'case "close": window?.performClose(nil)', 'createFile(atPath: openMark', 'removeItem(atPath: openMark)'):
             self.assertIn(piece, room)
-        self.assertTrue('["full", "exit", "close", "picture"].contains(CommandLine.arguments[2])' in SWIFT)
+        self.assertTrue('["full", "exit", "close", "picture", "display"].contains(CommandLine.arguments[2])' in SWIFT)
         # the approvals inbox answers exactly as the task's own card would: a plain Allow card only, matched by its answer file
         for piece in ('b["approve"] as? String', '["y", "n"].contains(answer)', 'q["need"] == nil, q["pick"] == nil', 'a == b["question"] as? String',
                       'agentsUI.send(["action": "answer", "id": id, "question": a, "answer": answer])', 'agentsUI.openView(id)'):

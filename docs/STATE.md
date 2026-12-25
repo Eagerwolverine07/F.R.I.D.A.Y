@@ -7,6 +7,14 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.21: "open control room" always opens it (branch `claude/open-control-room`, on top of 2.20; not merged, in the Downloads folder, not run yet)
+
+One file for all three: it contains 2.19 and 2.20, which were never run on their own.
+- Her log: the bare words always worked; any extra word handed the ask to the AI, which knows no such app and went to macOS Control Center ("Open Control Room on my extended decision", 23 Dec).
+- Now any ask that opens with "open/show/bring up... control room" (or is only its name) opens it at once, whatever follows. "Full screen" and "on my extended display" after it count
+  (new `--control-room display`: the screen that is not the laptop's own). "and play music" opens it and leaves the rest to the AI, which is now told what the Control Room is.
+- "Dashboard", "HUD" and "command center" stay strict, since those can be somebody else's. "Control center" stays macOS's.
+
 ## Friday 2.20: Amber's final reactor (branch `claude/reactor-final`, on top of 2.19; not merged, in the Downloads folder, not run yet)
 
 Amber's own design ("FINAL: idle, listening, thinking, speaking", artifact Qxw8SLPzJVExP8EJW3bUs8, project/Motion.dc.html, approved 25 Dec) replaces the old reactor. Every other panel is dot for dot the same.

@@ -9023,7 +9023,7 @@ if CommandLine.arguments == [CommandLine.arguments[0], "--raise"] || CommandLine
     DistributedNotificationCenter.default().postNotificationName(.init("atticus.raise"), object: CommandLine.arguments.count == 3 ? "user" : nil, deliverImmediately: true); usleep(50_000); exit(0)
 }
 if CommandLine.arguments.count >= 2, CommandLine.arguments[1] == "--control-room" {   // F.R.I.D.A.Y: open, full screen, exit full screen or close the Control Room
-    let action = CommandLine.arguments.count > 2 && ["full", "exit", "close", "picture"].contains(CommandLine.arguments[2]) ? CommandLine.arguments[2] : nil
+    let action = CommandLine.arguments.count > 2 && ["full", "exit", "close", "picture", "display"].contains(CommandLine.arguments[2]) ? CommandLine.arguments[2] : nil
     DistributedNotificationCenter.default().postNotificationName(.init("friday.control"), object: action, deliverImmediately: true); usleep(50_000); exit(0)
 }
 if CommandLine.arguments.dropFirst() == ["--briefing"] {   // F.R.I.D.A.Y Newsroom: tell the running app a briefing is ready
@@ -9201,6 +9201,13 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
             case "full": open(); if window?.styleMask.contains(.fullScreen) == false { window?.toggleFullScreen(nil) }
             case "exit": if window?.styleMask.contains(.fullScreen) == true { window?.toggleFullScreen(nil) }
             case "close": window?.performClose(nil)
+            case "display":   // "on my extended display": the screen that is not the laptop's own; with only one screen it just opens
+                open()
+                if let w = window, !w.styleMask.contains(.fullScreen), let vf = NSScreen.screens.first(where: {
+                    CGDisplayIsBuiltin($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? CGMainDisplayID()) == 0 })?.visibleFrame {
+                    let size = NSSize(width: min(w.frame.width, vf.width), height: min(w.frame.height, vf.height))
+                    w.setFrame(NSRect(x: vf.midX - size.width / 2, y: vf.midY - size.height / 2, width: size.width, height: size.height), display: true)
+                }
             case "picture": open(); DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.picture(tries: 10) }
             default: open()
             }

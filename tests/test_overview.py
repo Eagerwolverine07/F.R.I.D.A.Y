@@ -500,7 +500,7 @@ class TheAppTakesThePicture(unittest.TestCase):
     SWIFT = (test_activity.ROOT / 'Atticus.swift').read_text()
 
     def test_the_word_reaches_the_window(self):
-        self.assertIn('["full", "exit", "close", "picture"].contains(CommandLine.arguments[2])', self.SWIFT)
+        self.assertIn('["full", "exit", "close", "picture", "display"].contains(CommandLine.arguments[2])', self.SWIFT)
         self.assertIn('case "picture": open()', self.SWIFT)
 
     def test_it_waits_for_a_reading_then_saves_both_files(self):
