@@ -154,6 +154,9 @@ class ClosingLine(unittest.TestCase):
     def test_still_missing_is_a_failure_with_its_own_words(self):
         self.assertEqual(self.job('The site was down.', 'Sorry.'), ('failed', 'The site was down.', 2))
 
+    def test_she_is_told_that_even_a_one_line_text_needs_it(self):
+        self.assertIn('Every answer ends with the agent-result line, also a one-line text', atticus.AGENT_SYSTEM)   # without it 13 of 16 short texts came without the line, with it 0 of 16
+
     def test_the_word_draft_is_not_part_of_the_answer(self):
         self.assertEqual(atticus.agent_visible_text('[draft] Happy birthday ' + self.TAG), 'Happy birthday'); self.assertEqual(atticus.agent_visible_text('a [draft] b'), 'a [draft] b')
 

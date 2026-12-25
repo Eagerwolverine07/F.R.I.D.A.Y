@@ -21,8 +21,9 @@ Step 5 of 7, second part, which finishes step 5. No change to Atticus.swift. One
 Measured with real Claude: a file job and a research job run twice with a correction between. With the note the second followed it 3 of 3; with notes and rules both taken away 0 of 3.
 Without notes she often saved such a correction as a general rule already, which also helps: the note adds what the rule leaves out. Small calendar asks: a 90-minute gym class carried over 4 of 4,
 a corrected date was not carried to another day 4 of 4, and the time did not change (about 5.3 s). Looking through 300 notes takes 0.07 s.
-The first try did not install: the second tiny job gave the right answer but was not counted as done. Most likely cause (that test's own record is gone): the answer came without its closing
+The first try did not install: the second tiny job gave the right answer but was not counted as done. Cause: the answer came without its closing
 `agent-result` line. Her saved jobs show the same: 10 of 35 results lacked it, and such a job always counted as failed. Now `Agents.read()` keeps the answer and asks once for the line (`_tagRetry`).
+Seen here with her Claude version (2.1.326), 13 of 16 short texts lacked it; one sentence in AGENT_SYSTEM brought that to 0 of 16, and saves the second round (about 1 s).
 "[draft]", a word meant for the main box, no longer shows in an agent's answer.
 `tools/done_note_check.py` does one tiny job, a correction and a similar job for real on her Mac.
 
