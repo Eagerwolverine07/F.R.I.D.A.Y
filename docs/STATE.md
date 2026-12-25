@@ -7,6 +7,24 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.19: goals (branch `claude/project-thread-txljh5`, on top of 2.18; not merged, in her Downloads, not run yet)
+
+Step 6 of 7, first half (2.20 = the list in the Control Room, due dates in the morning hello, a reminder the day before, asking after two quiet weeks, and offering
+to keep what is left of a big job as a goal). No change to Atticus.swift. In the section "Step 6: goals" above `def fast(text)`.
+- One plain note per goal in `~/Friday Memory/Goals`: title, due date, steps as checkboxes. "(Friday can)" after a step means she can do it; without it the step is the user's.
+  A line **Finished:** or **Dropped:** closes it. Hand edits count; only this code writes, under the same lock as the profile (box and background job both change it).
+- "Where were we?", "what are my goals" and "carry on" are answered by code (`quick_goal()`). With no goal open they go where they always went. "Continue", "what's next" and the
+  like only count right after a goal was talked about, because they also mean a song, a page or a story.
+- Setting or changing one ("my goal is", "keep track of", "I sent the application", "drop my flat goal") takes one Haiku call that returns a card (`GOAL_SYSTEM`,
+  `goal_card()`); code does the rest. `goal_wanted()` decides from the words whether to ask at all: 0 of 343 test requests, with or without open goals, so nothing else gets slower.
+  A card that says "none" or makes no sense lets the ask go on as usual.
+- "My goal is" starts the first step at once when it is hers; "keep track of" starts nothing. Steps run as ordinary background agents with `goal: {path, step}` in the row;
+  `finish()` ticks it only when done. Other finished jobs tick a step only when all its words (two or more) are in the request and one open step fits. Steps about the
+  resume are never started: the resume agent works from the open job page.
+Measured with real Claude (her version): a goal is set in 1.5 to 2.7 s, a step ticked in 1.2 to 1.7 s, "where were we?" in under 0.01 s with 40 goals. 29 of 30 made-up sentences
+right; the miss (a thing to do right now, called "my goal") led to one more line in the prompt. `tools/goal_check.py` follows one made-up goal to its end on her Mac.
+Known limit: "on Friday" said on a Friday is taken as a week later unless "today", "tonight" or "this" is said.
+
 ## Friday 2.18: Done notes (branch `claude/project-thread-txljh5`, on top of 2.17; not merged, installed 25 Dec 00:51, 6d49a21, all checks passed)
 
 Step 5 of 7, second part, which finishes step 5. No change to Atticus.swift. One plain Markdown note per kind of job in `~/Friday Memory/Done`; hers to read, edit or delete.
