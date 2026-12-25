@@ -3017,7 +3017,7 @@ do:
 goal: the number of the open goal it is about, 0 for new and none.
 steps_done: for done and undo, the numbers of the steps they clearly name, and only those.
 title: for new, the goal in at most 8 words, in their words, as an instruction ("Get ready for the interview").
-due: for new and due, the date as YYYY-MM-DD, or "" when they gave none. Never make one up.
+due: for new and due, the date as YYYY-MM-DD, or "" when they gave none. Any day they name counts, also "next Thursday" or "in two weeks": look it up in the coming days. Never make one up.
 steps: for new, 2 to 6 steps in order, each at most 9 words, starting with a verb; keep every step they named themselves, and add only what the goal \
 clearly needs. For add, only the new ones. Each is {"text": "...", "friday": true or false}. friday is true only for looking things up, comparing, \
 planning and writing a text or file on the Mac; false for everything the person has to do, decide, practise, attend, send, buy or book."""
@@ -3053,7 +3053,8 @@ def goal_think(task):
     listed = '\n'.join(f'Goal {n}: {g["title"]}' + (f', due {g["due"]:%A %Y-%m-%d}' if g['due'] else '') + ''.join(f'\n  step {i}, {"done" if s["done"] else "open"}: {s["text"]}' for i, s in enumerate(g['steps'], 1))
                        for n, g in enumerate(open_goals[:12], 1))
     last = next((r for r in reversed(recent()) if time.time() - r['t'] < 600), None)
-    text = (f'<today>\n{time.strftime("%A %Y-%m-%d")}\n</today>\n<open_goals>\n{listed or "none"}\n</open_goals>\n'
+    days = ', '.join(f'{datetime.now() + timedelta(days=n):%A %Y-%m-%d}' for n in range(1, 15))   # a small model miscounts weekdays, or then leaves the date out
+    text = (f'<today>\n{time.strftime("%A %Y-%m-%d")}\n</today>\n<coming_days>\n{days}\n</coming_days>\n<open_goals>\n{listed or "none"}\n</open_goals>\n'
             + (f'<earlier_turn>\nThey said: {last["q"][:300]}\nFriday said: {last["a"][:300]}\n</earlier_turn>\n' if last else '') + f'<request>\n{task[:2000]}\n</request>')
     got = {}
     def think():

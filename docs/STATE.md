@@ -18,6 +18,7 @@ to keep what is left of a big job as a goal). No change to Atticus.swift. In the
 - Setting or changing one ("my goal is", "keep track of", "I sent the application", "drop my flat goal") takes one Haiku call that returns a card (`GOAL_SYSTEM`,
   `goal_card()`); code does the rest. `goal_wanted()` decides from the words whether to ask at all: 0 of 343 test requests, with or without open goals, so nothing else gets slower.
   A card that says "none" or makes no sense lets the ask go on as usual.
+- The next fourteen days go along with their dates: without them "next Thursday" was now and then left out; with them 64 of 64 spoken dates were right.
 - "My goal is" starts the first step at once when it is hers; "keep track of" starts nothing. Steps run as ordinary background agents with `goal: {path, step}` in the row;
   `finish()` ticks it only when done. Other finished jobs tick a step only when all its words (two or more) are in the request and one open step fits. Steps about the
   resume are never started: the resume agent works from the open job page.

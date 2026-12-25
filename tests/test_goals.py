@@ -144,7 +144,7 @@ class Goals(unittest.TestCase):
         for words in ("I've sent the thank-you note", 'the resume is done', 'done with the movers', 'I booked the movers', 'drop the flat goal'): self.assertTrue(atticus.goal_wanted(words, found), words)
         for words in ('open my resume', 'I need the movers phone number', 'did I book the movers', 'play music', 'I practised piano', 'the resume is on my desktop', 'who scored the goal', 'add lunch on Friday'): self.assertFalse(atticus.goal_wanted(words, found), words)
         self.turns = [{'t': time.time(), 'q': 'x', 'a': 'Move to a new flat: 0 of 2 steps done.'}]; self.assertTrue(atticus.goal_wanted('mark the second one done', found))
-        self.say('I booked the movers', do='done', goal=2, steps_done=[2]); self.assertIn('Goal 2: Move to a new flat\\n  step 1, open: Compare neighbourhoods', self.sent); self.assertIn('Monday 2027-01-04', self.sent); self.assertIn('0 of 2 steps', self.sent)
+        self.say('I booked the movers', do='done', goal=2, steps_done=[2]); self.assertIn('Goal 2: Move to a new flat\\n  step 1, open: Compare neighbourhoods', self.sent); self.assertIn('Monday 2027-01-04', self.sent); self.assertIn('<coming_days>\\nTuesday 2027-01-05, ', self.sent); self.assertIn('Monday 2027-01-18\\n', self.sent); self.assertIn('0 of 2 steps', self.sent)
         self.say('play music'); self.assertFalse(self.asked)
         with patch.object(atticus, 'client', return_value='pi'): self.say('my goal is to run'); self.assertFalse(self.asked)
 
