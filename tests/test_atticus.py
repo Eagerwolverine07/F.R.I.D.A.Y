@@ -521,7 +521,7 @@ print(json.dumps({{"type": "result", "is_error": True, "result": "Authentication
                             describe=lambda *a: '', me_line=lambda: '', selection_context=lambda: '',
                             relevant_rules=lambda _: '', recent=lambda: earlier, workflows=lambda *a: '',
                             screen_for=lambda *a: None, wait_commit=lambda: True, run=brain, unlearn=lambda *a: None,
-                            remember_turn=lambda *a: None, restore_focus=lambda *a: None, POSTHOG_KEY='fixture-token',
+                            remember_turn=lambda *a, **k: None, restore_focus=lambda *a: None, POSTHOG_KEY='fixture-token',
                             remember_workflow=lambda task, reply, *a: (reply, False), learn=lambda *a: False, tip=lambda *a: None), \
              patch.object(atticus, 'pref', side_effect=lambda k, d: True if k == 'improve' else d), \
              patch.object(atticus, 'posthog') as sent, patch.object(atticus.threading, 'Thread'), \

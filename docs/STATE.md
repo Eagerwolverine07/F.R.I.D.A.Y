@@ -7,7 +7,23 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.17: she checks before saying "done" (branch `claude/project-thread-txljh5`, on top of 2.16; not merged, in her Downloads, not run yet)
+## Friday 2.18: Done notes (branch `claude/project-thread-txljh5`, on top of 2.17; not merged, in her Downloads, not run yet)
+
+Step 5 of 7, second part, which finishes step 5. No change to Atticus.swift. One plain Markdown note per kind of job in `~/Friday Memory/Done`; hers to read, edit or delete.
+- Code writes it (`done_save()`), so nothing depends on the model remembering to. `Agents.finish()` calls it for every background job that ended done or not done by its own word.
+  Not for resume jobs (they have their own report), meeting preparation, or a job that broke off (network, sign-in). `agent-result` has two new fields, `worked` and `didnt`.
+- What she says to that agent afterwards goes in word for word as "You then said"; also when the agent then stops to ask something.
+- A small job that simply worked gets no note. One she put right does (`putright` in `main()`): the brain says it is a correction and is sure, or the words start with
+  "no", "wrong", "I meant"; only calendar, Mac and screen work. The turn keeps the note's path, so a second correction lands in the same note.
+- The same request again updates its note; her own lines and earlier corrections stay. Names, places or numbers that differ make a new note.
+- Reading: `done_find()` compares the words that say what the job is about (`COMMON` holds the ones that do not), no AI. At most two notes go in the prompt, with the last five corrections each.
+- Off with the Learn or the Save chats switch. Notes hold text that came from the web, so the prompt calls them data and control tags are cut out.
+Measured with real Claude: a file job and a research job run twice with a correction between. With the note the second followed it 3 of 3; with notes and rules both taken away 0 of 3.
+Without notes she often saved such a correction as a general rule already, which also helps: the note adds what the rule leaves out. Small calendar asks: a 90-minute gym class carried over 4 of 4,
+a corrected date was not carried to another day 4 of 4, and the time did not change (about 5.3 s). Looking through 300 notes takes 0.07 s.
+`tools/done_note_check.py` does one tiny job, a correction and a similar job for real on her Mac.
+
+## Friday 2.17: she checks before saying "done" (branch `claude/project-thread-txljh5`, on top of 2.16; not merged, installed 24 Dec 17:20, 914f2f5, all checks passed)
 
 Step 5 of 7, first part (2.18 = Done notes). No change to Atticus.swift. In the section "Step 5" of atticus.py, right above `calendar_backend()`:
 - Before a calendar add or move, `calendar_doubt()` compares the start with the day and clock time in her own words. A mismatch means nothing is changed: the tool
