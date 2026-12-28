@@ -7,7 +7,7 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.25: the daily tidy-up (branch `claude/project-thread-txljh5`, on top of 2.24; not merged, in the Downloads folder, not run yet)
+## Friday 2.25: the daily tidy-up (branch `claude/project-thread-txljh5`, on top of 2.24; not merged; installed 27 Dec 23:50 ET, 16ff495, every check passed)
 
 Step 7 of 7, second half: the seven-step plan is complete with this. No change to Atticus.swift. Section "Step 7: the daily tidy-up" above `def fast(text)`.
 - `Agents.tidy_up()` starts `--tidy-notes` once a day in a process of its own, after 5 AM, with no job running and ten minutes after the last ask. `tidy_notes()` makes at most one Haiku request a day, none when
