@@ -1,13 +1,30 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-25.
+Updated by whichever session changes it. Last updated: 2026-12-28.
 
 **Now:** on 2026-12-23 Amber asked to merge everything finished, so main holds all work up to fe2defe (`claude/project-thread-8wgzxn`), which is
 exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14:15, and both file checksums match. Base new work on main.
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.23: goals, second half (branch `claude/project-thread-txljh5`, with 2.20 to 2.22 merged in; not merged to main, in the Downloads folder, not run yet)
+## Friday 2.24: Knowledge notes (branch `claude/project-thread-txljh5`, on top of 2.23; not merged, in the Downloads folder, not run yet)
+
+Step 7 of 7, first half (second half = 2.25, the daily tidy-up). No change to Atticus.swift. Section "Step 7: Knowledge" above `def fast(text)`.
+- One plain note per topic in `~/Friday Memory/Knowledge`: what it is, and findings with the day and link they came from. The file name is the topic. A line that ends in "(day, link)" was written
+  by this code; every other line is the user's and is never changed.
+- Filing happens after the answer, in a process of its own (`know_later()` leaves a file in `knowledge-queue`, `--file-knowledge` files it), so nobody waits. It runs only when the web was really
+  used (`KNOW_WEB` in the box, sources in a background job that ended done; not the news brief or resumes) and off with the Learn or Save chats switch.
+- One Haiku call returns a card (`KNOW_SYSTEM`, `know_card()`); code does the rest. Weather, scores, prices, today's news and anything from mail, calendar or files get no note. A finding with a
+  number that the answer never had is left out (`know_told()`). An older finding goes only when a newer one in the same card puts it right.
+- "What did we find out about Cedar Labs?" is answered by code (`quick_knowledge()`), when the words name exactly one note; "keep it" also finds Keepit. After 30 days she adds that it was a while ago.
+- `know_context()` puts at most two notes in the prompt (box and background) when all words of the topic are in the request, with the rule to look up what has likely changed.
+- `ask_small()` is the one small Haiku call the goal card and the knowledge card share.
+Measured with real Claude (2.1.326): 48 of 51 made-up cases filed right (the 3 misses: a company from a request that also read a mail got no note, the safe side; that wording is now gone); a question about
+a company took 9.9 s with a search and 2.1 s from the note; a note from May that said Python 3.13 was looked up again and put right. 1,000 notes add 0.03 s to a request.
+`tools/knowledge_check.py` files made-up findings for real on her Mac.
+Known limits: the topic must be in the request by its own name ("the Danish backup company" finds nothing). A mixed answer with something private in it gets no note.
+
+## Friday 2.23: goals, second half (branch `claude/project-thread-txljh5`, with 2.20 to 2.22 merged in; not merged to main; installed 27 Dec 23:04 ET, 9a0814c, every check passed)
 
 This finishes step 6 of 7. No change to Atticus.swift. In the section "Step 6: goals" of atticus.py, from `goal_hello()` on.
 - The day's hello has one sentence about the goal due soonest, from a week before until two days after its date. Later it only stands in the list.
