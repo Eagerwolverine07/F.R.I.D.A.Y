@@ -64,7 +64,7 @@ class Knowledge(unittest.TestCase):
                   answer='It now has 260 people. It opened an office in Denver in March 2026.')
         self.assertIn('1. Cedar Labs: Has 200 people (4 January 2027, https://cedar.example/)\n2. Cedar Labs: Opened', self.sent); self.assertNotIn('Dana', self.sent)
         note = self.note()
-        self.assertNotIn('200 people', note); self.assertIn('- Has 260 people (6 January 2027)\n', note); self.assertEqual(note.count('Denver'), 1)   # what it says already is not written twice
+        self.assertNotIn('200 people', note); self.assertIn('- Has 260 people (6 January 2027)\n', note); self.assertEqual((note.count('Denver'), note.count('## Findings')), (1, 1))   # what it says already is not written twice
         self.assertIn('- Dana works there, ask her\n\nCall them in spring.\n', note); self.assertIn('**In short:** Makes soil sensors', note); self.assertIn('**Last checked:** Wednesday 6 January 2027\n', note)
         self.assertEqual(os.listdir(self.dir / 'Knowledge'), ['Cedar Labs.md'])
 
