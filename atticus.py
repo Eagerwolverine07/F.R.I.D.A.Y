@@ -3353,10 +3353,8 @@ def know_save(note, answer, sources, listed):
         have.add(plain(text)); new.append(f'- {text} ({day}' + (f', {sources[link - 1][1]}' if 1 <= link <= len(sources) else '') + ')')
     if not new: return ''
     gone = {listed[i - 1][1] for i in note['old'] if 1 <= i <= len(listed)}   # only what the newer findings put right
-    at = [i for i, line in enumerate(lines) if KNOW_FOUND.match(line.strip())]
     head = next((i for i, line in enumerate(lines) if line.strip() == '## Findings'), None)
-    if at: lines[at[-1] + 1:at[-1] + 1] = new
-    elif head is not None: lines[head + 1:head + 1] = new
+    if head is not None: lines[head + 1:head + 1] = new
     else: lines += ['', '## Findings', *new]
     lines = [line for line in lines if line.strip() not in gone]
     text = '\n'.join(lines) + '\n'
