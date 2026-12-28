@@ -124,7 +124,7 @@ class WholeAsk(unittest.TestCase):
             sent.append(text)
             if isinstance(got, Exception): raise got
             return got
-        warm = MagicMock(ask=str(self.dir / 'asked')); (self.dir / 'asked').mkdir()
+        warm = self.warm = MagicMock(ask=str(self.dir / 'asked')); (self.dir / 'asked').mkdir()
         fakes = dict(run=run, fast=MagicMock(return_value=None, failed=None), osa=MagicMock(return_value=''), ping=MagicMock(), front=lambda: ('', ''), recent=lambda: turns, licensed=lambda: True,
                      screens=lambda *a: [], describe=lambda *a: '', start_ai=lambda *a: warm, stop_claude=MagicMock(), tool_help=lambda *a, **k: '', relay=lambda *a: None,
                      window_summary=lambda *a: {'app': 'Chrome', 'window': 'Box careers', 'text': 'x'}, pref=lambda k, d=None: d, brain_start=lambda: MagicMock(), brain_decide=decide,
@@ -141,15 +141,16 @@ class WholeAsk(unittest.TestCase):
 
     def test_reply_length_reaches_the_answer(self):
         for length in ('short', 'long'):
-            out, prompts, rows = self.ask({'card': card(reply=length), 'why': ''})
+            out, prompts, rows = self.ask({'card': card(reply=length), 'why': ''}, main_delivery_required=lambda: True)   # only an ask that waits for the card can be told
             self.assertIn('✓ Done.', out); self.assertIn(atticus.BRAIN_LENGTH[length], prompts[0]); self.assertEqual([r['did'] for r in rows], [length])
         self.assertIn('They said: who is she', self.sent[0]); self.assertNotIn('an old one', self.sent[0]); self.assertIn('App: Chrome.', self.sent[0]); self.assertIn('play her songs', self.sent[0])
 
     def test_simple_is_answered_directly_and_a_big_one_keeps_its_thinking_time(self):
-        _, prompts, _ = self.ask({'card': card(), 'why': ''}); self.assertIn(atticus.BRAIN_DIRECT, prompts[0]); self.assertNotIn('Calendar help', prompts[0])
-        _, prompts, _ = self.ask({'card': card(size='big', worker='calendar'), 'why': ''}); self.assertNotIn(atticus.BRAIN_DIRECT, prompts[0])
+        waits = dict(main_delivery_required=lambda: True)
+        _, prompts, _ = self.ask({'card': card(), 'why': ''}, **waits); self.assertIn(atticus.BRAIN_DIRECT, prompts[0]); self.assertNotIn('Calendar help', prompts[0])
+        _, prompts, _ = self.ask({'card': card(size='big', worker='calendar'), 'why': ''}, **waits); self.assertNotIn(atticus.BRAIN_DIRECT, prompts[0])
         self.assertIn(atticus.CALENDAR_HELP, prompts[0])   # looked up in a round of its own before every calendar job until now
-        for got in ({'card': None, 'why': 'late'}, {'card': card(sure=False), 'why': ''}): self.assertNotIn(atticus.BRAIN_DIRECT, self.ask(got)[1][0])
+        for got in ({'card': None, 'why': 'late'}, {'card': card(sure=False), 'why': ''}): self.assertNotIn(atticus.BRAIN_DIRECT, self.ask(got, **waits)[1][0])
 
     def test_slow_looks_at_the_mac_do_not_wait_for_each_other(self):
         at = {}
@@ -169,7 +170,39 @@ class WholeAsk(unittest.TestCase):
     def test_no_card_means_the_ask_as_it_always_was(self):
         for got in ({'card': None, 'why': 'late'}, {'card': card(sure=False, worker='unclear'), 'why': ''}, RuntimeError('boom')):
             out, prompts, rows = self.ask(got)
-            self.assertIn('✓ Done.', out); self.assertNotIn('Reply length', prompts[0]); self.assertEqual(rows[0]['did'], '')
+            self.assertIn('✓ Done.', out); self.assertFalse([l for l in atticus.BRAIN_LENGTH.values() if l in prompts[0]]); self.assertEqual(rows[0]['did'], '')
+
+    def test_the_answer_starts_beside_the_brain_and_its_tools_wait(self):
+        at, held = {}, lambda: os.path.exists(atticus.deciding(self.warm.ask))
+        def decide(text, p, ready=lambda card: None): time.sleep(.3); at['decided'] = time.monotonic(); at['held'] = held(); return {'card': card(), 'why': ''}
+        real = atticus.ask_ahead
+        def ahead(*a): at['asked'] = time.monotonic(); return real(*a)
+        def run(prompt, *a, **k): at['prompt'], at['sent'], at['free'] = prompt, k['sent'], not held(); atticus.run.ok = True; return 'Done.', 0, []
+        run.ok, run.ran, run.cmds, run.observed, run.work, run.handoff = True, [], [], [], False, None
+        out, _, _ = self.ask({}, 'move my meeting to four', brain_decide=decide, ask_ahead=ahead, run=run)
+        self.assertIn('✓ Done.', out); self.assertLess(at['asked'], at['decided'])
+        self.assertEqual([at[k] for k in ('held', 'sent', 'free')], [True, True, True])
+        written = json.loads(self.warm.stdin.write.call_args.args[0])['message']['content']
+        self.assertIn(atticus.BRAIN_BESIDE.strip(), json.dumps(written, ensure_ascii=False).replace('\\n', '\n').replace('\\"', '"')); self.assertIn('Calendar help', at['prompt'])
+        log = [json.loads(l) for l in (self.dir / 'log.jsonl').read_text().splitlines()]
+        self.assertEqual([list(r['stages']) for r in log if 'stages' in r][-1], ['instant', 'window', 'asked', 'brain'])
+
+    def test_calendar_help_only_goes_along_when_the_words_are_about_that(self):
+        self.assertNotIn('Calendar help', self.ask({'card': card(), 'why': ''}, 'who wrote Hamlet')[1][0])
+
+    def test_what_the_card_settles_itself_never_frees_the_tools(self):
+        self.ask({'card': card(ask='When?'), 'why': ''}); self.assertTrue(os.path.exists(atticus.deciding(self.warm.ask))); self.fakes['stop_claude'].assert_called_with(self.warm)
+
+    def test_claude_gone_before_the_ask_means_the_ordinary_way(self):
+        p = MagicMock(ask=str(scratch_dir(self))); p.stdin.write.side_effect = BrokenPipeError()
+        self.assertFalse(atticus.ask_ahead(p, 'x', (), 'x')); self.assertFalse(os.path.exists(atticus.deciding(p.ask)))
+
+    def test_an_instant_answer_waits_for_nothing_it_does_not_use(self):
+        order = []
+        def look(*a): time.sleep(.3); order.append('window read'); return {}
+        self.ask({'card': None, 'why': ''}, fast=MagicMock(return_value='Playing.', failed=None, shortcut=None, handoff=None, cmds=[]), window_summary=look,
+                 stop_claude=lambda *a: order.append('claude stopped'), say=lambda tag, text: order.append(tag))
+        self.assertEqual(order, ['✓', 'claude stopped', 'window read'])
 
     def test_question_is_asked_and_remembered_without_the_big_prompt(self):
         out, prompts, rows = self.ask({'card': card(ask='What time works?'), 'why': ''}, 'schedule a call with Dylan')
@@ -195,6 +228,19 @@ class WholeAsk(unittest.TestCase):
         self.assertIn('✓ Done.', out)
 
 
+class Gate(unittest.TestCase):
+    def test_tools_wait_until_it_is_decided(self):
+        ask = scratch_dir(self); Path(atticus.deciding(str(ask))).touch()
+        def gate(sleep):
+            with patch.dict(os.environ, {'ATTICUS_ASK': str(ask), 'ATTICUS_CLIENT': ''}), patch.object(atticus, 'wait_commit', return_value=True), patch.object(atticus.time, 'sleep', sleep), \
+                    patch.object(sys, 'stdin', StringIO(json.dumps({'tool_name': 'Read', 'tool_input': {'file_path': '/x'}}))), redirect_stdout(StringIO()) as out: atticus.gate()
+            return json.loads(out.getvalue())['hookSpecificOutput'] if out.getvalue().strip() else {}
+        naps = []
+        got = gate(naps.append); self.assertEqual(got['permissionDecision'], 'deny'); self.assertIn('not settled', got['permissionDecisionReason']); self.assertGreaterEqual(sum(naps), atticus.BRAIN_WAIT + 1)
+        def third(s): naps.append(s); len(naps) == 3 and os.remove(atticus.deciding(str(ask)))
+        naps.clear(); self.assertNotIn('not settled', json.dumps(gate(third))); self.assertEqual(len(naps), 3)
+
+
 class Speed(unittest.TestCase):
     def go(self, slower, cards=5):
         from tools import brain_speed
@@ -208,6 +254,20 @@ class Speed(unittest.TestCase):
 
     def test_noticeably_slower_or_missing_cards_fail(self):
         self.assertEqual([self.go(.6), self.go(1.1), self.go(.6, cards=3), self.go(.6, cards=0)], [0, 1, 1, 1])
+
+
+class Faster(unittest.TestCase):
+    def go(self, new, cards=5):
+        from tools import brain_speed, speed_check
+        def first_words(question, folder, root):
+            with open(os.path.join(folder, 'decisions.jsonl'), 'a') as f: f.write('{"did": "%s"}\n' % ('short' if brain_speed.ASKS.index(question) < cards else ''))
+            return 2 if root == '/old' else new
+        with patch.object(speed_check, 'first_words', first_words), redirect_stdout(StringIO()) as out: code = speed_check.main('/old', str(scratch_dir(self)))
+        return code, out.getvalue()
+
+    def test_slower_than_before_or_missing_cards_fail(self):
+        code, out = self.go(1.2); self.assertEqual(code, 0); self.assertIn('before 2.0 s, now 1.2 s', out)
+        self.assertEqual([self.go(2.2)[0], self.go(2.6)[0], self.go(1.2, cards=3)[0]], [0, 1, 1])
 
 
 class Ahead(unittest.TestCase):
@@ -225,6 +285,11 @@ class Ahead(unittest.TestCase):
             with patch.object(atticus.subprocess, 'Popen', lambda args, **k: real([sys.executable, *args], **k)): p = atticus.start_claude()
             self.addCleanup(atticus.stop_claude, p); self.addCleanup(p.stdout.close); start = time.monotonic(); reply, _, _ = atticus.run('capital of France', p)
         self.assertEqual((reply, atticus.run.ok), ('Paris.', True)); self.assertLess(time.monotonic() - start, 1.2)
+
+    def test_what_was_already_asked_is_not_asked_twice(self):
+        p = MagicMock(ask=str(scratch_dir(self)), stdout=iter(['{"type":"result","result":"Paris.","total_cost_usd":0}\n'])); p.poll.return_value = 0
+        with patch.object(atticus, 'client', return_value='claude'), patch.object(atticus, 'relay'): reply, _, _ = atticus.run('capital of France', p, sent=True)
+        self.assertEqual(reply, 'Paris.'); p.stdin.write.assert_not_called()
 
 
 class Wiring(unittest.TestCase):

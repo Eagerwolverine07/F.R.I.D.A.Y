@@ -912,6 +912,10 @@ def gate():
     if not wait_commit():
         decision(False, 'The request was cancelled before the transcript was confirmed.')
         return
+    for _ in range(200):   # 4 s: longer than the brain may ever take
+        if not os.path.exists(deciding(os.environ.get('ATTICUS_ASK', DIR))): break
+        time.sleep(.02)
+    else: decision(False, 'It is not settled yet what to do with this request.'); return
     if os.path.exists(os.path.join(os.environ.get('ATTICUS_ASK', DIR), 'handed-off')):
         decision(False, 'This request was handed off. Its tools belong to the background agent.'); return
     uncertain = os.path.join(agent_gate_dir(os.environ.get('ATTICUS_ASK', DIR)), 'uncertain-write')
@@ -8324,6 +8328,11 @@ def begin_turn(task):
     route_begin(TURN)
 
 
+def stage(name):
+    """When this ask got that far, in seconds after the words: log.jsonl then shows where a slow answer lost its time."""
+    if '_monotonic' in TURN: TURN.setdefault('stages', {})[name] = round(time.monotonic() - TURN['_monotonic'], 3)
+
+
 def end_turn(status='cancelled', emit=True):
     if TURN and TURN.get('status') == 'running':
         now = time.monotonic()
@@ -10906,8 +10915,34 @@ class MainMove:
                 'app': page.get('app') or os.environ.get('ATTICUS_FRONT', ''), 'page': page, 'accepted': True, 'focus': wants_focus()}
 
 
-def run(task, p=None, shots=(), auto_work=False, *, request=None, main_only=False, routing_retry=False):
-    """One request through the configured client (the user's plan), streaming notes and steps. shots: [(path, label)] sent with it."""
+def request_message(task, shots=(), request=None, main_only=False):
+    content = user_content(task, shots, request)
+    if main_only:
+        content.insert(0, {'type': 'text', 'text': 'This request requires main-window delivery. Finish here; do not emit agent, steer, or agent-profile run directives.'})
+    return json.dumps({'type': 'user', 'message': {'role': 'user', 'content': content}}) + '\n'
+
+
+def deciding(directory):
+    """There while the brain is still deciding: the gate lets no tool run until it is gone."""
+    return os.path.join(agent_gate_dir(directory), 'deciding')
+
+
+def ask_ahead(p, task, shots, request):
+    """Gives claude the request while the brain still decides, so its first words are on their way. run() reads them later; False when claude is gone."""
+    try:
+        save_request(p.ask, main_ask(task, request)[0])
+        os.makedirs(os.path.dirname(deciding(p.ask)), mode=0o700, exist_ok=True)
+        open(deciding(p.ask), 'w').close()
+        p.stdin.write(request_message(task, shots, request)); p.stdin.close()
+        return True
+    except (OSError, ValueError):
+        Path(deciding(p.ask)).unlink(missing_ok=True)   # run() starts a new one, which has nothing to wait for
+        return False
+
+
+def run(task, p=None, shots=(), auto_work=False, *, request=None, main_only=False, routing_retry=False, sent=False):
+    """One request through the configured client (the user's plan), streaming notes and steps. shots: [(path, label)] sent with it.
+    sent: ask_ahead already gave p the request."""
     run.cmds = run.ran = []
     run.error = ''
     run.ok = False
@@ -10928,11 +10963,8 @@ def run(task, p=None, shots=(), auto_work=False, *, request=None, main_only=Fals
         return c['text'] + ' Open Atticus Settings to finish setup.', 0, []
     if getattr(p, 'ask', ''):
         save_request(p.ask, main_ask(task, request)[0])
-    content = user_content(task, shots, request)
-    if main_only:
-        content.insert(0, {'type': 'text', 'text': 'This request requires main-window delivery. Finish here; do not emit agent, steer, or agent-profile run directives.'})
-    message = json.dumps({'type': 'user', 'message': {'role': 'user', 'content': content}}) + '\n'
-    for attempt in range(2):
+    message = request_message(task, shots, request, main_only)
+    for attempt in () if sent else range(2):
         try:
             p.stdin.write(message); p.stdin.close()
             break
@@ -12447,6 +12479,13 @@ BRAIN_LENGTH = {'short': '\nReply length: one or two short sentences, only what 
                 'long': '\nReply length: the full answer; they asked for a list, an explanation or something read in full.\n'}
 # most requests were spent weighing up what is already clear; a big one keeps its thinking time
 BRAIN_DIRECT = 'This is a simple request with nothing missing: decide at once, and act or answer straight away without weighing alternatives.\n'
+# for an answer that starts before the card is there: the same two lines, with the choice left to the model
+BRAIN_BESIDE = """
+Reply length: a question with one answer, a small thing to do, chat: one or two short sentences, only what was asked. "Explain", "how do I", "walk me through", a comparison, ideas or a list, a plan, a text to write or \
+something to read out: the full answer, with everything that belongs in it.
+When the request is simple and nothing is missing, decide at once, and act or answer straight away without weighing alternatives.
+"""
+CALENDAR_ASK = re.compile(r"\b(?:calendar|schedule|reschedule|meetings?|appointments?|events?|invites?|remind(?:ers?)?|book|free (?:on|at|today|tomorrow|this|next))\b")
 # the brain hears "tell him my resume" right, but opening or finding a finished one must never start a new job
 RESUME_FINISHED = re.compile(r"^(?:(?:can|could|would|will) you |please |hey |friday )*(?:open|show|find|read|send|email|copy|print|delete|where|what|which|when|why|how|did|does|is|has|have|was)\b")
 
@@ -13666,14 +13705,12 @@ def main():
     aiming = None if done or marked or drawn or card or selection_context() else goal_think(task)
     plain_ask = not (done or marked or drawn or card or selection_context() or os.environ.get('ATTICUS_CARET'))   # those point at something the card never saw
     quick = not marked and (not commit or os.path.exists(commit)) and pref('instant', True) and fast(remaining if remaining is not None else task)
+    stage('instant')
     if quick:
         quick_cancelled = quick.startswith('The user said no.')
         quick_failed = failed_action_reply(quick, bool(getattr(fast, 'cmds', [])))
-        if reading_started: reading.join()   # the summary cannot recreate its scratch file after a fast exit
         if snap.started: atexit.register(snap.join, .3)
         quick = ' '.join(done + [quick])
-        if warm:
-            stop_claude(warm)
         TURN['path'] = 'shortcut' if getattr(fast, 'shortcut', None) else 'instant'
         if quick_cancelled: end_turn('cancelled', emit=False)
         elif quick_failed: end_turn('failed', emit=False)
@@ -13684,6 +13721,8 @@ def main():
                  path='shortcut' if getattr(fast, 'shortcut', None) else 'instant', attempt_usd=[])
         say('!' if quick.startswith('The user said no.') else '✓', quick)
         if starting: print('⤴ ' + json.dumps(starting, ensure_ascii=False), flush=True)
+        if warm: stop_claude(warm)   # after the answer: neither of these two is her business
+        if reading_started: reading.join()   # the summary cannot recreate its scratch file after a fast exit
         return
     failed_replay = None if quick or not isinstance(getattr(fast, 'failed', None), dict) else fast.failed
     if failed_replay: say('▸', 'The shortcut did not work. Redoing it')
@@ -13692,6 +13731,7 @@ def main():
     app, m = front_window() if failed_replay else window()   # a shortcut that failed halfway may have moved things
     win, fx, fy = (m[1], int(m[2]) + 50, int(m[3]) + 50) if m else ('', None, None)
     displays.join()
+    stage('window')
     scr = describe(displays.screens, fx, fy)
     if os.environ.get('ATTICUS_SCREEN'): scr += '; Request screen (default for unnamed moves and drawings): ' + os.environ['ATTICUS_SCREEN']
     ctx = f'Front app: {app}. Front window: {win or "?"}.' + f' Screens: {scr}. Now: {time.strftime("%a %b %d %Y %I:%M %p, UTC%z")}.' + timer_context()
@@ -13757,7 +13797,12 @@ def main():
         say('✓', said)
         if starting: print('⤴ ' + json.dumps(starting, ensure_ascii=False), flush=True)
         return
+    calendar = f'Calendar help, so do not ask for it: {shlex.quote(ME)} {CALENDAR_HELP}\n'   # she looked this up before every calendar job: a whole extra round
+    full = prompt + BRAIN_BESIDE + (calendar if CALENDAR_ASK.search(plain(task)) else '') + (MODEL_OFFER if offer_model else '')
+    sent = bool(thinking and warm and not main_only and ask_ahead(warm, full, images or (), confirmed_task))   # the answer starts beside the brain, not after it
+    stage('asked')
     decided = brain_wait(thinking)
+    stage('brain')
     did = brain_move(decided.get('card'), confirmed_task, turns, spoken, plain_ask)
     if TURN and decided: TURN['_brain'] = {**decided, 'did': did}
     if did in ('quiet', 'ask', 'resume'):   # settled without the big prompt
@@ -13770,14 +13815,16 @@ def main():
         return say('∅' if did == 'quiet' else '✓', said)
     prompt += BRAIN_LENGTH.get(did, '')
     if did and decided['card']['size'] == 'simple': prompt += BRAIN_DIRECT
-    if (decided.get('card') or {}).get('worker') == 'calendar': prompt += f'Calendar help, so do not ask for it: {shlex.quote(ME)} {CALENDAR_HELP}\n'   # she looked this up before every calendar job: a whole extra round
+    if (decided.get('card') or {}).get('worker') == 'calendar': prompt += calendar
     if brain_big(decided.get('card'), confirmed_task, did, bool(main_only or done or card or selected)):
         if not wait_commit(): return
         if TURN: TURN['_brain']['did'] = 'big'
         if warm: stop_claude(warm)
         model = agent_model()
         reply, cost, steps = big_handoff(' '.join(str(decided['card'].get('want') or confirmed_task).split()).rstrip('.!?')[:120], confirmed_task, prompt)
-    else: reply, cost, steps = run(prompt + MODEL_OFFER if offer_model else prompt, warm, images or (), offer_model, request=confirmed_task, main_only=main_only)
+    else:
+        if sent: Path(deciding(warm.ask)).unlink(missing_ok=True)   # from here its tools may run
+        reply, cost, steps = run(full if sent else prompt + MODEL_OFFER if offer_model else prompt, warm, images or (), offer_model, request=confirmed_task, main_only=main_only, sent=sent)
     attempt_usd, escalated, escalate_why = ([] if cost is None else [cost]), False, None
     if TURN: TURN.update(model=model, attempt_usd=attempt_usd)
     def handed_off():

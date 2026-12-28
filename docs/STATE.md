@@ -7,6 +7,23 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.26: answers start sooner (branch `claude/project-thread-txljh5`, on top of 2.25; not merged, not yet installed)
+
+Amber: "lets try tests to optimize the speed of the process overall". No change to Atticus.swift.
+
+- **The answer starts beside the brain, not after it.** `ask_ahead` gives the warm Claude the whole request, then `brain_wait` runs as before.
+  Nothing Claude says is read, and none of its tools may run, until the card is in: the file `deciding` in the ask folder holds `gate()` (it refuses after 4 s).
+  A card that settles the ask itself (question, background talk, resume, big job) stops that Claude as before; it costs one unused Haiku call.
+- The card's reply length can no longer be put in that prompt, so `BRAIN_BESIDE` lets the model choose with the same rule, and `CALENDAR_ASK` (words) adds the
+  calendar help. A first, shorter wording made explanations too short (2049 to 581 characters); the present one matches the old lengths on 18 made-up asks
+  (short 74 to 82, long 1370 to 1505, median). An ask that points at the window (`main_only`) still waits for the card, with the old lines.
+- **Instant commands answer before they clean up** (stopping the spare Claude, the front-window read).
+- `stage()` writes `stages` in each log.jsonl row (instant, window, asked, brain; seconds after the words). Read these after real use: before 2.14 her simple
+  answers took 2.9 to 4.8 s to the first word on the Mac, against 1.5 s in the container, and nothing in the log says where the rest went.
+- Measured in the container, real Haiku, 5 to 8 simple questions: first words 1.75 to 0.93 s (tools/speed_check.py: 1.5 to 0.8 s).
+- Dead end, do not try again: the second between the last word and Claude's result line exists only in our cloud sessions (their environment makes
+  Claude write a turn summary). With a clean environment it is 0.01 s, in 2.1.326 and 2.1.358. Unset the CLAUDE* variables before timing anything here.
+
 ## Friday 2.25: the daily tidy-up (branch `claude/project-thread-txljh5`, on top of 2.24; not merged; installed 27 Dec 23:50 ET, 16ff495, every check passed)
 
 Step 7 of 7, second half: the seven-step plan is complete with this. No change to Atticus.swift. Section "Step 7: the daily tidy-up" above `def fast(text)`.

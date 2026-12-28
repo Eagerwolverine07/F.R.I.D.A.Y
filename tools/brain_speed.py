@@ -12,10 +12,10 @@ atticus.osa, atticus.front, atticus.window_summary, atticus.screens, atticus.loo
 sys.argv = ['atticus.py', '--wait']; atticus.main()"""
 
 
-def first_words(question, folder):
+def first_words(question, folder, root=ROOT):
     """Seconds from the words to the answer, as the app waits for it: the worker is started while she is still talking."""
     commit = os.path.join(folder, 'commit'); open(commit, 'w').close()
-    p = subprocess.Popen([sys.executable, '-c', WORKER, ROOT], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+    p = subprocess.Popen([sys.executable, '-c', WORKER, root], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                          env={**os.environ, 'ATTICUS_DIR': folder, 'ATTICUS_COMMIT': commit, 'ATTICUS_UI': '1'})
     try:
         time.sleep(3); start = time.monotonic()
