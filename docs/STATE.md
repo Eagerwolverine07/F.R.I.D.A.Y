@@ -7,7 +7,7 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.26: answers start sooner (branch `claude/project-thread-txljh5`, on top of 2.25; not merged, not yet installed)
+## Friday 2.26: answers start sooner (branch `claude/project-thread-txljh5`, on top of 2.25; not merged; installed 28 Dec 00:32 ET, f89b939, every check passed)
 
 Amber: "lets try tests to optimize the speed of the process overall". No change to Atticus.swift.
 
@@ -20,6 +20,7 @@ Amber: "lets try tests to optimize the speed of the process overall". No change 
 - **Instant commands answer before they clean up** (stopping the spare Claude, the front-window read).
 - `stage()` writes `stages` in each log.jsonl row (instant, window, asked, brain; seconds after the words). Read these after real use: before 2.14 her simple
   answers took 2.9 to 4.8 s to the first word on the Mac, against 1.5 s in the container, and nothing in the log says where the rest went.
+- On the Mac (installer, 5 questions): first words 1.4 to 0.8 s.
 - Measured in the container, real Haiku, 5 to 8 simple questions: first words 1.75 to 0.93 s (tools/speed_check.py: 1.5 to 0.8 s).
 - Dead end, do not try again: the second between the last word and Claude's result line exists only in our cloud sessions (their environment makes
   Claude write a turn summary). With a clean environment it is 0.01 s, in 2.1.326 and 2.1.358. Unset the CLAUDE* variables before timing anything here.
