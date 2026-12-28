@@ -2,12 +2,12 @@
 
 Updated by whichever session changes it. Last updated: 2026-12-28.
 
-**Now:** on 2026-12-23 Amber asked to merge everything finished, so main holds all work up to fe2defe (`claude/project-thread-8wgzxn`), which is
-exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14:15, and both file checksums match. Base new work on main.
-Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
-hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
+**Now:** on 2026-12-28 Amber asked to merge everything again, so main holds all work up to Friday 2.26 (`claude/project-thread-txljh5` f89b939 plus notes). It is what her Mac runs:
+on 28 Dec the installed atticus.py and all ten ui files had the same checksums as main (Atticus.swift is compiled, so it was not compared; no change to it since 2.23). Base new work on main.
+Nothing waits on a branch. Main before this merge was 51db70e. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
+Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.26: answers start sooner (branch `claude/project-thread-txljh5`, on top of 2.25; not merged; installed 28 Dec 00:32 ET, f89b939, every check passed)
+## Friday 2.26: answers start sooner (branch `claude/project-thread-txljh5`, on top of 2.25; merged to main 2026-12-28; installed 28 Dec 00:32 ET, f89b939, every check passed)
 
 Amber: "lets try tests to optimize the speed of the process overall". No change to Atticus.swift.
 
@@ -25,7 +25,7 @@ Amber: "lets try tests to optimize the speed of the process overall". No change 
 - Dead end, do not try again: the second between the last word and Claude's result line exists only in our cloud sessions (their environment makes
   Claude write a turn summary). With a clean environment it is 0.01 s, in 2.1.326 and 2.1.358. Unset the CLAUDE* variables before timing anything here.
 
-## Friday 2.25: the daily tidy-up (branch `claude/project-thread-txljh5`, on top of 2.24; not merged; installed 27 Dec 23:50 ET, 16ff495, every check passed)
+## Friday 2.25: the daily tidy-up (branch `claude/project-thread-txljh5`, on top of 2.24; merged to main 2026-12-28; installed 27 Dec 23:50 ET, 16ff495, every check passed)
 
 Step 7 of 7, second half: the seven-step plan is complete with this. No change to Atticus.swift. Section "Step 7: the daily tidy-up" above `def fast(text)`.
 - `Agents.tidy_up()` starts `--tidy-notes` once a day in a process of its own, after 5 AM, with no job running and ten minutes after the last ask. `tidy_notes()` makes at most one Haiku request a day, none when
@@ -41,7 +41,7 @@ Measured with real Claude (2.1.326): in 9 runs on a messy set of 25 lines, 5 to 
 `tools/tidy_check.py` tidies made-up notes for real on her Mac (8 of 8 here).
 Known limits: repeats in different words ("is a vegetarian", "eats no meat") stay beside each other. Two notes on one topic under two names are not merged. A stamped line that the user edited by hand counts as hers.
 
-## Friday 2.24: Knowledge notes (branch `claude/project-thread-txljh5`, on top of 2.23; not merged; installed 27 Dec 23:36 ET, 6268a3f, every check passed)
+## Friday 2.24: Knowledge notes (branch `claude/project-thread-txljh5`, on top of 2.23; merged to main 2026-12-28; installed 27 Dec 23:36 ET, 6268a3f, every check passed)
 
 Step 7 of 7, first half (second half = 2.25, the daily tidy-up). No change to Atticus.swift. Section "Step 7: Knowledge" above `def fast(text)`.
 - One plain note per topic in `~/Friday Memory/Knowledge`: what it is, and findings with the day and link they came from. The file name is the topic. A line that ends in "(day, link)" was written
@@ -58,7 +58,7 @@ a company took 9.9 s with a search and 2.1 s from the note; a note from May that
 `tools/knowledge_check.py` files made-up findings for real on her Mac.
 Known limits: the topic must be in the request by its own name ("the Danish backup company" finds nothing). A mixed answer with something private in it gets no note.
 
-## Friday 2.23: goals, second half (branch `claude/project-thread-txljh5`, with 2.20 to 2.22 merged in; not merged to main; installed 27 Dec 23:04 ET, 9a0814c, every check passed)
+## Friday 2.23: goals, second half (branch `claude/project-thread-txljh5`, with 2.20 to 2.22 merged in; merged to main 2026-12-28; installed 27 Dec 23:04 ET, 9a0814c, every check passed)
 
 This finishes step 6 of 7. No change to Atticus.swift. In the section "Step 6: goals" of atticus.py, from `goal_hello()` on.
 - The day's hello has one sentence about the goal due soonest, from a week before until two days after its date. Later it only stands in the list.
@@ -71,11 +71,11 @@ This finishes step 6 of 7. No change to Atticus.swift. In the section "Step 6: g
 - Control Room: a Goals panel beside Today, only there while a goal is open. Three rows, because a fourth makes the window scroll at 818 px high; "+N more" says the rest. `control_goals()` only reads the notes.
 Known limit: a big job that ends "done" but names a missing part makes no offer; nothing tells reliably what would be left.
 
-## Friday 2.22: no glow behind the reactor (branch `claude/no-reactor-glow`, on top of 2.21; not merged; installed 25 Dec 02:25 ET, every check passed)
+## Friday 2.22: no glow behind the reactor (branch `claude/no-reactor-glow`, on top of 2.21; merged to main 2026-12-28; installed 25 Dec 02:25 ET, every check passed)
 
 The wide orange light in the page's background behind the reactor is gone, at Amber's request (25 Dec). The reactor itself and the soft corner colours are unchanged.
 
-## Friday 2.21: "open control room" always opens it (branch `claude/open-control-room`, on top of 2.20; not merged; installed 25 Dec 02:15 ET, every check passed)
+## Friday 2.21: "open control room" always opens it (branch `claude/open-control-room`, on top of 2.20; merged to main 2026-12-28; installed 25 Dec 02:15 ET, every check passed)
 
 One file for all three: it contains 2.19 and 2.20, which were not run on their own.
 - Her log: the bare words always worked; any extra word handed the ask to the AI, which knows no such app and went to macOS Control Center ("Open Control Room on my extended decision", 23 Dec).
@@ -83,7 +83,7 @@ One file for all three: it contains 2.19 and 2.20, which were not run on their o
   (new `--control-room display`: the screen that is not the laptop's own). "and play music" opens it and leaves the rest to the AI, which is now told what the Control Room is.
 - "Dashboard", "HUD" and "command center" stay strict, since those can be somebody else's. "Control center" stays macOS's.
 
-## Friday 2.20: Amber's final reactor (branch `claude/reactor-final`, on top of 2.19; not merged; installed inside 2.21)
+## Friday 2.20: Amber's final reactor (branch `claude/reactor-final`, on top of 2.19; merged to main 2026-12-28; installed inside 2.21)
 
 Amber's own design ("FINAL: idle, listening, thinking, speaking", artifact Qxw8SLPzJVExP8EJW3bUs8, project/Motion.dc.html, approved 25 Dec) replaces the old reactor. Every other panel is dot for dot the same.
 - `ui/control.html`: the drawing is the design's own code, copied by script. The twelve layers all four states share are there once; `.on-hear`, `.on-busy`, `.on-talk` are the
@@ -94,7 +94,7 @@ Amber's own design ("FINAL: idle, listening, thinking, speaking", artifact Qxw8S
 - `tools/voice_levels.py` runs her real player on the Mac, muted, before installing. `control.overviewInfo().states` is what the installer reads in the real window.
 - The reactor's code is pinned by a hash in tests/test_overview.py: a change needs a new yes from Amber.
 
-## Friday 2.19: goals (branch `claude/project-thread-txljh5`, on top of 2.18; not merged; installed inside 2.21)
+## Friday 2.19: goals (branch `claude/project-thread-txljh5`, on top of 2.18; merged to main 2026-12-28; installed inside 2.21)
 
 Step 6 of 7, first half (second half = 2.23: the list in the Control Room, due dates in the morning hello, a reminder the day before, asking after two quiet weeks, and offering
 to keep what is left of a big job as a goal). No change to Atticus.swift. In the section "Step 6: goals" above `def fast(text)`.
@@ -113,7 +113,7 @@ Measured with real Claude (her version): a goal is set in 1.5 to 2.7 s, a step t
 right; the miss (a thing to do right now, called "my goal") led to one more line in the prompt. `tools/goal_check.py` follows one made-up goal to its end on her Mac.
 Known limit: "on Friday" said on a Friday is taken as a week later unless "today", "tonight" or "this" is said.
 
-## Friday 2.18: Done notes (branch `claude/project-thread-txljh5`, on top of 2.17; not merged, installed 25 Dec 00:51, 6d49a21, all checks passed)
+## Friday 2.18: Done notes (branch `claude/project-thread-txljh5`, on top of 2.17; merged to main 2026-12-28, installed 25 Dec 00:51, 6d49a21, all checks passed)
 
 Step 5 of 7, second part, which finishes step 5. No change to Atticus.swift. One plain Markdown note per kind of job in `~/Friday Memory/Done`; hers to read, edit or delete.
 - Code writes it (`done_save()`), so nothing depends on the model remembering to. `Agents.finish()` calls it for every background job that ended done or not done by its own word.
@@ -133,7 +133,7 @@ Seen here with her Claude version (2.1.326), 13 of 16 short texts lacked it; one
 "[draft]", a word meant for the main box, no longer shows in an agent's answer.
 `tools/done_note_check.py` does one tiny job, a correction and a similar job for real on her Mac.
 
-## Friday 2.17: she checks before saying "done" (branch `claude/project-thread-txljh5`, on top of 2.16; not merged, installed 24 Dec 17:20, 914f2f5, all checks passed)
+## Friday 2.17: she checks before saying "done" (branch `claude/project-thread-txljh5`, on top of 2.16; merged to main 2026-12-28, installed 24 Dec 17:20, 914f2f5, all checks passed)
 
 Step 5 of 7, first part (2.18 = Done notes). No change to Atticus.swift. In the section "Step 5" of atticus.py, right above `calendar_backend()`:
 - Before a calendar add or move, `calendar_doubt()` compares the start with the day and clock time in her own words. A mismatch means nothing is changed: the tool
@@ -151,7 +151,7 @@ A first wording that asked for "what is missing" sent back half of the good ones
 `tools/check_speed.py` measures the calendar read on her Mac (at most 1 s) and tries both checks; it never changes the calendar.
 Known limits: an event wrongly placed for a reason not in her words (such as on the screen) is not caught; "December 28 to 30" as separate days costs one extra step.
 
-## Friday 2.16: big jobs are planned and split (branch `claude/project-thread-txljh5`, on top of 2.15; not merged, installed 24 Dec 16:53, 751df3b, all checks passed)
+## Friday 2.16: big jobs are planned and split (branch `claude/project-thread-txljh5`, on top of 2.15; merged to main 2026-12-28, installed 24 Dec 16:53, 751df3b, all checks passed)
 
 Step 4 of 7, second part. When the brain's card says "big", `brain_big()` sends the ask to one background "lead" agent (Sonnet) instead of the Haiku main ask:
 `big_handoff()` says "On it, boss: <goal>", saves the hand-off and frees the box. Small asks do not change.
@@ -168,7 +168,7 @@ one agent doing it alone; a trip plan 23 s against 33 s. The lead decides whethe
 retested on all 269 made-up requests: 95% right worker, big goals 21 of 22, 1 of 247 small ones taken for big. `tools/big_job_check.py` runs one small job for real.
 Not done: trimming the brain's 0.8 s.
 
-## Friday 2.15: talking no longer cancels (branch `claude/project-thread-txljh5`, on top of 2.14; not merged, installed 24 Dec 16:22, a633270, all checks passed)
+## Friday 2.15: talking no longer cancels (branch `claude/project-thread-txljh5`, on top of 2.14; merged to main 2026-12-28, installed 24 Dec 16:22, a633270, all checks passed)
 
 Step 4 of 7, first part. Pressing the key (or typing) while she worked was a cancel button. Now `setAside()` in Atticus.swift moves the job to a background agent
 through the existing `MainMove` file and frees the box; the old worker is kept in `asides` only until its hand-off (or answer, if it finished first) arrives, and
@@ -181,7 +181,7 @@ everything else it prints is dropped. If it ends with neither, she says so. `acc
 - A moved job starts again as an agent with its results so far, so it takes a little longer than it would have.
 - No Swift compiler in the cloud: `tests/test_talk_over.py` runs the app's own methods on the Mac, inside the installer, before it installs.
 
-## Friday 2.14: thinking answers start sooner (branch `claude/project-thread-txljh5`, on top of 2.13; not merged, installed 24 Dec 15:56, 0491784, all checks passed: first words 1.5 s with the brain, 0.7 s without)
+## Friday 2.14: thinking answers start sooner (branch `claude/project-thread-txljh5`, on top of 2.13; merged to main 2026-12-28, installed 24 Dec 15:56, 0491784, all checks passed: first words 1.5 s with the brain, 0.7 s without)
 
 Her log (58 asks since 9 Dec) showed about 9 s for an answer that needs a tool: 1 to 2.6 s of reading the Mac before the model started, about 2 s per model
 turn, half a second waiting for claude to close, and 11 asks held up by a "which one?" card. Changes:
@@ -193,7 +193,7 @@ turn, half a second waiting for claude to close, and 11 asks held up by a "which
 Measured here, real Haiku: 50 made-up asks, first turn 1.98 to 1.71 s, needless choice cards 4 to 0. Whole worker with stand-in Mac delays: first words 2.8 to 2.2 s.
 Not addressed: "Reading the window" on the Mac takes 4 to 5.5 s (AX, then OCR). The installer runs the tests before installing.
 
-## Friday 2.13: the brain is switched on (branch `claude/project-thread-txljh5`, with the reactor move merged in; not merged; installed 24 Dec 14:49, 01b9d28)
+## Friday 2.13: the brain is switched on (branch `claude/project-thread-txljh5`, with the reactor move merged in; merged to main 2026-12-28; installed 24 Dec 14:49, 01b9d28)
 
 On the Mac: worker 247 of 256, needless questions 1, first words 1.8 s with the brain and 2.0 s without. Its last step (automated tests) froze: `main()` moves
 itself out of Terminal's foreground, and the new tests ran it inside the test program, which macOS then paused. Only the tests were wrong; fixed after the install.
@@ -213,12 +213,12 @@ one change: `short`/`long` (a line added to the prompt), `ask` (one question, ne
   second). Now a stray answer to a PUT counts as done, and generic music never scans. Not seen directly in a log: reproduced with a fake Spotify.
 - Known cost: one more idle Claude, about 118 MB, while she listens.
 
-## The reactor moved to the top of its column (branch `claude/project-thread-8wgzxn`, on top of txljh5 aa4d05b; not merged, not yet installed)
+## The reactor moved to the top of its column (branch `claude/project-thread-8wgzxn`, on top of txljh5 aa4d05b; merged to main 2026-12-28, installed inside 2.13)
 
 Amber, 24 Dec: "move the heart of friday up, leave the space below, we will figure out later". Only `.center` changed: same size, look and
 movement, now level with the panels beside it. The warm glow behind it moved up 5% too, or the small hint line was too faint to read against it. The space under it is kept free on purpose. Installer: `Friday 2.12 Reactor Up.command`.
 
-## Friday 2.11: the brain practises (same branch `claude/project-thread-txljh5`; not merged; installed 24 Dec 12:22, aa4d05b, all checks passed)
+## Friday 2.11: the brain practises (same branch `claude/project-thread-txljh5`; merged to main 2026-12-28; installed 24 Dec 12:22, aa4d05b, all checks passed)
 
 Step 3 of 7, first part. After every ask that needed Claude, `brain_practice` (called by `route_log`) starts `--decide` as its own process, which
 writes the brain's card to `~/.config/atticus/decisions.jsonl` beside the ask id, route and outcome (words and reply: same id in log.jsonl).
@@ -247,7 +247,7 @@ No tools, so nothing is carried out. `tools/brain_labels.json` holds the right a
 - Reflex asks are left out: they never reach the brain. The right answers were marked by Claude, several allowed where more than one is fair.
 `tests/test_brain_test.py`, 36 of 37 mutations caught; the one left is a flush that only matters if the Mac loses power.
 
-## Friday 2.9: her memory works, as plain notes (branch `claude/project-thread-txljh5`, on top of ynvsj6 b2d3c7b; not merged; installed 24 Dec 00:54, f6e8eb3, all checks passed)
+## Friday 2.9: her memory works, as plain notes (branch `claude/project-thread-txljh5`, on top of ynvsj6 b2d3c7b; merged to main 2026-12-28; installed 24 Dec 00:54, f6e8eb3, all checks passed)
 
 24 Dec: step 1 of 7 of Friday's brain (project files, brain-map/build-plan.html). Facts and rules moved from `me.json` and `memory.md` to notes
 in `~/Friday Memory/You/`: `About me.md` and `Rules.md` (`ME_FILE`, `MEMORY`; under ATTICUS_DIR in tests). The old files move in at the first
@@ -273,12 +273,12 @@ joined the hint words and RESUME_ASK accepts that mishearing when "for this role
 her read 10 sentences, scores the installed version against the fix on the same recordings, and installs the fix only if it is no worse.
 Result with her voice: resume asks caught 4 of 6 before, 6 of 6 after; words 77% before, 98% after; no wrong starts. All checks passed.
 
-## Friday 2.5: try Whisper base.en (24 Dec, not yet run)
+## Friday 2.5: try Whisper base.en (installed 23 Dec 22:54, passed)
 Turbo took 3.4 to 3.7 s for every pass on her M2 whatever the audio length, and live words from 0.4 s of audio invented text. 2.5 (on
 branch ynvsj6, on top of 8wgzxn 2d000cd; needs 2.4 run first) adds base.en, holds live words until 1 s of audio, compares base.en
 with Turbo on made-up sentences and switches only if it is quick and about as accurate.
 
-## Audit findings 7 to 10, and ElevenLabs removed (branch `claude/project-thread-8wgzxn`, on top of e5k1iw 3a9cc14; not merged; installed 23 Dec 22:48)
+## Audit findings 7 to 10, and ElevenLabs removed (branch `claude/project-thread-8wgzxn`, on top of e5k1iw 3a9cc14; merged to main 2026-12-28; installed 23 Dec 22:48)
 
 23 Dec, Amber: "fix 6 -10 and remove eleven labs". 6 was already done on e5k1iw.
 7. Nothing is sent to Atticus's maker: `POSTHOG_KEY` is empty, so neither usage counts nor failure reports leave the Mac whatever her saved
@@ -295,7 +295,7 @@ timer's shell was still writing there. Both timer test classes now wait for the 
 `tests/test_control_honest.py`, 26 of 26 mutations caught. Installer: `Friday 2.4 Audit 7 to 10.command` (project files, audit-7-10/); it also does
 2.3's work (code and Kokoro's files).
 
-## Audit must-fixes and Kokoro's files (branch `claude/project-thread-e5k1iw`, on top of main 51db70e; not merged; installed on the Mac 23 Dec 15:43, all checks passed)
+## Audit must-fixes and Kokoro's files (branch `claude/project-thread-e5k1iw`, on top of main 51db70e; merged to main 2026-12-28; installed on the Mac 23 Dec 15:43, all checks passed)
 
 23 Dec: Amber asked for a whole-code audit (Claude Doc "F.R.I.D.A.Y code audit", 18 findings), then "do the must fixed one and remove the
 kokoro voice". Findings 1 to 6 are done here; 7 to 10 are on 8wgzxn (above); 11 to 18 are not started.
