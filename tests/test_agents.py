@@ -65,6 +65,7 @@ def completed_result(text):
 
 class AgentTests(unittest.TestCase):
     def setUp(self):
+        tidy = patch.object(atticus.Agents, 'tidy_up'); tidy.start(); self.addCleanup(tidy.stop)   # it starts a process of its own (test_tidy)
         self.root = tempfile.TemporaryDirectory(); self.addCleanup(self.root.cleanup)
         self.prefs = {'safe': True, 'agentUserTools': False, 'draw': False}
         self.patch = patch.multiple(atticus, DIR=self.root.name, HOME=self.root.name, PREFS=str(Path(self.root.name)/'settings.json'),

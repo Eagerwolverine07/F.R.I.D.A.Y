@@ -7,6 +7,22 @@ exactly what her Mac runs: Friday 2.2 Market Bar passed every check on 23 Dec 14
 Waiting on branches: the audit fixes (`claude/project-thread-e5k1iw`) and, on top of them, `claude/project-thread-8wgzxn` (next section), which holds both: base new work on 8wgzxn. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (its code is in main; her
 hearing setting decides whether it is used). Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.25: the daily tidy-up (branch `claude/project-thread-txljh5`, on top of 2.24; not merged, in the Downloads folder, not run yet)
+
+Step 7 of 7, second half: the seven-step plan is complete with this. No change to Atticus.swift. Section "Step 7: the daily tidy-up" above `def fast(text)`.
+- `Agents.tidy_up()` starts `--tidy-notes` once a day in a process of its own, after 5 AM, with no job running and ten minutes after the last ask. `tidy_notes()` makes at most one Haiku request a day, none when
+  no note changed (`tidy.json` keeps a hash per note), at most 250 lines; the rest comes the next day. A failure goes to tasks-problems.log and waits for tomorrow.
+- It looks only at lines she wrote herself in About me (stamped you/learned), Rules (`rules-by-friday.txt` lists hers, because a rule has no stamp) and Knowledge. Not at the user's own lines, private facts,
+  contact details, goals or Done notes.
+- Haiku only points at lines (`TIDY_SYSTEM`, `tidy_card()`). A repeat goes only when another line holds every word that matters in it (`tidy_covers()`), so no line is ever worded anew. The line that stays gets the newest
+  date and all links. When neither line holds the other, both stay.
+- The note as it was goes to `~/Friday Memory/Originals/<day>/` first and is removed after 30 days.
+- Two lines about the user that disagree: one question a day, shared with the quiet-goal question (`tidy_nudge()`), each pair once. A short answer is placed by code (`quick_tidy()`), any other one goes to the AI with the
+  question in the prompt, which can only use `--tidy-answer` (words of the request or of the two lines). No answer: both stay.
+Measured with real Claude (2.1.326): in 9 runs on a messy set of 25 lines, 5 to 7 of 7 repeats went and nothing was lost; the calm set lost nothing and asked nothing in 9 of 9. It takes 2 to 7 s in the background.
+`tools/tidy_check.py` tidies made-up notes for real on her Mac (8 of 8 here).
+Known limits: repeats in different words ("is a vegetarian", "eats no meat") stay beside each other. Two notes on one topic under two names are not merged. A stamped line that the user edited by hand counts as hers.
+
 ## Friday 2.24: Knowledge notes (branch `claude/project-thread-txljh5`, on top of 2.23; not merged, in the Downloads folder, not run yet)
 
 Step 7 of 7, first half (second half = 2.25, the daily tidy-up). No change to Atticus.swift. Section "Step 7: Knowledge" above `def fast(text)`.

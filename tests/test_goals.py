@@ -307,8 +307,9 @@ class SpeaksUp(unittest.TestCase):
 
     def test_a_broken_check_is_written_down(self):
         self.agents.headsups = True
-        with patch.object(atticus, 'goal_nudge', side_effect=ValueError('x')), patch.object(self.agents, 'calendar_headsups'), patch.object(atticus, 'task_problem') as wrote:
+        with patch.object(atticus, 'goal_nudge', side_effect=ValueError('x')), patch.object(self.agents, 'calendar_headsups'), patch.object(self.agents, 'tidy_up') as tidied, patch.object(atticus, 'task_problem') as wrote:
             self.agents.tick()
+        tidied.assert_called_once()
         self.assertIn('Goal reminder check failed: ValueError: x', wrote.call_args[0][0])
 
     def test_the_control_room_list(self):
