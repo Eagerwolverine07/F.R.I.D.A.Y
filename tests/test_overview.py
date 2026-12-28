@@ -388,9 +388,10 @@ const { chromium } = require('playwright')
     const p = await b.newPage({ viewport: { width: w, height: 818 } }), full = JSON.parse(states).full, o = out['bar' + w] = {}
     await p.addInitScript(() => { window.webkit = { messageHandlers: { control: { postMessage: m => 0 } } } })
     await p.goto('file://' + page); await p.evaluate(s => control.update(s), full)
-    const at = () => p.evaluate(() => { const r = $('tape').getBoundingClientRect(); return { x: r.x, y: r.y, t: performance.now() } })
+    const at = () => p.evaluate(() => new Promise(done => requestAnimationFrame(() => { const r = $('tape').getBoundingClientRect(); done({ x: r.x, y: r.y, t: document.timeline.currentTime }) })))   // place and time from one drawn frame, or a busy computer pulls them apart
     const stopped = () => p.waitForFunction(() => getComputedStyle($('tape')).animationPlayState === 'paused', null, { timeout: 3000 }).then(() => p.waitForTimeout(100)).catch(() => 0)   // a moment for the browser to notice
-    const run = async () => { const a = await at(); await p.waitForTimeout(400); const z = await at(); return [(z.x - a.x) / (z.t - a.t) * 1000, z.y - a.y] }
+    const run = async () => { await p.waitForFunction(() => $('tape').getAnimations()[0]?.startTime, null, { timeout: 3000 }).catch(() => 0)   // a bar set going stands still until the browser gives it a start
+      const a = await at(); await p.waitForTimeout(400); const z = await at(); return [(z.x - a.x) / (z.t - a.t) * 1000, z.y - a.y] }
     o.pace = await run()
     // well into its fourth round, every price grows a digit or two: the line must carry on from the same place
     const was = await p.evaluate(() => { const a = $('tape').getAnimations()[0]; a.currentTime = 3.3 * a.effect.getTiming().duration; return a.effect.getComputedTiming().progress })
