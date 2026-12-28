@@ -23,7 +23,7 @@ Measured with real Claude (2.1.326): in 9 runs on a messy set of 25 lines, 5 to 
 `tools/tidy_check.py` tidies made-up notes for real on her Mac (8 of 8 here).
 Known limits: repeats in different words ("is a vegetarian", "eats no meat") stay beside each other. Two notes on one topic under two names are not merged. A stamped line that the user edited by hand counts as hers.
 
-## Friday 2.24: Knowledge notes (branch `claude/project-thread-txljh5`, on top of 2.23; not merged, in the Downloads folder, not run yet)
+## Friday 2.24: Knowledge notes (branch `claude/project-thread-txljh5`, on top of 2.23; not merged; installed 27 Dec 23:36 ET, 6268a3f, every check passed)
 
 Step 7 of 7, first half (second half = 2.25, the daily tidy-up). No change to Atticus.swift. Section "Step 7: Knowledge" above `def fast(text)`.
 - One plain note per topic in `~/Friday Memory/Knowledge`: what it is, and findings with the day and link they came from. The file name is the topic. A line that ends in "(day, link)" was written
