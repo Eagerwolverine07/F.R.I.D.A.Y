@@ -130,7 +130,8 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(self.heard(them, (40, True, 'We decided to hold the spring sale on April 12 at the library.')), ['We decided to hold the spring sale on April 12 at the library.'])   # said much later: theirs
         self.assertEqual(self.heard(them, (12, True, 'We decided to hold the spring sale. Perfect, and I will print every poster and then call Maria about the room today.')),
                          ['Perfect, and I will print every poster and then call Maria about the room today.'])
-        self.assertEqual(self.heard((10, False, 'Okay yeah'), (10, True, 'Okay yeah')), ['Okay yeah'])   # short answers are said by both
+        self.assertEqual(self.heard((10, False, 'Okay, yeah. Sure'), (11, True, 'Yeah'), (9, True, 'okay yeah'), (12, True, '…')), ['…'])   # a short one is echo at the same moment,
+        self.assertEqual(self.heard((10, False, 'Okay, yeah'), (13, True, 'Yeah'), (10, True, 'yeah okay'), (10, True, 'No')), ['Yeah', 'yeah okay', 'No'])   # and theirs a moment later or in other words
         self.assertEqual(self.heard((10, False, 'It’s settled then'), (10, True, "It's settled then")), [])
         self.assertEqual(self.heard((10, False, 'the big room on the next date'), (10, True, 'the room the date')), ['the room the date'])   # loose words are no echo
         others = self.rows(them, (10, True, 'We decided to hold the spring sale on April 12 at the library.'))

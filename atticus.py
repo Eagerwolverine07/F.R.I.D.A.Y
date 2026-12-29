@@ -13397,7 +13397,8 @@ def meeting_unecho(rows):
     them = [(r['at'], low(words(r['text']))) for r in rows if not r.get('mic') and isinstance(r.get('at'), (int, float))]; clean = []
     for r in rows:
         spoken = words(r['text']) if r.get('mic') and isinstance(r.get('at'), (int, float)) else []; mine = low(spoken)
-        near = [w for at, heard in them if abs(at - r['at']) <= 12 for w in heard] if len(mine) >= 3 else []   # "yeah" and "okay" are said by both sides
+        near = [w for at, heard in them if abs(at - r['at']) <= 12 for w in heard] if len(mine) >= 3 else []
+        if 0 < len(mine) < 3 and any(abs(at - r['at']) <= 2 and any(heard[i:i + len(mine)] == mine for i in range(len(heard))) for at, heard in them): continue   # "yeah" is said by both sides, so a short one is echo only at the same moment
         same = [b for b in difflib.SequenceMatcher(None, mine, near, autojunk=False).get_matching_blocks() if b.size >= 2] if near else []
         if same and sum(b.size for b in same) >= .7 * len(mine): continue
         text = r['text']

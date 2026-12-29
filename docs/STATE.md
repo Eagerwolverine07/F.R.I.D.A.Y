@@ -13,7 +13,7 @@ Amber: "first fix the bug with meeting recordings". She did not say which; her s
   recap call never even ended: it left no trace in the log, most likely because closing the panel (`discard()`) kills it. Now `meeting_recap()` reads both forms, closing leaves it running, a miss goes to tasks-problems.log, and a meeting that has only the local
   excerpt gets its recap the next time `finish` is asked.
 - **The other side saved as "You".** On speakers the microphone hears the call: 748 of 1,462 "You" lines in six calls were echo (1 of 169 in the seventh). ScreenCaptureKit's microphone has no echo cancelling.
-  `meeting_unecho()` drops them when a meeting is read (list, recap, export, history, live answers), comparing words within 12 s; the journal keeps every line. The live panel still shows them until the recap arrives.
+  `meeting_unecho()` drops them (a one or two word line only within 2 s) when a meeting is read (list, recap, export, history, live answers), comparing words within 12 s; the journal keeps every line. The live panel still shows them until the recap arrives.
 - `tools/meeting_recap_try.py` (installer) makes the missing recaps for the saved meetings; it prints counts only.
 Known limits: a sentence she repeats word for word within 12 s goes too; a meeting cut off by quitting the app still gets no recap by itself.
 
