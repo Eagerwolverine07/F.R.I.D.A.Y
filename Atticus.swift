@@ -8448,6 +8448,36 @@ enum Hands {
         let percent = bar.flatMap { attribute($0,kAXValueAttribute) as? NSNumber }.map { " (now \(Int($0.doubleValue * 100))%)" } ?? ""
         return moved ? "Scrolled \(direction) " + (fraction < 1 ? "a bit" : "\(performed) page\(performed == 1 ? "" : "s")") + percent : atEnd ? "Already at the end" : "No scroll movement detected"
     }
+    // Every link in the window with its address and words. The 70-control map stops inside a long sidebar and holds no addresses.
+    static func links(_ a: NSRunningApplication, more: Bool) throws -> [String: Any] {
+        let (_, w) = try root(a), left = frame(w).minX, start = Date()
+        func address(_ e: AXUIElement) -> String { let raw = attribute(e, "AXURL"); return (raw as? URL)?.absoluteString ?? (raw as? String) ?? "" }
+        func words(_ e: AXUIElement) -> String {   // its first text is the title; what follows is a date or a description
+            var queue = children(e), i = 0
+            while i < queue.count && i < 40 {
+                let item = queue[i]; i += 1
+                if ["AXStaticText", "AXHeading"].contains(attribute(item, kAXRoleAttribute) as? String ?? ""), !name(item).isEmpty { return name(item) }
+                queue += children(item)
+            }
+            return ""
+        }
+        var queue = [w], i = 0, found: [[String: Any]] = [], page = "", last: AXUIElement?
+        while i < queue.count && i < 20000 && Date().timeIntervalSince(start) < 4 {
+            try checkStopped()
+            let e = queue[i]; i += 1; let role = attribute(e, kAXRoleAttribute) as? String ?? ""
+            if ["AXTextField", "AXTextArea", "AXSecureTextField"].contains(role) { continue }
+            if role == "AXWebArea" { let url = address(e); if url.hasPrefix("https://claude.ai") { page = url } }
+            if role == "AXLink" {
+                let x = Double(frame(e).minX - left), url = address(e)
+                found.append(["url": url, "name": name(e), "text": words(e), "x": x])
+                if x > 200 { last = e }   // right of the sidebar, so in the list itself
+                continue
+            }
+            queue += children(e)
+        }
+        if more, let last { _ = perform(last, ["AXScrollToVisible"]) }   // a list loads its next part when its end comes into view
+        return ["page": page, "links": found, "looked": i]
+    }
     static func findText(_ text: String, _ a: NSRunningApplication) throws -> AXUIElement? {
         let (_, w) = try root(a), start = Date(); var queue = [w], i = 0, best: AXUIElement?, score = 0
         while i < queue.count && i < 6000 && Date().timeIntervalSince(start) < 1 {
@@ -8786,6 +8816,11 @@ enum Hands {
                 try trusted()
                 let text = try read(try app(input.count > 1 ? input[1] : nil), more: input.count == 3, head: env["ATTICUS_HANDS_HEAD"] == "1")
                 print(String(data: try JSONSerialization.data(withJSONObject: text), encoding: .utf8)!); return 0
+            }
+            if input.first == "links" {   // the Claude app's projects and chats, for atticus.py claude_links(); not one of the model's verbs
+                guard (2...3).contains(input.count), input.count < 3 || input[2] == "more" else { throw Failure("Use links app [more].") }
+                try trusted()
+                print(String(data: try JSONSerialization.data(withJSONObject: links(try app(input[1]), more: input.count == 3)), encoding: .utf8)!); return 0
             }
             try validate(input); try trusted()
             if input[0] == "see" { let m = try capture(try app(input.count > 1 ? input[1] : nil)); try save(m); print(m.description); return 0 }

@@ -3668,6 +3668,11 @@ def claude_ask(text):
     if not m or re.search(r'\bin the background\b', text, re.I): return None
     words = next((g for g in m.groupdict().values() if g is not None), '')
     if m.groupdict().get('a') is None and re.search(r'\b(?:this|that|same|current|existing) (?:chat|conversation|thread)\b', words, re.I): return None   # not a new chat: the AI looks at the screen
+    return claude_words(words)
+
+
+def claude_words(words):
+    """(what the prompt is about, whether to send it) from everything they said after the command."""
     send = CLAUDE_SEND.search(words)
     words = words[:send.start()] if send else CLAUDE_KEEP.sub('', words)
     words = re.sub('^' + CLAUDE_GAP, '', words, flags=re.I).strip()
@@ -3714,13 +3719,211 @@ def claude_send(prompt=''):
     task_problem(f'Return was not pressed in Claude: {why}'); return False
 
 
+# ---- F.R.I.D.A.Y: "open my resume project in Claude" ----
+# Names and addresses come from the links on Claude's own lists, and Claude's official claude:// links open them. Nothing is guessed from where things sit on the screen: its sidebar is being redesigned.
+CLAUDE_PLACES = os.path.join(DIR, 'claude-places.json')   # {"saved": {"project resume": {path, title}}, "seen": [{path, title, also}]}: their own names, and what the lists showed last. Stays on this Mac
+CLAUDE_KIND = r"(?P<kind>projects?|chats?|conversations?)"
+CLAUDE_OPENED = rf"(?P<app>(?:(?:open|launch|start|go to|switch to|pull up|bring up|use)\s+(?:up\s+)?(?:the\s+|my\s+)?|in\s+){CLAUDE_NAMES}\b{CLAUDE_GAP})?"
+CLAUDE_GO = r"(?:open|go(?: back)? to|switch to|jump to|take me to|show me|show|pull up|bring up|find|get)\s+(?:up\s+)?(?:me\s+)?"
+CLAUDE_INSIDE = rf"(?P<inside>\s+(?:in|on|inside|from|with)\s+(?:the\s+|my\s+)?{CLAUDE_NAMES})?"
+CLAUDE_ALONE = r"(?!\s+(?:about|called|named)\b)"   # "the project about taxes" is named by what follows
+CLAUDE_WHERE = rf"(?:(?:my|the|our|that)\s+)?(?:{CLAUDE_KIND}\s+(?:about|called|named|on|for|with)\s+(?P<after>.+?)|(?P<name>.+?)\s+{CLAUDE_KIND.replace('<kind>', '<kind2>')}\b{CLAUDE_ALONE}){CLAUDE_INSIDE}"
+CLAUDE_NEW = r"(?:(?:start|open|make|create|begin)\s+)?(?:(?:a|the)\s+)?(?:brand\s+)?(?:new|fresh)\s+(?:chat|conversation)\s+(?:in|inside)\s+"
+CLAUDE_PLACE = [re.compile(CLAUDE_START + CLAUDE_OPENED + p + r'[\s.!?]*$', re.I | re.S) for p in (
+    rf"(?P<new>{CLAUDE_NEW}){CLAUDE_WHERE.replace(CLAUDE_ALONE, '')}(?P<words>[\s,.:;]+(?:about|{CLAUDE_VERB}|and|to)\b.*)?",
+    rf"(?:{CLAUDE_GO}|(?:in|inside)\s+){CLAUDE_WHERE}(?P<words>{CLAUDE_GAP}\b{CLAUDE_VERB}.*)",
+    rf"(?P<app2>(?:ask|prompt|tell)\s+claude)\s+(?:in|inside)\s+{CLAUDE_WHERE}(?P<words>[\s,.:;]+(?:to|about|for|how|what|why|if|whether)\b.*)",
+    rf"{CLAUDE_GO}{CLAUDE_WHERE}")]
+CLAUDE_LIST = re.compile(CLAUDE_START + rf"(?:{CLAUDE_GO})(?:all\s+)?(?:my\s+|the\s+)?(?:claude\s+(?P<a>projects|chats)|(?P<b>projects|chats)\s+(?:in|on)\s+{CLAUDE_NAMES})[\s.!?]*$", re.I)
+CLAUDE_REMEMBER = re.compile(CLAUDE_START + rf"(?:remember|save|keep)\s+(?:this|it)(?:\s+(?:claude\s+)?(?:project|chat|conversation))?\s+as\s+(?:my\s+|the\s+)?(?P<name>.+?)\s+{CLAUDE_KIND}{CLAUDE_INSIDE}[\s.!?]*$", re.I)
+CLAUDE_NOT_A_NAME = re.compile(r"(?:how|what|why|when|where|who|which|if|this|that|these|those|a|an|it|him|me|to|and)\b.*|(?:(?:very|current|same|new|last|next|previous|other|first|group|whole)\s*)+|.*(?:[,;:]|\bnew$|\bclaude\b).*", re.I)   # "show me how to plan a project", "open this chat", "open the group chat"; "New York trip" is a name
+CLAUDE_FILLER = {'my', 'the', 'a', 'an', 'of', 'for', 'about', 'with', 'and', 'on', 'in', 'to', 'project', 'chat', 'conversation', 'claude'}
+
+
+def claude_front(): return bool(re.fullmatch(r'claude(?: desktop)?', os.environ.get('ATTICUS_FRONT', ''), re.I))
+
+
+def claude_key(name):
+    """A name as the words that count: "My F.R.I.D.A.Y project" is "friday"."""
+    name = re.sub(r"\b(?:\w\.){2,}\w?", lambda m: m[0].replace('.', ''), name.lower().replace('’', "'"))
+    words = re.findall(r'\w+', re.sub(r"'s\b|'", '', name))
+    return [w for w in words if w not in CLAUDE_FILLER] or words
+
+
+def claude_fits(name, title):
+    """4 the same name, 3 it starts with it, 2 every word is in it (or nearly, as speech to text spells it), 0 something else."""
+    said, there = claude_key(name), claude_key(title)
+    if not said or not there: return 0
+    if ''.join(said) == ''.join(there): return 4
+    if there[:len(said)] == said: return 3
+    near = lambda w: w in there or len(w) >= 5 and any(difflib.SequenceMatcher(None, w, t).ratio() >= .8 for t in there)
+    return 2 if all(map(near, said)) else 0
+
+
+def claude_kind(path): return 'project' if re.match(r'(?:/code)?/project/', path) else 'chat'
+
+
+def claude_places():
+    """(their own names, what Claude's lists showed last)"""
+    data = json_dict(CLAUDE_PLACES); saved, seen = data.get('saved'), data.get('seen')
+    whole = lambda p: isinstance(p, dict) and isinstance(p.get('path'), str) and isinstance(p.get('title'), str)
+    return ({k: p for k, p in saved.items() if whole(p)} if isinstance(saved, dict) else {}), ([p for p in seen if whole(p)] if isinstance(seen, list) else [])
+
+
+def claude_find(name, kind, seen, least=2):
+    """The places that fit the name best: one when it is clear, several when it is not."""
+    best, found = least, {}
+    for p in seen:
+        if claude_kind(p['path']) != kind: continue
+        fit = max(claude_fits(name, t) for t in (p['title'], str(p.get('also') or '')))
+        if fit > best: best, found = fit, {}
+        if fit == best: found[p['path']] = p
+    return list(found.values())
+
+
+def claude_known(name, kind):
+    """Their own name for it, else a clear name from the lists seen before; None when Claude has to be looked at."""
+    saved, seen = claude_places()
+    mine = saved.get(f'{kind} {" ".join(claude_key(name))}')
+    if mine: return mine
+    found = claude_find(name, kind, seen, 3)
+    return found[0] if len(found) == 1 else None
+
+
+def claude_place(text):
+    """(what to do, project or chat, its name, their words for a prompt, whether to send) for a request about a Claude project or chat; None when it is something else.
+    Without "in Claude" it counts only with Claude in front or for a name she already knows: "open my budget project" may be a folder."""
+    text = ' '.join(text.split())
+    if re.search(r'\bin the background\b|\bclaude code\b', text, re.I): return None
+    m = CLAUDE_LIST.match(text)
+    if m: return 'list', (m['a'] or m['b']).lower().rstrip('s'), '', '', False
+    m = CLAUDE_REMEMBER.match(text)
+    if m: return ('remember', 'project' if m['kind'].lower().startswith('project') else 'chat', m['name'], '', False) if m['inside'] or claude_front() else None
+    for pattern in CLAUDE_PLACE:
+        m = pattern.match(text)
+        if not m: continue
+        g = m.groupdict(); name = re.sub(r"^(?:claude\s+)|\s+claude$", '', (g['name'] or g['after']).strip(), flags=re.I)
+        kind = 'project' if (g['kind'] or g['kind2']).lower().startswith('project') else 'chat'
+        if len(name.split()) > 8 or CLAUDE_NOT_A_NAME.fullmatch(name): continue
+        words, send = claude_words(g.get('words') or '')
+        if not (g['app'] or g['inside'] or g.get('app2') or re.search(r'\bclaude\b', text[:m.start('words')] if g.get('words') else text, re.I) or re.match(r'\W*(?:(?:and|then)\W+)*(?:ask|prompt|tell) claude\b', g.get('words') or '', re.I)
+                or claude_front() or claude_known(name, kind)): return None
+        return 'new' if g.get('new') and not words else 'prompt' if words else 'open', kind, name, words, send
+    return None
+
+
+def claude_links(more=False):
+    """(the address of the page Claude shows, the projects and chats linked on it). `more` first scrolls the list on."""
+    try:
+        r = hands_call(['links', CLAUDE_APP] + ['more'] * more, timeout=8); data = json.loads(r.stdout) if not r.returncode else {}
+    except (OSError, ValueError, subprocess.TimeoutExpired): data = {}
+    seen = []
+    for link in data.get('links', []):
+        path = claude_path(link.get('url', ''))
+        texts = [t for t in (' '.join(str(link.get(k) or '').split())[:160] for k in ('text', 'name')) if t]
+        if path and texts: seen.append({'path': path, 'title': texts[0][:80], 'also': texts[-1]})
+    return data.get('page', ''), seen
+
+
+def claude_path(url):
+    """/project/<id> or /chat/<id> of a claude.ai address, '' for any other page."""
+    m = re.match(r'https://claude\.ai((?:/code)?/project/[\w-]{8,}|/chat/[\w-]{8,})(?:[/?#]|$)', str(url))
+    return m[1] if m else ''
+
+
+def claude_open(path): return not subprocess.run(['open', '-b', CLAUDE_APP, 'claude://claude.ai' + path], capture_output=True).returncode
+
+
+def claude_store(name='', place=None, seen=(), gone=''):
+    saved, old = claude_places(); fresh = {p['path']: p for p in old if p['path'] != gone}
+    fresh.update((p['path'], p) for p in seen)
+    if name: saved[name] = place
+    write_note(CLAUDE_PLACES, json.dumps({'saved': {k: p for k, p in saved.items() if p['path'] != gone}, 'seen': list(fresh.values())[-600:]}, indent=1))
+
+
+def claude_look(name, kind):
+    """The places in Claude's own list that fit the name; None when the list could not be read."""
+    say('▸', f'Looking through your Claude {kind}s')
+    every, hits = {}, []
+    if not claude_open(f'/{kind}/'): return None   # without an id Claude shows the whole list
+    for n in range(24):
+        if STOPPING: return []
+        time.sleep(.5)
+        _, seen = claude_links(more=n > 10)   # the first five seconds are for the page to load; after that the list is scrolled on
+        new = [p for p in seen if p['path'] not in every]; every.update((p['path'], p) for p in seen)
+        if n == 7 and not any(claude_kind(path) == kind for path in every): claude_open({'project': '/projects', 'chat': '/recents'}[kind])   # the list's own web address, in case the short link went elsewhere
+        found = claude_find(name, kind, every.values())
+        if found and found == hits: break   # the same answer twice: the list has settled
+        hits = found
+        if n > 16 and not new: break   # the end of the list
+    if every: claude_store(seen=every.values())
+    if not every: task_problem('Claude projects and chats could not be read: no links were seen in the app'); return None
+    return hits
+
+
+def claude_arrived(path):
+    """Did Claude open this place? False when it went to a list instead, which is how it answers an address that is gone; None when that could not be seen."""
+    page = ''
+    for _ in range(8):
+        time.sleep(.4); page = claude_links()[0]
+        if path in page: return True
+    return False if re.match(r'https://claude\.ai/(?:projects?|recents|chats?)/?(?:[?#]|$)', page) else None
+
+
+def claude_go(what, kind, name, words, send):
+    """Opens a project or chat by name, remembers one under their own name, or fills a prompt into a new chat of a project."""
+    free_focus(user=True); missing = 'I could not open the Claude app. Is it installed on this Mac?'
+    if what == 'list': return f'Your Claude {kind}s are open.' if claude_open(f'/{kind}/') else missing
+    if what == 'remember': return claude_remember(kind, name)
+    place = claude_known(name, kind)
+    for again in (True, False):
+        if not place:
+            hits = claude_look(name, kind)
+            if STOPPING: return None
+            if hits is None: return f'I could not read your {kind}s in the Claude app. Its list should be open, so you can click it there.'
+            if not hits: return f'I could not find a {kind} called “{name}” in Claude. The list is open so you can look. Once you are in it, say “remember this as my {name} {kind}”.'
+            if len(hits) > 1: return f'I found {len(hits)} {kind}s for “{name}”: ' + ', '.join(f'“{p["title"]}”' for p in hits[:4]) + '. Which one? Say its whole name.'
+            place = hits[0]
+        if not claude_open(place['path']): return missing
+        there = claude_arrived(place['path'])
+        if there is not False: break
+        claude_store(gone=place['path']); place = None   # deleted or moved since she last saw it: look once more
+        if not again: return f'Claude would not open that {kind}. Its list is open instead.'
+    title = place['title']
+    if what == 'open': return f'“{title}” is open in Claude.' if there else f'I asked Claude to open “{title}”, but I could not see whether it did.'
+    if words: say('▸', 'Writing your prompt')
+    prompt = claude_prompt(words) if words else ''
+    if STOPPING: return None
+    how = 'Your prompt' if prompt else 'I could not reword it, so your own words'
+    project = re.fullmatch(r'/project/([\w-]+)', place['path'])
+    if project:   # the project part of this link is not in Claude's help pages, so she never sends from it by herself: a prompt could land outside the project
+        link = f'/new?project={project[1]}' + ('&q=' + urllib.parse.quote((prompt or words)[:14000], safe='') if words else '')
+        if not claude_open(link): return missing
+        if not words: return f'A new Claude chat is open for “{title}”.'
+        return f'{how} {"is" if prompt else "are"} {CLAUDE_FILLED} for “{title}”. ' + ('I did not send it yet: check that it shows the project, then say “send it”.' if send else 'Press Return or say “send it”.')
+    if not words: return f'“{title}” is open in Claude.'
+    subprocess.run(['pbcopy'], input=prompt or words, text=True, capture_output=True)   # no link can fill in an ongoing chat
+    return f'“{title}” is open in Claude, and {how[0].lower() + how[1:] if prompt else "your own words"} {"is" if prompt else "are"} copied. Click its text box and press Command V.'
+
+
+def claude_remember(kind, name):
+    page, seen = claude_links(); path = claude_path(page)
+    if not path or claude_kind(path) != kind:
+        return f'This is not a {kind} page in Claude, so I saved nothing. Open the {kind} itself, then say that again.' if page else f'I could not read which {kind} is open, so I saved nothing. Say “open my {name} {kind} in Claude” with its real name instead.'
+    title = next((p['title'] for p in seen + claude_places()[1] if p['path'] == path), '')
+    claude_store(f'{kind} {" ".join(claude_key(name))}', {'path': path, 'title': title or name}, seen)
+    return f'Saved. “Open my {name} {kind}” now opens ' + (f'“{title}”.' if title else f'this {kind}.')
+
+
 def quick_claude(text):
     """Opens a new chat in the Claude app with their spoken words reworded into a proper prompt. It stays unsent unless they say so."""
     t = plain(text)
     if t in CLAUDE_SEND_IT:
         last = next((r for r in reversed(recent()) if time.time() - r['t'] < 600), None)
-        if not last or CLAUDE_FILLED not in last['a'] or not re.fullmatch(r'claude(?: desktop)?', os.environ.get('ATTICUS_FRONT', ''), re.I): return None   # "it" is something else
+        if not last or CLAUDE_FILLED not in last['a'] or not claude_front(): return None   # "it" is something else
         return 'Sent to Claude.' if claude_send() else 'I could not press Return in Claude. Click its text box and press Return.'
+    place = claude_place(text)
+    if place: return claude_go(*place)
     ask = claude_ask(text)
     if not ask: return None
     words, send = ask
@@ -4846,7 +5049,7 @@ QUICK_HINT = re.compile(r"\b(?:text.to.speech|weather|forecast|rain|raining|snow
 
 def quick_hint(t):
     """Could this be a quick answer? Then the ask waits for the finished sentence before trying one."""
-    if QUICK_HINT.search(t) or STOP_JOB.fullmatch(t) or GOAL_WHERE.fullmatch(t) or GOAL_CARRY.fullmatch(t) or KNOW_ASK.fullmatch(t) or claude_ask(t) or t in CLAUDE_SEND_IT: return True
+    if QUICK_HINT.search(t) or STOP_JOB.fullmatch(t) or GOAL_WHERE.fullmatch(t) or GOAL_CARRY.fullmatch(t) or KNOW_ASK.fullmatch(t) or claude_place(t) or claude_ask(t) or t in CLAUDE_SEND_IT: return True
     if (GOAL_KEEP.fullmatch(t) or GOAL_NO.fullmatch(t) or GOAL_LATER.fullmatch(t)) and goal_offer(): return True
     if json_dict(GOAL_OFFER).get('kind') == 'tidy' and (offer := goal_offer()) and tidy_pick(t, offer) is not None: return True
     try:   # F.R.I.D.A.Y: right after the morning hello, a short yes or no is its answer
@@ -13811,7 +14014,7 @@ def main():
                                                                                                     ('Page', seen.get('page')), ('Selected text', 'yes' if selection_context() else '')) if value)))
     aiming = None if done or marked or drawn or card or selection_context() else goal_think(task)
     plain_ask = not (done or marked or drawn or card or selection_context() or os.environ.get('ATTICUS_CARET'))   # those point at something the card never saw
-    if done and claude_ask(task): remaining, done = None, []   # "open Claude" already ran mid-sentence, but the rest only makes sense with it
+    if done and (claude_place(task) or claude_ask(task)): remaining, done = None, []   # "open Claude" already ran mid-sentence, but the rest only makes sense with it
     quick = not marked and (not commit or os.path.exists(commit)) and pref('instant', True) and fast(remaining if remaining is not None else task)
     stage('instant')
     if quick:
