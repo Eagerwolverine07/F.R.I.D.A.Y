@@ -50,22 +50,31 @@ def main():
             if want in shown: break
         told(*(('PASS', 'the prompt is in the Claude window') if want in shown else ('FAIL', 'the Claude window opened without the prompt in it') if shown
                else ('NOT CHECKED', 'Terminal may not look at the Claude window, so whether the prompt is in it is for your eyes')))
-        looked = by_launchd(atticus.APP, ['--hands', 'see', atticus.CLAUDE_APP], folder)
-        try:
-            with open(os.path.join(folder, 'hands.json')) as f: field = str(json.load(f).get('focusIdentity', '')).split(':')[0]
-        except (OSError, ValueError): field = None
-        if field is None:
+        looked, maps = '', []
+        def see(app):   # claude_send() itself is what gets tried; only the way to her hands differs
+            nonlocal looked; looked = by_launchd(atticus.APP, ['--hands', 'see', app], folder)
+            try:
+                with open(os.path.join(folder, 'hands.json')) as f: maps.append({**json.load(f), 'description': looked}); return maps[-1]
+            except (OSError, ValueError): return None
+        if not see(atticus.CLAUDE_APP):
             told('NOT CHECKED', f'sending: her hands could not be tried from here ({looked.strip().splitlines()[0][:120] if looked.strip() else "no answer"}). Say "send it" with the prompt open to try it'); return failed > 0
-        if want not in letters(looked) or field not in ('AXTextArea', 'AXTextField'):
-            told('FAIL', f'sending: she cannot see the prompt in the text box (cursor in {field or "nothing"}, prompt seen: {want in letters(looked)}), so "send it" will ask you to press Return'); return 1
-        pressed = by_launchd(atticus.APP, ['--hands', 'press', 'return'], folder); answer = ''
+        m = maps[-1]; fields = [n for n in m.get('nodes', []) if n.get('role') in ('AXTextArea', 'AXTextField')]
+        print(f'  (for Claude: {len(m.get("nodes", []))} controls, {len(fields)} text boxes, {sum(bool(n.get("value")) for n in fields)} with text, cursor in {str(m.get("focusIdentity")).split(":")[0]} '
+              f'named "{str(m.get("focused"))[:40]}")')   # counts and the box's own label only
+        def act(args, authorize):
+            first = by_launchd(atticus.APP, ['--hands', 'label', *args], folder)
+            try: check = json.loads(first)
+            except ValueError: return None, subprocess.CompletedProcess(args, 1, first, '')
+            if not authorize(check): return check, subprocess.CompletedProcess(args, 1, 'not allowed', '')
+            did = by_launchd(atticus.APP, ['--hands', *args], folder); return check, subprocess.CompletedProcess(args, 0 if did.startswith('Pressed') else 1, did, '')
+        atticus.hands_map, atticus.hands_action = see, act; wrong.clear()
+        if not atticus.claude_send(prompt): told('FAIL', f'"send it": {" ".join(wrong)}'); return 1
+        answer = ''
         for _ in range(12):
             time.sleep(1.5); answer = seen()
             if 'winter' in answer and 'summer' in answer: break
-        if 'winter' in answer and 'summer' in answer: told('PASS', 'she pressed Return and Claude answered')
-        elif 'Pressed' not in pressed: told('FAIL', f'she could not press Return: {pressed.strip()[:160]}')
-        elif not answer: told('NOT CHECKED', 'she pressed Return; whether Claude answered could not be read from here')
-        else: told('FAIL', 'she pressed Return but no answer came within 20 seconds')
+        told(*(('PASS', 'she pressed Return and Claude answered') if 'winter' in answer and 'summer' in answer else ('FAIL', 'she pressed Return but no answer came within 20 seconds') if answer
+               else ('NOT CHECKED', 'she pressed Return; whether Claude answered could not be read from here')))
     return 1 if failed else 0
 
 

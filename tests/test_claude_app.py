@@ -11,8 +11,10 @@ PROMPT = 'Plan a weekend in Portland, Maine & keep it under $600.\n\nGive me a d
 class ClaudeApp(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup)
-        self.opened, self.code, self.turns, self.wrote = [], 0, [], MagicMock()
-        def run(cmd, **_): self.opened.append(cmd); return subprocess.CompletedProcess(cmd, self.code, '', '')
+        self.opened, self.code, self.turns, self.wrote, self.picture = [], 0, [], MagicMock(), ''
+        def run(cmd, **_):
+            if cmd[1:] == ['--text', 'Claude', '']: return subprocess.CompletedProcess(cmd, 0, self.picture, '')
+            self.opened.append(cmd); return subprocess.CompletedProcess(cmd, self.code, '', '')
         self.small = MagicMock(return_value=(PROMPT + '\n', '')); self.press = MagicMock(side_effect=self.pressing); self.map = {'pid': 7, 'focusIdentity': 'AXTextArea:x', 'description': 'Focused: ' + PROMPT}
         p = patch.multiple(atticus, DIR=folder.name, ask_small=self.small, task_problem=self.wrote, free_focus=MagicMock(), say=MagicMock(), recent=lambda: self.turns, client=lambda: 'claude',
                            hands_map=MagicMock(side_effect=lambda app: self.map), hands_action=self.press, hearing_fixes=lambda: {}); p.start(); self.addCleanup(p.stop)
@@ -71,9 +73,17 @@ class ClaudeApp(unittest.TestCase):
         good = self.map
         for bad in (None, {**good, 'focusIdentity': 'AXButton:x'}, {**good, 'focusIdentity': ''}, {**good, 'description': 'Some older chat'}):
             self.map = bad; self.assertEqual(atticus.quick_claude(ask), left, bad); self.press.assert_not_called()
+            self.assertIn('Return was not pressed in Claude: ', self.wrote.call_args[0][0])
         self.map = good; self.checked = {'pid': 8}   # another app took over between looking and pressing
         self.assertEqual(atticus.quick_claude(ask), left)
         self.press.side_effect = subprocess.TimeoutExpired('x', 1); self.assertEqual(atticus.quick_claude(ask), left)
+
+    def test_the_prompt_is_read_from_the_picture(self):
+        """Her Mac, 29 Dec: the cursor was in the text box, but the controls did not hold its text."""
+        self.map = {**self.map, 'description': 'TextArea "Write your prompt"'}
+        ask = 'open Claude and prompt a weekend in Portland and send it'
+        self.picture = 'Recents\nPlan a week-\nend in Portland, Maine & keep it'; self.assertEqual(atticus.quick_claude(ask), 'Sent to Claude.')
+        self.press.reset_mock(); self.picture = 'Recents\nHow can I help you?'; self.assertIn('could not send it', atticus.quick_claude(ask)); self.press.assert_not_called()
 
     def test_send_it_afterwards(self):
         filled = {'t': time.time(), 'q': 'open claude and prompt x', 'a': atticus.quick_claude('open Claude and prompt x')}

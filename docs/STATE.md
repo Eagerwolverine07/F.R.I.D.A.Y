@@ -7,7 +7,7 @@ on 28 Dec the installed atticus.py and all ten ui files had the same checksums a
 Since then: 2.27 (Transcript) is installed but not merged, and 2.28 (Claude app, contains 2.27) waits to be installed. Base new work on `claude/project-thread-oxqdg3`. Main before this merge was 51db70e. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
 Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.28: "open Claude and prompt..." (branch `claude/project-thread-oxqdg3`, on top of 2.27 b75b2e3; not installed, not merged)
+## Friday 2.28: "open Claude and prompt..." (branch `claude/project-thread-oxqdg3`, on top of 2.27 b75b2e3; 87f598a installed 29 Dec 13:45 ET, its "send it" fix not yet; not merged)
 
 Amber: "when I say open Claude and prompt it should convert the raw things I speak to a good prompt". No change to Atticus.swift. Section "open Claude and prompt it about" above `def fast(text)`.
 - `claude_ask()` finds the command (also "ask Claude...", "new chat in Claude about...", and Claude misheard as clade, clod or cloud) and the words after it. "Open Claude" alone, Claude Code and
@@ -20,7 +20,9 @@ Amber: "when I say open Claude and prompt it should convert the raw things I spe
 - `tools/claude_prompt_check.py` words nine made-up requests for real; `tools/claude_app_try.py` (installer) fills in and sends one test chat, with her hands started by launchd so the app's own permission counts.
 First try on the Mac (29 Dec 13:40 ET) did not install: her Claude 2.1.326 uses Sonnet 5.5, which wrote prompts of up to 218 words; the container's Sonnet 5.6 had passed. Fixed by word limits in
 `CLAUDE_SYSTEM`. Test wording here with `ANTHROPIC_DEFAULT_SONNET_MODEL=claude-sonnet-5-5`.
-Not known until the installer has run: whether the Claude app shows its text box to her hands (needed for "send it").
+Second try (13:44 ET, 87f598a) installed; wording and filling in passed in the real app. "Send it" failed: her hands saw the cursor in the Claude app's AXTextArea but not the text in it (perhaps its many
+sidebar controls fill the 70-control map first). `claude_shows()` now also reads a picture of the window, which did show the prompt there. A Return that was not pressed leaves its reason in tasks-problems.log.
+Not known until the installer has run again: whether that Return is pressed.
 Known limits: always a new chat; no files, projects or selected text; the Claude app's own model setting is used.
 
 ## Friday 2.27: Transcript as a conversation (branch `claude/transcript-bubbles`, on top of 2.26; installed 29 Dec 13:16 ET, b75b2e3, every check passed; NOT merged)

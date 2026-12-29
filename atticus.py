@@ -3683,17 +3683,31 @@ def claude_prompt(words):
     return said.strip()
 
 
+def claude_shows(m, prompt):
+    """Is this prompt in the Claude window? Read from its controls, else from a picture of it: on her Mac the controls name the text box but not what is in it."""
+    letters = lambda text: re.sub(r'[\W\d_]', '', text.lower())
+    want = letters(prompt)[:25]
+    if want in letters(m['description']): return True
+    try: return want in letters(subprocess.run([APP, '--text', 'Claude', ''], capture_output=True, text=True, timeout=20).stdout)
+    except (OSError, subprocess.TimeoutExpired): return False
+
+
 def claude_send(prompt=''):
-    """Presses Return in the Claude app, but only with the cursor in its text field and, when given, this prompt in view. True when pressed."""
-    want = re.findall(r'[a-z]+', prompt.lower())[:6]
+    """Presses Return in the Claude app, but only with the cursor in its text field and, when given, this prompt in view. True when pressed; a miss leaves its reason in the log."""
+    why = 'the app could not be read'
     for _ in range(12):   # a cold start of the app takes seconds
         m = hands_map(CLAUDE_APP)
-        if m and str(m.get('focusIdentity', '')).startswith(('AXTextArea', 'AXTextField')) and ' '.join(want) in ' '.join(re.findall(r'[a-z]+', m['description'].lower())): break
+        if m:
+            field = str(m.get('focusIdentity', '')).split(':')[0]
+            if field not in ('AXTextArea', 'AXTextField'): why = f'the cursor was in {field or "nothing"}, not in the text box'
+            elif claude_shows(m, prompt): break
+            else: why = 'the prompt was not in the window'
         time.sleep(.5)
-    else: return False
+    else: task_problem(f'Return was not pressed in Claude: {why}'); return False
     try: check, r = hands_action(['press', 'return'], lambda check: check.get('pid') == m['pid'])   # their own "send it" is the yes, for this app only
-    except (OSError, ValueError, subprocess.TimeoutExpired): return False
-    return bool(check) and not r.returncode
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error: check, r, why = None, None, type(error).__name__
+    if check and not r.returncode: return True
+    task_problem(f'Return was not pressed in Claude: {" ".join(r.stdout.split())[-200:] if r else why}'); return False
 
 
 def quick_claude(text):
