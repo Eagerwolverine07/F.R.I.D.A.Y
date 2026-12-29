@@ -126,6 +126,17 @@ class ClaudePlaces(unittest.TestCase):
         atticus.quick_claude('in my friday project, ask Claude to list ideas'); self.assertEqual(self.opened[-1], 'claude://claude.ai' + N); self.assertEqual(len(self.copied), 2)   # a new-style project is one ongoing chat
         self.small.return_value = ('', ''); self.assertIn('your own words are copied', atticus.quick_claude('in my Boston trip ideas chat, ask Claude to add a museum'))
 
+    def test_the_best_fit_of_the_right_kind_wins(self):
+        p = lambda path, title: {'path': path, 'title': title}
+        self.assertEqual(atticus.claude_find('trip', 'project', [p(A, 'Boston trip'), p(C, 'Trip'), p(B, 'Trip')]), [p(B, 'Trip')])   # the weaker fit goes, and a chat is no project
+        atticus.claude_store(seen=[p(A, 'Boston trip')]); self.assertIsNone(atticus.claude_known('trip', 'project')); self.assertEqual(atticus.claude_known('Boston', 'project'), p(A, 'Boston trip'))   # a weak fit is looked up in Claude first
+
+    def test_their_own_name_goes_with_a_deleted_place(self):
+        atticus.claude_store('project yard', {'path': A, 'title': 'x'}); atticus.claude_store(gone=A); self.assertEqual(atticus.claude_places(), ({}, []))
+
+    def test_no_chat_page_is_no_chat(self):
+        self.page = 'https://claude.ai/new'; self.assertIn('so I saved nothing', atticus.quick_claude('remember this as my yard chat in Claude'))
+
     def test_a_broken_file_is_no_trouble(self):
         for text in ('', '[]', '{"saved": [], "seen": {}}', '{"saved": {"project resume": 1}, "seen": [1, {"path": 2}]}'):
             Path(self.file).write_text(text); self.assertEqual(atticus.claude_places(), ({}, []), text)
