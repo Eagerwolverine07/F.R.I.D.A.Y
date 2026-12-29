@@ -4,10 +4,10 @@ Updated by whichever session changes it. Last updated: 2026-12-29.
 
 **Now:** on 2026-12-28 Amber asked to merge everything again, so main holds all work up to Friday 2.26 (`claude/project-thread-txljh5` f89b939 plus notes). Her Mac ran that until 29 Dec:
 on 28 Dec the installed atticus.py and all ten ui files had the same checksums as main (Atticus.swift is compiled, so it was not compared; no change to it since 2.23). Base new work on main.
-Since then: 2.27 (Transcript) is installed but not merged, and 2.28 (Claude app, contains 2.27) waits to be installed. Base new work on `claude/project-thread-oxqdg3`. Main before this merge was 51db70e. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
+Since then: 2.28 (Claude app, contains 2.27 Transcript) is installed, 29 Dec, and not merged. Base new work on `claude/project-thread-oxqdg3`. Main before this merge was 51db70e. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
 Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.28: "open Claude and prompt..." (branch `claude/project-thread-oxqdg3`, on top of 2.27 b75b2e3; f273931 installed 29 Dec 13:52 ET, everything but "send it" works; not merged)
+## Friday 2.28: "open Claude and prompt..." (branch `claude/project-thread-oxqdg3`, on top of 2.27 b75b2e3; 7da5edd installed 29 Dec 14:31 ET, every check passed; not merged)
 
 Amber: "when I say open Claude and prompt it should convert the raw things I speak to a good prompt". No change to Atticus.swift. Section "open Claude and prompt it about" above `def fast(text)`.
 - `claude_ask()` finds the command (also "ask Claude...", "new chat in Claude about...", and Claude misheard as clade, clod or cloud) and the words after it. "Open Claude" alone, Claude Code and
@@ -24,7 +24,8 @@ Second try (13:44 ET, 87f598a) installed; wording and filling in passed in the r
 sidebar controls fill the 70-control map first). `claude_shows()` now also reads a picture of the window, which did show the prompt there. A Return that was not pressed leaves its reason in tasks-problems.log.
 Third try (13:51 ET, f273931) installed; the picture found the prompt and 70 controls did fill the map, but Return was refused ("requires the same observed field and window"): the focus identity (path and
 place of the box) differed between `see` and `press`, why is not known. `claude_send()` now looks and presses again up to three times, then clicks Claude's own "Send message" button; the installer prints where the box was.
-Not known until the installer has run again: which of the two sends it. If neither: the check is `cli()` in Atticus.swift, "Return requires the same observed field".
+Fourth try (14:29 ET, 7da5edd): every check passed; Return went through on the first press and Claude answered, so the retries and the Send button were not needed. If it is refused again: the check is `cli()` in
+Atticus.swift, "Return requires the same observed field".
 Known limits: always a new chat; no files, projects or selected text; the Claude app's own model setting is used.
 
 ## Friday 2.27: Transcript as a conversation (branch `claude/transcript-bubbles`, on top of 2.26; installed 29 Dec 13:16 ET, b75b2e3, every check passed; NOT merged)
