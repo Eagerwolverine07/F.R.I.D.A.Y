@@ -18,7 +18,7 @@ class ClaudePlaces(unittest.TestCase):
             if cmd == ['pbcopy']: self.copied.append(k['input'])
             else:
                 self.opened.append(cmd[-1]); path = cmd[-1].removeprefix('claude://claude.ai')
-                if not self.stuck: self.page = 'https://claude.ai' + ({'project': '/projects', 'chat': '/recents'}[atticus.claude_kind(path)] if path in ('/project/', '/chat/', '/projects', '/recents') or path in self.gone else path)
+                if not self.stuck: self.page = 'https://claude.ai' + (('/projects' if path.startswith('/project') or path == N else '/recents') if path in ('/project/', '/chat/', '/projects', '/recents') or path in self.gone else path)
             return subprocess.CompletedProcess(cmd, self.code, '', '')
         def call(args, **_):
             self.assertEqual(args[:2], ['links', atticus.CLAUDE_APP]); self.scrolls += args[2:] == ['more']
@@ -86,6 +86,10 @@ class ClaudePlaces(unittest.TestCase):
         def elsewhere(path): ok = real(path); self.page = 'https://claude.ai/new' if path in ('/project/', '/chat/') else self.page; return ok
         with patch.object(atticus, 'claude_open', elsewhere): self.assertEqual(atticus.quick_claude('open my garden project in Claude'), '“Garden plans” is open in Claude.')
         self.assertEqual(self.opened[:2], ['claude://claude.ai/project/', 'claude://claude.ai/projects'])
+
+    def test_only_chats_in_sight_is_not_a_missing_project(self):
+        only = lambda more=False: ('https://claude.ai/new', [{'path': C, 'title': TITLES[C], 'also': TITLES[C]}])
+        with patch.object(atticus, 'claude_links', only): self.assertIn('I could not read your projects', atticus.quick_claude('open my garden project in Claude'))
 
     def test_deleted_since(self):
         atticus.quick_claude('open my resume project in Claude'); self.gone = {A}

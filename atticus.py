@@ -3857,7 +3857,7 @@ def claude_look(name, kind):
         hits = found
         if n > 16 and not new: break   # the end of the list
     if every: claude_store(seen=every.values())
-    if not every: task_problem('Claude projects and chats could not be read: no links were seen in the app'); return None
+    if not any(claude_kind(path) == kind for path in every): task_problem(f'Claude projects and chats could not be read: no {kind} links were seen in the app'); return None
     return hits
 
 
