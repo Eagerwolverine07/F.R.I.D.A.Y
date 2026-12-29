@@ -3653,11 +3653,11 @@ Return only the finished prompt, in the speaker's own voice ("I", "my") and lang
 
 - Never answer or carry out the request. You only word it.
 - Keep every fact, name, number, date, limit and wish they said. When they corrected themselves, keep only the last version. Fix a word only when it is plainly misheard.
-- Never add facts, names, numbers, preferences or requirements they did not say. Do not leave blanks or placeholders for them to fill in.
+- Never add facts, names, numbers, preferences or requirements they did not say, nor who does or gets something when they left that open. Do not leave blanks or placeholders for them to fill in.
 - Leading command words such as "prompt it to", "ask it about", "type" and all filler words are not part of the prompt.
 - Say first what they want done, then the background that matters, then what the answer should look like.
 - For anything bigger than a simple question, spell out what a really useful answer to that kind of task holds, even when they did not say it: a trip needs a plan per day with rough costs and why each pick fits, a comparison needs a clear recommendation, a text needs its reader, tone and length. This is about the shape of the answer only, never a new fact or wish.
-- Match the size of the request. A simple question becomes one or two clear sentences. A bigger job becomes short paragraphs, or a short list when there are several requirements. Never use headings for a small request, and never pad.
+- Match the size of the request. A simple question becomes one or two clear sentences, at most 40 words. A bigger job becomes one or two short paragraphs, at most 90 words; only when they said a lot, at most 150 words. Every sentence has to change the answer: name the two to four things that matter most in it, and leave out what any good answer has anyway. Never use headings.
 - When the job is big and something important was left open, end with one sentence asking Claude to ask about exactly that before starting. Otherwise do not mention it."""
 
 

@@ -18,6 +18,8 @@ Amber: "when I say open Claude and prompt it should convert the raw things I spe
   when the cursor is in a text field and the prompt is in view (`claude_send()`).
 - Mid-sentence, "open Claude" may already have run on its own; `main()` then takes the whole sentence instead of the rest.
 - `tools/claude_prompt_check.py` words nine made-up requests for real; `tools/claude_app_try.py` (installer) fills in and sends one test chat, with her hands started by launchd so the app's own permission counts.
+First try on the Mac (29 Dec 13:40 ET) did not install: her Claude 2.1.326 uses Sonnet 5.5, which wrote prompts of up to 218 words; the container's Sonnet 5.6 had passed. Fixed by word limits in
+`CLAUDE_SYSTEM`. Test wording here with `ANTHROPIC_DEFAULT_SONNET_MODEL=claude-sonnet-5-5`.
 Not known until the installer has run: whether the Claude app shows its text box to her hands (needed for "send it").
 Known limits: always a new chat; no files, projects or selected text; the Claude app's own model setting is used.
 
