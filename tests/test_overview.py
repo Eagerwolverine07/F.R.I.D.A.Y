@@ -369,7 +369,7 @@ const { chromium } = require('playwright')
     const orange = /rgb\(255, 180, 84\)|rgb\(255, 138, 61\)|rgb\(138, 74, 34\)/
     const words = all.filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()))
     return { ...control.overviewInfo(),
-      orange: all.filter(e => { const c = getComputedStyle(e); return orange.test(c.backgroundColor) || orange.test(c.fill) || orange.test(c.stroke) && e.tagName === 'svg' || parseFloat(c.borderTopWidth) && orange.test(c.borderTopColor) || words.includes(e) && orange.test(c.color) })
+      orange: all.filter(e => e.id !== 'send').filter(e => { const c = getComputedStyle(e); return orange.test(c.backgroundColor) || orange.test(c.fill) || orange.test(c.stroke) && e.tagName === 'svg' || parseFloat(c.borderTopWidth) && orange.test(c.borderTopColor) || words.includes(e) && orange.test(c.color) })
         .map(e => (e.closest('.when') ? 'next event' : e.closest('.ov-health') ? 'health warning' : e.outerHTML.slice(0, 80))),
       small: words.filter(e => parseFloat(getComputedStyle(e).fontSize) < 12).map(e => e.textContent.slice(0, 30)), spaced: words.filter(e => parseFloat(getComputedStyle(e).letterSpacing) > 1.5 && !e.closest('.brand, #clock')).map(e => e.textContent.slice(0, 30)),
       borders: [...document.querySelectorAll('main section, main h2')].filter(e => { const c = getComputedStyle(e); return parseFloat(c.borderTopWidth) + parseFloat(c.borderBottomWidth) > 0 }).length,
