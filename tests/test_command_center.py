@@ -470,13 +470,24 @@ class PageTests(unittest.TestCase):
         self.assertIn('two', o['live'])   # a new question starts its own turn: the last one's log line does not end it
 
     def test_the_transcript_is_plain_words(self):
-        def shown(text): return self.run_page([['update', {**STATE, 'transcript': [{'you': 'q', 'friday': text, 'at': 1}]}]])['talk'].split('» ')[1].split('</p>')[0]
+        def shown(text): return self.run_page([['update', {**STATE, 'transcript': [{'you': 'q', 'friday': text, 'at': 1}]}]])['talk'].split('» </span>')[1].split('</p>')[0]
         for text, plain in (('The playground is set to **Aura 2**, with *Thalia*.', 'The playground is set to Aura 2, with Thalia.'), ('# Plan\n## Two', 'Plan\nTwo'),
                             ('Run `2**3**2` or `__init__`', 'Run 2**3**2 or __init__'), ('See [the docs](https://x.y/z) and __this__', 'See the docs and this'),
                             ('2 * 3 * 4 and snake_case_name and a*b*c', '2 * 3 * 4 and snake_case_name and a*b*c'), ('**One** and **two**', 'One and two'),
                             ('***Both***', 'Both'), ('*note: 2 * 3', '*note: 2 * 3'), ('**<b>x</b>**', '&lt;b&gt;x&lt;/b&gt;')):
             self.assertEqual(shown(text), plain, text)
-        self.assertIn('» set to Aura', self.run_page([['live', 'answer', 'set to **Aura']])['live'])   # half streamed: no stray stars either
+        self.assertIn('» </span>set to Aura', self.run_page([['live', 'answer', 'set to **Aura']])['live'])   # half streamed: no stray stars either
+
+    def test_songs_show_as_cards(self):
+        def talk(text): return self.run_page([['update', {**STATE, 'transcript': [{'you': 'play music', 'friday': text, 'at': 1}]}]])['talk']
+        for text, song, by in (('Already playing Born to Shine by Diljit Dosanjh.', 'Born to Shine', 'Diljit Dosanjh · already playing'),
+                               ('Picking up where you left off: Stand by Me by Ben E. King.', 'Stand by Me', 'Ben E. King · playing'),
+                               ('Playing Bad Habit by Steve Lacy on Spotify.', 'Bad Habit', 'Steve Lacy on Spotify · playing')):
+            self.assertIn(f'<b>♪ {song}</b><small>{by}</small>', talk(text), text)
+        for text in ('Playing chess by the window.', 'Going full screen.', 'Already playing Born to Shine.'):
+            self.assertNotIn('class="tune"', talk(text), text)
+        self.assertIn('&lt;i&gt;', talk('Already playing <i> by <i>.'))
+        self.assertIn('<button id="send" aria-label="Send">', PAGE)
 
     def test_twelve_hour_clock(self):
         o = self.run_page([])

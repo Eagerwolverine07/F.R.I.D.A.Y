@@ -7,6 +7,11 @@ on 28 Dec the installed atticus.py and all ten ui files had the same checksums a
 Nothing waits on a branch. Main before this merge was 51db70e. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
 Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.27: Transcript as a conversation (branch `claude/transcript-bubbles`, on top of 2.26; NOT merged)
+
+Amber, 29 Dec: "I want to implement Final A" (the Transcript design she approved 27 Dec). Only `ui/control.html` and its tests changed: your words in bubbles on
+the right, hers beside a small hexagon, the music code's own song replies as cards, a Send button. The orange check skips `#send`: her design has it orange.
+
 ## Friday 2.26: answers start sooner (branch `claude/project-thread-txljh5`, on top of 2.25; merged to main 2026-12-28; installed 28 Dec 00:32 ET, f89b939, every check passed)
 
 Amber: "lets try tests to optimize the speed of the process overall". No change to Atticus.swift.

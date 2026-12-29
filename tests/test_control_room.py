@@ -111,7 +111,7 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(PAGE.count('    stick()\n'), 2)   # finished turns and words in flight both follow the newest line
         self.assertIn('level(v) {', PAGE)   # the voice bars move on the real sound (test_reactor)
         self.assertIn("prefers-reduced-motion: reduce)').matches", PAGE)
-        for field in ('r.you', 'plain(r.friday)', 'live.heard', 'plain(live.answer)', 'cap(t.title)', 'cap(f.title)', 'cap(r.title)', 'f.sub', 'cap(g.label.toLowerCase())', 'q.name'):
+        for field in ('t', 'm[2] || m[5]', 'm[3] || m[6]', 'cap(t.title)', 'cap(f.title)', 'cap(r.title)', 'f.sub', 'cap(g.label.toLowerCase())', 'q.name'):
             self.assertIn('esc(' + field + ')', PAGE)   # every word from her data is escaped (the page tests run it too)
         self.assertIn("$('song').textContent = m.title", PAGE)   # the song goes in as plain text, which needs no escaping
 
@@ -125,7 +125,7 @@ class WiringTests(unittest.TestCase):
         relay = SWIFT[SWIFT.index('func relay('):SWIFT.index('func windowWillClose(_ n: Notification) { rest() }')]
         for kind in ('"reset"', '"heard"', '"answer"'): self.assertIn(kind, relay)
         self.assertIn('JSONSerialization.data(withJSONObject: [kind, text])', relay)   # words reach the page as data, never as code
-        self.assertIn('live(kind, text)', PAGE); self.assertIn('esc(live.heard)', PAGE); self.assertIn('esc(plain(live.answer))', PAGE)
+        self.assertIn('live(kind, text)', PAGE); self.assertIn('yours(live.heard)', PAGE); self.assertIn('hers(live.answer)', PAGE)
 
     def test_stays_light_on_the_mac(self):
         # spinning parts are separate layers turned by the GPU; the voice bars only run while there is sound; hidden means paused
