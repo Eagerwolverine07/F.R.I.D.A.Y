@@ -3,10 +3,10 @@
 Updated by whichever session changes it. Last updated: 2026-12-29.
 
 **Now:** on 2026-12-29 Amber asked to merge, so main holds all work up to Friday 2.28 (`claude/project-thread-oxqdg3` 7da5edd plus notes, which contains 2.27 Transcript). It is what her Mac runs. Base new work on main.
-Waiting on a branch: Friday 2.29 (`claude/project-thread-oxqdg3`), not yet installed, below. Main before this merge was dc6e966 (2.26). Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
+Waiting on a branch: Friday 2.29 (`claude/project-thread-oxqdg3` 8d376c3), which is what her Mac runs, below. Main before this merge was dc6e966 (2.26). Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
 Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.29: Claude projects and chats by voice (branch `claude/project-thread-oxqdg3`, on top of main 8268df1; in Downloads 29 Dec, not installed yet)
+## Friday 2.29: Claude projects and chats by voice (branch `claude/project-thread-oxqdg3`, on top of main 8268df1; 8d376c3 installed 29 Dec 16:52 ET, not merged)
 
 Amber, after the research on it: "lets make it then". Section "open my resume project in Claude" above `quick_claude` in atticus.py, and one new hands call, `--hands links app [more]` (Atticus.swift; not a model verb).
 - **By name.** `claude_look()` opens Claude's own list by its official link without an id (`claude://claude.ai/project/` or `/chat/`; after 4 s without links `/projects` or `/recents`), reads every link's name and address
@@ -16,7 +16,9 @@ Amber, after the research on it: "lets make it then". Section "open my resume pr
 - **Prompt inside a project.** `/new?project=<id>&q=` is not documented by Anthropic, so it is never sent by itself, even on "...and send it"; "send it" after a look works. A chat, or a new-style project
   (`/code/project/chan_...`, one ongoing conversation), is opened and the prompt copied for Command V.
 - `tools/claude_places_try.py` (installer) does it for real in her app, sends nothing and prints only counts: names stay on the Mac.
-Not known until that try: whether Claude's links give their address (`AXURL`), whether the page address follows inside the app, and whether the chat really joins the project.
+The try in her app (29 Dec 16:55 ET): links do give their address, the page address does follow, 7 projects and 37 chats were read (about 35 s for a whole list; a known name opens at once), and one of each opened by name.
+Still not known: whether `/new?project=` really puts the chat in the project. The picture of the window came back empty, why is not known (she had just switched to Brave), and no project link showed on the new-chat page.
+Also open: whether scrolling loads older chats beyond those 37.
 
 ## Friday 2.28: "open Claude and prompt..." (branch `claude/project-thread-oxqdg3`, on top of 2.27 b75b2e3; merged to main 2026-12-29; 7da5edd installed 29 Dec 14:31 ET, every check passed)
 
