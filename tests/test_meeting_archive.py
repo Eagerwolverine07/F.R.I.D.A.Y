@@ -117,6 +117,60 @@ class ArchiveTests(unittest.TestCase):
         self.assertIn('Resumed decision',call.call_args.args[1])
         self.assertEqual(len(result['transcript']),2)
 
+    def rows(self, *rows):
+        return [{'kind': 'transcript', 'at': 1000 + at, 'seconds': at, 'text': text, 'mic': mic, 'speaker': 'You' if mic else 'Zoom'} for at, mic, text in rows]
+
+    def heard(self, *rows): return [r['text'] for r in atticus.meeting_unecho(self.rows(*rows)) if r['mic']]
+
+    def test_the_calls_own_sound_in_the_microphone_is_not_you(self):
+        them = (10, False, 'We decided to hold the spring sale on April 12 at the library.')
+        self.assertEqual(self.heard(them, (11, True, 'We decided to hold the spring sale on April 12 at the library.')), [])
+        self.assertEqual(self.heard((8, True, 'we decided to hold a spring sale on April 12'), them), [])   # often heard first, and a little wrong
+        self.assertEqual(self.heard(them, (11, True, 'I can bring the plants.'), (12, True, 'Yeah.')), ['I can bring the plants.', 'Yeah.'])
+        self.assertEqual(self.heard(them, (40, True, 'We decided to hold the spring sale on April 12 at the library.')), ['We decided to hold the spring sale on April 12 at the library.'])   # said much later: theirs
+        self.assertEqual(self.heard(them, (12, True, 'We decided to hold the spring sale. Perfect, and I will print every poster and then call Maria about the room today.')),
+                         ['Perfect, and I will print every poster and then call Maria about the room today.'])
+        self.assertEqual(self.heard((10, False, 'Okay yeah'), (10, True, 'Okay yeah')), ['Okay yeah'])   # short answers are said by both
+        self.assertEqual(self.heard((10, False, 'It’s settled then'), (10, True, "It's settled then")), [])
+        self.assertEqual(self.heard((10, False, 'the big room on the next date'), (10, True, 'the room the date')), ['the room the date'])   # loose words are no echo
+        others = self.rows(them, (10, True, 'We decided to hold the spring sale on April 12 at the library.'))
+        self.assertEqual(atticus.meeting_unecho(others), others[:1]); self.assertEqual(atticus.meeting_unecho(others[:1] + [{'text': 'No time on it', 'mic': True}])[1:], [{'text': 'No time on it', 'mic': True}])
+
+    def test_reading_cleans_and_the_journal_keeps_everything(self):
+        for r in self.rows((10, False, 'Maria will book the room by Friday.'), (11, True, 'Maria will book the room by Friday.'), (15, True, 'I will send the plant list.')): atticus.meeting_append('fake-call', r)
+        atticus.meeting_append('fake-call', {'kind': 'ended', 'at': 1, 'duration': 20})
+        atticus.meeting_append('fake-call', {'kind': 'summary', 'text': 'Made before', 'action_items': [], 'source': 'claude', 'revision': [3, 1, 20]})
+        m = atticus.meeting_read('fake-call')
+        self.assertEqual([r['text'] for r in m['transcript']], ['Maria will book the room by Friday.', 'I will send the plant list.']); self.assertEqual(m['summary'], 'Made before')
+        self.assertEqual((self.folder / 'events.jsonl').read_text().count('Maria will book'), 2)
+        self.assertNotIn('You: Maria', atticus.meeting_command({'action': 'export', 'id': 'fake-call'})['markdown'])
+
+    def test_live_answers_do_not_see_the_echo(self):
+        rows = self.rows((10, False, 'Maria will book the room by Friday.'), (11, True, 'Maria will book the room by Friday.'))
+        self.assertEqual(atticus.meeting_prompt({'now': 1020, 'transcript': rows, 'question': 'When?'})[1].count('Maria will book'), 1)
+
+    def test_recap_as_claude_really_writes_it(self):
+        fenced = '```json\n{"summary": "The sale is on April 12.", "action_items": [{"owner": "Maria", "task": "Book the room", "due": "Friday", "note": null}, "Print posters", " "]}\n```'
+        self.assertEqual(atticus.meeting_recap(fenced), ('The sale is on April 12.', ['Maria · Book the room · Friday', 'Print posters']))
+        for bad in ('no recap', '{"summary": "", "action_items": []}', '{"summary": "x"}', '{"summary": 3, "action_items": []}'):
+            with self.assertRaises(ValueError, msg=bad): atticus.meeting_recap(bad)
+
+    def test_a_missed_recap_is_said_and_made_later(self):
+        for r in self.rows((10, False, 'PRIVATE words about Maria.'),): atticus.meeting_append('fake-call', r)
+        atticus.meeting_append('fake-call', {'kind': 'ended', 'at': 1, 'duration': 20})
+        with patch.object(atticus.shutil, 'which', return_value='/fake/claude'), patch.object(atticus, 'client', return_value='claude'):
+            with patch.object(atticus, 'meeting_call', return_value=('sorry, PRIVATE', {})):
+                self.assertIn('Transcript excerpt', atticus.meeting_finish('fake-call')['summary'])
+            log = (self.root / 'tasks-problems.log').read_text(); self.assertIn('A meeting recap could not be made', log); self.assertNotIn('PRIVATE', log)
+            with patch.object(atticus, 'meeting_call', return_value=('{"summary":"Real recap","action_items":[]}', {})) as call:
+                m = atticus.meeting_finish('fake-call'); self.assertEqual((m['summary'], m['summary_source']), ('Real recap', 'claude'))
+                self.assertEqual(atticus.meeting_finish('fake-call')['summary'], 'Real recap'); call.assert_called_once()
+        self.assertEqual((self.folder / 'events.jsonl').read_text().count('"source": "local"'), 1)
+
+    def test_closing_the_panel_lets_the_recap_finish(self):
+        source = (Path(atticus.ME).parent / 'Atticus.swift').read_text(); body = source[source.index('    func discard() {\n        if running { stop(paused:true) }'):]
+        self.assertLess(body.index('finishing = nil'), body.index('cancelWork()'))
+
     def test_cancelled_summary_lock_does_not_block_the_next_finish(self):
         (self.folder/'summary.once').touch(mode=0o600)
         atticus.meeting_append('fake-call',{'kind':'transcript','text':'Survives cancellation','seconds':10})

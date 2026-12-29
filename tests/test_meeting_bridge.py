@@ -237,7 +237,8 @@ Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
   guard FileManager.default.fileExists(atPath:folder+"/events.jsonl") else { fail("Close deleted durable transcript") }
   stage=18
  case 18:
-  guard cancelledFinishes.allSatisfy({ !$0.isRunning }) else { return }
+  guard !cancelledFinishes[0].isRunning else { return }
+  guard cancelledFinishes[1].isRunning else { fail("Close cut the recap off") }; cancelledFinishes[1].terminate()
   guard meeting.finishing == nil && meeting.panel == nil else { fail("Close kept worker or panel") }
   meeting.open();stage=19
  case 19:
