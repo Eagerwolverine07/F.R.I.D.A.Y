@@ -7,13 +7,15 @@ SAID = "open claude and prompt this is a test from Friday's installer, um, just 
 LABEL = 'com.atticus.claude-try'
 
 
-def by_launchd(app, args, folder):
+def by_launchd(app, args, folder, receipt=None):
     """The app's own hands. Started by macOS itself, so its own Accessibility permission counts and not Terminal's."""
     out, plist, target = os.path.join(folder, 'out'), os.path.join(folder, LABEL + '.plist'), f'gui/{os.getuid()}'
     open(out, 'w').close()
     with open(plist, 'wb') as f:
-        plistlib.dump({'Label': LABEL, 'ProgramArguments': [app, *args], 'RunAtLoad': True, 'StandardOutPath': out, 'StandardErrorPath': out,
-                       'EnvironmentVariables': {'ATTICUS_HANDS_STATE': os.path.join(folder, 'hands.json')}}, f)
+        given = os.path.join(folder, 'in')
+        with open(given, 'w') as g: g.write(json.dumps(receipt) if receipt else '')
+        plistlib.dump({'Label': LABEL, 'ProgramArguments': [app, *args], 'RunAtLoad': True, 'StandardOutPath': out, 'StandardErrorPath': out, 'StandardInPath': given,
+                       'EnvironmentVariables': {'ATTICUS_HANDS_STATE': os.path.join(folder, 'hands.json'), 'ATTICUS_HANDS_RECEIPT': '1' if receipt else '0'}}, f)
     subprocess.run(['launchctl', 'bootout', f'{target}/{LABEL}'], capture_output=True)
     try:
         r = subprocess.run(['launchctl', 'bootstrap', target, plist], capture_output=True, text=True, timeout=15)
@@ -50,7 +52,7 @@ def main():
             if want in shown: break
         told(*(('PASS', 'the prompt is in the Claude window') if want in shown else ('FAIL', 'the Claude window opened without the prompt in it') if shown
                else ('NOT CHECKED', 'Terminal may not look at the Claude window, so whether the prompt is in it is for your eyes')))
-        looked, maps = '', []
+        looked, maps, looks, way = '', [], [], []
         def see(app):   # claude_send() itself is what gets tried; only the way to her hands differs
             nonlocal looked; looked = by_launchd(atticus.APP, ['--hands', 'see', app], folder)
             try:
@@ -63,17 +65,21 @@ def main():
               f'named "{str(m.get("focused"))[:40]}")')   # counts and the box's own label only
         def act(args, authorize):
             first = by_launchd(atticus.APP, ['--hands', 'label', *args], folder)
+            if args[0] == 'press': looks.append(f'{str(maps[-1].get("focusIdentity"))[:200]} in window {maps[-1].get("windowID")}')
             try: check = json.loads(first)
             except ValueError: return None, subprocess.CompletedProcess(args, 1, first, '')
             if not authorize(check): return check, subprocess.CompletedProcess(args, 1, 'not allowed', '')
-            did = by_launchd(atticus.APP, ['--hands', *args], folder); return check, subprocess.CompletedProcess(args, 0 if did.startswith('Pressed') else 1, did, '')
+            did = by_launchd(atticus.APP, ['--hands', *args], folder, check if args[0] == 'click' else None)   # a Send button needs the yes that claude_send() just gave
+            way.append(args[0]); return check, subprocess.CompletedProcess(args, 0 if did.startswith(('Pressed', 'Clicked')) else 1, did, '')
         atticus.hands_map, atticus.hands_action = see, act; wrong.clear()
-        if not atticus.claude_send(prompt): told('FAIL', f'"send it": {" ".join(wrong)}'); return 1
+        sent = atticus.claude_send(prompt)
+        if len(looks) > 1 or not sent: print('  (for Claude: tried ' + ', '.join(way) + '; the text box was at ' + ' | '.join(looks) + ')')
+        if not sent: told('FAIL', f'"send it": {" ".join(wrong)}'); return 1
         answer = ''
         for _ in range(12):
             time.sleep(1.5); answer = seen()
             if 'winter' in answer and 'summer' in answer: break
-        told(*(('PASS', 'she pressed Return and Claude answered') if 'winter' in answer and 'summer' in answer else ('FAIL', 'she pressed Return but no answer came within 20 seconds') if answer
+        told(*(('PASS', f'she sent it ({way[-1]}) and Claude answered') if 'winter' in answer and 'summer' in answer else ('FAIL', 'she pressed Return but no answer came within 20 seconds') if answer
                else ('NOT CHECKED', 'she pressed Return; whether Claude answered could not be read from here')))
     return 1 if failed else 0
 

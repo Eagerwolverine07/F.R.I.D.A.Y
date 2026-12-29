@@ -21,10 +21,11 @@ class ClaudeApp(unittest.TestCase):
         for target, new in ((atticus.subprocess, {'run': run}), (atticus.time, {'sleep': lambda s: None})):
             p = patch.multiple(target, **new); p.start(); self.addCleanup(p.stop)
         p = patch.dict(os.environ, {'ATTICUS_FRONT': 'Google Chrome'}); p.start(); self.addCleanup(p.stop); os.environ.pop('ATTICUS_LIVE', None)
-        self.checked = {'pid': 7}
+        self.checked, self.did, self.refuse = {'pid': 7}, [], []
 
     def pressing(self, args, authorize):
-        ok = authorize(self.checked); return self.checked, subprocess.CompletedProcess(args, 0 if ok else 1, '', '')
+        self.did.append(args[0]); ok = authorize(self.checked); said = self.refuse.pop(0) if self.refuse else '' if ok else 'Action cancelled.'
+        return self.checked, subprocess.CompletedProcess(args, 1 if said else 0, said, '')
 
     def link(self): return urllib.parse.parse_qs(urllib.parse.urlsplit(self.opened[-1][-1]).query).get('q', [''])[0]
 
@@ -84,6 +85,14 @@ class ClaudeApp(unittest.TestCase):
         ask = 'open Claude and prompt a weekend in Portland and send it'
         self.picture = 'Recents\nPlan a week-\nend in Portland, Maine & keep it'; self.assertEqual(atticus.quick_claude(ask), 'Sent to Claude.')
         self.press.reset_mock(); self.picture = 'Recents\nHow can I help you?'; self.assertIn('could not send it', atticus.quick_claude(ask)); self.press.assert_not_called()
+
+    def test_a_page_that_still_moves_gets_another_try(self):
+        """Her Mac, 29 Dec 13:52: the page moved between the look and the key, so the key was refused."""
+        ask, moved = 'open Claude and prompt a weekend in Portland and send it', 'not_done: Return requires the same observed field and window. Run see again.'
+        for refuse, did, sent in (([moved], ['press'] * 2, True), ([moved] * 3, ['press'] * 3 + ['click'], True), ([moved] * 3 + ['No visible control named "Send message".'], ['press'] * 3 + ['click'], False),
+                                  (['Pressed, but the app closed'], ['press'], False)):   # the last one may have been sent: never twice
+            self.did.clear(); self.refuse = refuse; self.assertEqual(atticus.quick_claude(ask) == 'Sent to Claude.', sent, refuse); self.assertEqual(self.did, did)
+        self.did.clear(); self.press.side_effect = subprocess.TimeoutExpired('x', 1); self.press.reset_mock(); self.assertIn('could not send it', atticus.quick_claude(ask)); self.press.assert_called_once()
 
     def test_send_it_afterwards(self):
         filled = {'t': time.time(), 'q': 'open claude and prompt x', 'a': atticus.quick_claude('open Claude and prompt x')}

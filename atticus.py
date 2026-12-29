@@ -3704,10 +3704,14 @@ def claude_send(prompt=''):
             else: why = 'the prompt was not in the window'
         time.sleep(.5)
     else: task_problem(f'Return was not pressed in Claude: {why}'); return False
-    try: check, r = hands_action(['press', 'return'], lambda check: check.get('pid') == m['pid'])   # their own "send it" is the yes, for this app only
-    except (OSError, ValueError, subprocess.TimeoutExpired) as error: check, r, why = None, None, type(error).__name__
-    if check and not r.returncode: return True
-    task_problem(f'Return was not pressed in Claude: {" ".join(r.stdout.split())[-200:] if r else why}'); return False
+    for args in [['press', 'return']] * 3 + [['click', 'Send message']]:   # Claude's page still shifts while it loads, and a shift voids the look before; its own Send button is the last way
+        if not hands_map(CLAUDE_APP): continue   # a fresh look right before; the action checks that the cursor or the button is still the same
+        try: check, r = hands_action(args, lambda check: check.get('pid') == m['pid'])   # their own "send it" is the yes, for this app only
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error: why = f'{args[0]}: {type(error).__name__}'; break   # it may have gone through: never a second time
+        if check and not r.returncode: return True
+        why = f'{args[0]}: {" ".join(r.stdout.split())[-200:]}'
+        if not re.search(r'not_done|see again|No visible control|cancelled', why, re.I): break   # only a try that surely did nothing is repeated
+    task_problem(f'Return was not pressed in Claude: {why}'); return False
 
 
 def quick_claude(text):
