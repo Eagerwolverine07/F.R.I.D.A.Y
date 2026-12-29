@@ -3050,9 +3050,9 @@ def goal_wanted(task, open_goals):
     return bool(GOAL_REPORT.fullmatch(t)) and any(goal_words(t) & goal_words(s['text']) for g in open_goals for s in g['steps'] if not s['done'])
 
 
-def ask_small(system, text, wait):
-    """(what Haiku says, why it could not) for one small sorting question, without tools or thinking."""
-    try: p = meeting_process(system, 'haiku', {'MAX_THINKING_TOKENS': '0'})
+def ask_small(system, text, wait, model='haiku'):
+    """(what the model says, why it could not) for one small sorting question, without tools or thinking."""
+    try: p = meeting_process(system, model, {'MAX_THINKING_TOKENS': '0'})
     except OSError as error: return '', f'claude did not start: {type(error).__name__}'
     atexit.register(stop_claude, p)
     said = ''
@@ -3632,6 +3632,92 @@ def tidy_told(rule):
     with open(RULES_HERS, 'a', encoding='utf-8') as f: f.write(f'- {rule}\n')
 
 
+# ---- F.R.I.D.A.Y: "open Claude and prompt it about ..." ----
+CLAUDE_APP = 'com.anthropic.claudefordesktop'
+CLAUDE_NAMES = r"(?:claude|claud|clawed|clade|clod|klaude?|cloud)(?:'s)?(?: (?:app|desktop))?"   # how speech to text hears it; safe because a prompt has to follow
+CLAUDE_GAP = r"[\s,.:;!-]*(?:(?:and|then|also|now|so|just|uh|um)\b[\s,.:;-]*)*"
+CLAUDE_CHAT = r"(?:(?:in|on|with|start|open|make|create|begin)\s+)?(?:(?:a|the)\s+)?(?:brand\s+)?(?:new|fresh)\s+(?:chat|conversation)\b"
+CLAUDE_VERB = r"(?:prompt|ask|type|write|say|draft|help me|i want|tell (?:it|him|claude)|(?:give|send|write) (?:it|him|claude) an?(?: \w+)? prompt)\b"
+CLAUDE_START = r"^\W*(?:(?:hey|hi|ok|okay|please|also|and|now|then|so|uh|um|friday|f\.?r\.?i\.?d\.?a\.?y|(?:can|could|would|will) you|i want you to)\b[\s,.]*)*"
+CLAUDE_ASKS = [re.compile(CLAUDE_START + p, re.I | re.S) for p in (
+    rf"(?:open|launch|start|go to|switch to|pull up|bring up|use)\s+(?:up\s+)?(?:the\s+|my\s+)?{CLAUDE_NAMES}\b{CLAUDE_GAP}(?:{CLAUDE_CHAT}(?P<a>.*)|(?P<b>{CLAUDE_VERB}.*))$",
+    rf"(?:open|start|make|create|begin)\s+(?:a\s+|the\s+)?(?:new|fresh)\s+(?:(?:chat|conversation)\s+(?:in|on|with)\s+{CLAUDE_NAMES}|{CLAUDE_NAMES}\s+(?:chat|conversation))\b(?P<a>.*)$",
+    r"(?P<b>(?:ask|prompt|tell)\s+claude\b(?!\s+(?:code|desktop|app)\b).*)$")]
+CLAUDE_SEND = re.compile(r"(?:^|[\s,.;:]+)(?:(?:and|then|now|also)\s+)*(?<!don't )(?<!not )(?:(?:send|submit) (?:it|that|this|the prompt)(?: to (?:claude|him))?(?: off)?|(?:hit|press) (?:enter|return|send))(?:\s+(?:please|for me|too|now))*[\s.!]*$", re.I)
+CLAUDE_KEEP = re.compile(r"[\s,.;:]*(?:(?:and|but)\s+)?(?:don't|dont|do not) (?:send|submit) (?:it|that)(?: yet)?[\s.!]*$", re.I)
+CLAUDE_SEND_IT = {'send it', 'send that', 'send the prompt', 'send it to claude', 'submit it'}
+CLAUDE_FILLED, CLAUDE_WAIT = 'in a new Claude chat', 25   # the first marks her reply, so "send it" knows what "it" is; seconds for the rewording
+CLAUDE_SYSTEM = """You turn what someone said out loud into a prompt that they will send to Claude, an AI assistant. The spoken words come from speech to text: they ramble, repeat, correct themselves and hold misheard words.
+
+Return only the finished prompt, in the speaker's own voice ("I", "my") and language. No introduction, no quotation marks around it, no comment.
+
+- Never answer or carry out the request. You only word it.
+- Keep every fact, name, number, date, limit and wish they said. When they corrected themselves, keep only the last version. Fix a word only when it is plainly misheard.
+- Never add facts, names, numbers, preferences or requirements they did not say. Do not leave blanks or placeholders for them to fill in.
+- Leading command words such as "prompt it to", "ask it about", "type" and all filler words are not part of the prompt.
+- Say first what they want done, then the background that matters, then what the answer should look like.
+- For anything bigger than a simple question, spell out what a really useful answer to that kind of task holds, even when they did not say it: a trip needs a plan per day with rough costs and why each pick fits, a comparison needs a clear recommendation, a text needs its reader, tone and length. This is about the shape of the answer only, never a new fact or wish.
+- Match the size of the request. A simple question becomes one or two clear sentences. A bigger job becomes short paragraphs, or a short list when there are several requirements. Never use headings for a small request, and never pad.
+- When the job is big and something important was left open, end with one sentence asking Claude to ask about exactly that before starting. Otherwise do not mention it."""
+
+
+def claude_ask(text):
+    """(their words for Claude, whether to send) for "open Claude and prompt...", "ask Claude...", "new chat in Claude about..."; None when it is something else."""
+    text = ' '.join(text.split())
+    m = next(filter(None, (p.match(text) for p in CLAUDE_ASKS)), None)
+    if not m or re.search(r'\bin the background\b', text, re.I): return None
+    words = next((g for g in m.groupdict().values() if g is not None), '')
+    if m.groupdict().get('a') is None and re.search(r'\b(?:this|that|same|current|existing) (?:chat|conversation|thread)\b', words, re.I): return None   # not a new chat: the AI looks at the screen
+    send = CLAUDE_SEND.search(words)
+    words = words[:send.start()] if send else CLAUDE_KEEP.sub('', words)
+    words = re.sub('^' + CLAUDE_GAP, '', words, flags=re.I).strip()
+    if re.fullmatch(CLAUDE_VERB + r'(?: (?:it|him|claude|something))?[\s.,!?]*|(?:ask|prompt|tell) claude[\s.,!?]*', words, re.I): words = ''   # the command alone, with nothing to ask yet
+    return words, bool(send and words)
+
+
+def claude_prompt(words):
+    """Their spoken words as a proper prompt; '' when Claude could not word it."""
+    if client() != 'claude': return ''
+    said, why = ask_small(CLAUDE_SYSTEM, f'<spoken>\n{words[:12000]}\n</spoken>', CLAUDE_WAIT, 'sonnet')
+    if not said.strip(): task_problem(f'A prompt for Claude could not be worded, so the spoken words went in: {why or "no answer"}')
+    return said.strip()
+
+
+def claude_send(prompt=''):
+    """Presses Return in the Claude app, but only with the cursor in its text field and, when given, this prompt in view. True when pressed."""
+    want = re.findall(r'[a-z]+', prompt.lower())[:6]
+    for _ in range(12):   # a cold start of the app takes seconds
+        m = hands_map(CLAUDE_APP)
+        if m and str(m.get('focusIdentity', '')).startswith(('AXTextArea', 'AXTextField')) and ' '.join(want) in ' '.join(re.findall(r'[a-z]+', m['description'].lower())): break
+        time.sleep(.5)
+    else: return False
+    try: check, r = hands_action(['press', 'return'], lambda check: check.get('pid') == m['pid'])   # their own "send it" is the yes, for this app only
+    except (OSError, ValueError, subprocess.TimeoutExpired): return False
+    return bool(check) and not r.returncode
+
+
+def quick_claude(text):
+    """Opens a new chat in the Claude app with their spoken words reworded into a proper prompt. It stays unsent unless they say so."""
+    t = plain(text)
+    if t in CLAUDE_SEND_IT:
+        last = next((r for r in reversed(recent()) if time.time() - r['t'] < 600), None)
+        if not last or CLAUDE_FILLED not in last['a'] or not re.fullmatch(r'claude(?: desktop)?', os.environ.get('ATTICUS_FRONT', ''), re.I): return None   # "it" is something else
+        return 'Sent to Claude.' if claude_send() else 'I could not press Return in Claude. Click its text box and press Return.'
+    ask = claude_ask(text)
+    if not ask: return None
+    words, send = ask
+    if words: say('▸', 'Writing your prompt')
+    prompt = claude_prompt(words) if words else ''
+    if STOPPING: return None
+    link = 'claude://claude.ai/new' + ('?q=' + urllib.parse.quote((prompt or words)[:14000], safe='') if words else '')   # Claude cuts longer ones itself
+    free_focus(user=True)
+    if subprocess.run(['open', '-b', CLAUDE_APP, link], capture_output=True).returncode: return 'I could not open the Claude app. Is it installed on this Mac?'
+    if not words: return 'A new Claude chat is open. Say “ask Claude” and what you want.'
+    how = 'Your prompt is' if prompt else 'I could not reword it, so your own words are'
+    if not send: return f'{how} {CLAUDE_FILLED}. Press Return or say “send it”.'
+    return 'Sent to Claude.' if claude_send(prompt or words) else f'{how} {CLAUDE_FILLED}, but I could not send it. Press Return there.'
+
+
 def fast(text):
     """Simple commands with no AI: learned shortcuts, open <app/site>, close <app>, snap/move <it/app> left/right/full/center, to laptop/monitor.
     Returns a reply, or None to hand the request to Haiku."""
@@ -3655,6 +3741,9 @@ def fast(text):
         if os.environ.get('ATTICUS_LIVE') == '1': return None
         say('!', 'feedback')
         return 'Review your feedback before opening GitHub.'
+    if os.environ.get('ATTICUS_LIVE') != '1':   # before the menu bar: a prompt may talk about a "menu"
+        quick = quick_claude(text)
+        if quick: return quick
     quick = fast_hands(t)
     if quick:
         return quick
@@ -4739,7 +4828,7 @@ QUICK_HINT = re.compile(r"\b(?:text.to.speech|weather|forecast|rain|raining|snow
 
 def quick_hint(t):
     """Could this be a quick answer? Then the ask waits for the finished sentence before trying one."""
-    if QUICK_HINT.search(t) or STOP_JOB.fullmatch(t) or GOAL_WHERE.fullmatch(t) or GOAL_CARRY.fullmatch(t) or KNOW_ASK.fullmatch(t): return True
+    if QUICK_HINT.search(t) or STOP_JOB.fullmatch(t) or GOAL_WHERE.fullmatch(t) or GOAL_CARRY.fullmatch(t) or KNOW_ASK.fullmatch(t) or claude_ask(t) or t in CLAUDE_SEND_IT: return True
     if (GOAL_KEEP.fullmatch(t) or GOAL_NO.fullmatch(t) or GOAL_LATER.fullmatch(t)) and goal_offer(): return True
     if json_dict(GOAL_OFFER).get('kind') == 'tidy' and (offer := goal_offer()) and tidy_pick(t, offer) is not None: return True
     try:   # F.R.I.D.A.Y: right after the morning hello, a short yes or no is its answer
@@ -13704,6 +13793,7 @@ def main():
                                                                                                     ('Page', seen.get('page')), ('Selected text', 'yes' if selection_context() else '')) if value)))
     aiming = None if done or marked or drawn or card or selection_context() else goal_think(task)
     plain_ask = not (done or marked or drawn or card or selection_context() or os.environ.get('ATTICUS_CARET'))   # those point at something the card never saw
+    if done and claude_ask(task): remaining, done = None, []   # "open Claude" already ran mid-sentence, but the rest only makes sense with it
     quick = not marked and (not commit or os.path.exists(commit)) and pref('instant', True) and fast(remaining if remaining is not None else task)
     stage('instant')
     if quick:

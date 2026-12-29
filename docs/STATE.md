@@ -1,11 +1,25 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-28.
+Updated by whichever session changes it. Last updated: 2026-12-29.
 
 **Now:** on 2026-12-28 Amber asked to merge everything again, so main holds all work up to Friday 2.26 (`claude/project-thread-txljh5` f89b939 plus notes). It is what her Mac runs:
 on 28 Dec the installed atticus.py and all ten ui files had the same checksums as main (Atticus.swift is compiled, so it was not compared; no change to it since 2.23). Base new work on main.
-Nothing waits on a branch. Main before this merge was 51db70e. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
+Waiting on a branch: Friday 2.27 (below), not installed yet. Main before this merge was 51db70e. Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
 Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
+
+## Friday 2.27: "open Claude and prompt..." (branch `claude/project-thread-oxqdg3`, on main dc6e966; not installed, not merged)
+
+Amber: "when I say open Claude and prompt it should convert the raw things I speak to a good prompt". No change to Atticus.swift. Section "open Claude and prompt it about" above `def fast(text)`.
+- `claude_ask()` finds the command (also "ask Claude...", "new chat in Claude about...", and Claude misheard as clade, clod or cloud) and the words after it. "Open Claude" alone, Claude Code and
+  "in this chat" are not it.
+- `claude_prompt()`: one small Sonnet call (`CLAUDE_SYSTEM`) words the prompt, 1 to 3 s. It keeps every fact, adds none, and spells out what a useful answer holds. Haiku was tried: it answered two of
+  eight requests instead of wording them. When it fails, the user's own words go in and she says so.
+- `quick_claude()` opens Claude's official link `claude://claude.ai/new?q=` with `open -b` (prefills, never sends). She presses Return only on "...and send it" or a later "send it" with Claude in front, and only
+  when the cursor is in a text field and the prompt is in view (`claude_send()`).
+- Mid-sentence, "open Claude" may already have run on its own; `main()` then takes the whole sentence instead of the rest.
+- `tools/claude_prompt_check.py` words nine made-up requests for real; `tools/claude_app_try.py` (installer) fills in and sends one test chat, with her hands started by launchd so the app's own permission counts.
+Not known until the installer has run: whether the Claude app shows its text box to her hands (needed for "send it").
+Known limits: always a new chat; no files, projects or selected text; the Claude app's own model setting is used.
 
 ## Friday 2.26: answers start sooner (branch `claude/project-thread-txljh5`, on top of 2.25; merged to main 2026-12-28; installed 28 Dec 00:32 ET, f89b939, every check passed)
 
