@@ -15,6 +15,8 @@ Amber, 30 Dec: "we need to fix the hearing its not great". On base.en since 23 D
 - **Made-up words** (a lone "🔥", a trailing "AlphaSense"): from near silence Whisper reads the hint list back. `Whisper.loudness` stops sound with no voice in it (0.007, the app's own line for a voice), and `Whisper.prompt` leaves out names nobody can say ("#10", emoji).
 - "cloud desktop/chat/project/code" is Claude (`DEFAULT_FIXES`): every model writes it so.
 - **Which model:** `tools/hearing_check.py` plays her 32 recordings, as they are and with noise, to Apple, base.en, small.en and Turbo on her Mac, and the installer sets the winner. Nobody has to talk. Scores land in `~/.config/atticus/benchmark/hearing-check.json`.
+- **Installed 30 Dec 14:52 ET (29eeaf9), all checks passed. She now listens with small.en.** Wrong words of 328, half of them with noise: small.en 25 (0.5 s each), Turbo 44 (1.8 s), base.en 63 (0.2 s), Apple 79 (0.1 s). Several of small.en's are recordings where she started the sentence twice.
+- Next: judge real use after a few days from hearing.jsonl beside the loudness in app.err (Amber says she speaks softly).
 - Dead end: `audio_ctx` (listening to less than 30 s) is quicker, but both base.en and Turbo then repeat themselves.
 - Every pass now logs its loudness in app.err, to tell a faint microphone from a bad model next time.
 - To run the Swift tests in the cloud: the toolchain is the big layer of Docker Hub's `swift:6.2-noble`.
