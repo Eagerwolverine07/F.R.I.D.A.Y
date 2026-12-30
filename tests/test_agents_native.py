@@ -52,6 +52,7 @@ enum MeetingFrame {
 func axAttribute(_ e:AXUIElement,_ key:String)->CFTypeRef?{nil}
 func currentMeetingEvent(_ store:EKEventStore)->[String:Any]?{nil}
 let calendar=EKEventStore()
+let speakUpHoldNow=""
 final class MeetingStub {var running=false;func open(){};func acceptAgent(_ row:[String:Any]){};func showAgentPrep(_ row:[String:Any]){}}
 let meeting=MeetingStub()
 final class OnboardingStub{var allowed:[String]=[];func allow(_ need:String,app:String){allowed.append(need)}}   // setup asks: what Allow opened
