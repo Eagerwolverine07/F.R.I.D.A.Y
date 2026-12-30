@@ -28,7 +28,7 @@ function element(text, personal=false, attrs={}) {
     matches:()=>false, hasAttribute:k=>k in attrs, getAttribute:k=>attrs[k], setAttribute:(k,v)=>attrs[k]=v};
 }
 const label=element('  General  '), dynamic=element('Continue'), personal=element('General',true);
-const ask=element('',false,{placeholder:'Ask Atticus…'}), answer=element('General');
+const ask=element('',false,{placeholder:'Type a message…'}), answer=element('General');
 let elements=[label,dynamic,personal,ask];
 global.document={documentElement:{},body:{},querySelectorAll(selector){
   if(selector==='body,body *') return elements;
@@ -54,7 +54,7 @@ for(const [lang,expected] of [['es','General'],['fr','Général'],['de','Allgeme
 }
 i18n.setLanguage('auto'); assert.equal(label.childNodes[0].nodeValue,'  Allgemein  ');
 i18n.setLanguage('it'); elements.push(answer); i18n.start('labels');
-assert.equal(ask.getAttribute('placeholder'),'Chiedi ad Atticus…');
+assert.equal(ask.getAttribute('placeholder'),'Scrivi un messaggio…');
 assert.equal(answer.childNodes[0].nodeValue,'General');
 i18n.setLanguage('de'); assert.equal(answer.childNodes[0].nodeValue,'General');
 console.log('translation engine passed');

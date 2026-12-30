@@ -104,8 +104,10 @@ class RealSound(unittest.TestCase):
 
     def test_the_state_is_what_she_is_doing(self):
         mirror = self.body('    func mirror() {', '\n    }\n')
-        self.assertIn('let talking = app.voice?.isRunning == true || app.fillerPlayer.playing || app.drawing.voice?.isRunning == true', mirror)   # every way she speaks
-        self.assertIn('talking ? "talk" : app.engine.isRunning ? "hear" : app.busy ? "busy" : "standby"', mirror)
+        self.assertIn('let mode = app.doing', mirror)
+        doing = self.body('    var doing: String {', '\n    }\n')   # one answer for the dashboard, the panel and the floating reactor
+        self.assertIn('let talking = voice?.isRunning == true || fillerPlayer.playing || drawing.voice?.isRunning == true', doing)   # every way she speaks
+        self.assertIn('talking ? "talk" : engine.isRunning ? "hear" : busy ? "busy" : "standby"', doing)
 
     def test_the_levels_come_from_the_sound_itself(self):
         player = self.body('    final class StreamPlayer {', '    final class SpeechPiece')

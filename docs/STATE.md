@@ -1,12 +1,14 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-29.
+Updated by whichever session changes it. Last updated: 2026-12-30.
 
-**Now:** on 2026-12-29 Amber asked to merge, so main holds all work up to Friday 2.29 (`claude/project-thread-oxqdg3` 8d376c3 plus notes). It is what her Mac runs. Base new work on main.
-Waiting on a branch: Friday 2.30 (`claude/project-thread-oxqdg3`), below, not installed yet. Main before this merge was 8268df1 (2.28). Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
+**Now:** on 2026-12-29 Amber asked to merge, so main holds all work up to Friday 2.29 (`claude/project-thread-oxqdg3` 8d376c3 plus notes). Her Mac runs 2.30 (installed 29 Dec, not on main yet).
+Waiting on a branch: Friday 2.31 (`claude/project-thread-nmuc6g`), below, which holds 2.30, and 2.32 (`claude/project-thread-kzf42d`), which holds both. Base new work on 2.32. Main before this merge was 8268df1 (2.28). Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
 Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-## Friday 2.32: hearing (branch `claude/project-thread-kzf42d`, on 2.30 05c2b1e; not on main)
+## Friday 2.32: hearing (branch `claude/project-thread-kzf42d`, on 2.30 05c2b1e, with 2.31 merged in on top; not on main)
+
+The installer puts on the hearing work alone (29eeaf9) when the Mac runs 2.30, and the branch tip when it runs 2.31. If 2.32 goes on first, 2.31 must be installed from this branch.
 
 Amber, 30 Dec: "we need to fix the hearing its not great". On base.en since 23 Dec; "Open a new Claude chat" came out as "Open a new Glor channel" and "Open Unyue Cloud Chat".
 - **Why:** base.en is right on her read-aloud recordings (9 words wrong of 164) but falls apart when the same recordings are half as loud with a little hiss (54 of 164). Turbo was given up for its 3.4 s wait, and half of that was waste: for `verbose_json` whisper-server listens a second time only to name the language. `no_language_probabilities` turns that off when the language is set.
@@ -17,7 +19,16 @@ Amber, 30 Dec: "we need to fix the hearing its not great". On base.en since 23 D
 - Every pass now logs its loudness in app.err, to tell a faint microphone from a bad model next time.
 - To run the Swift tests in the cloud: the toolchain is the big layer of Docker Hub's `swift:6.2-noble`.
 
-## Friday 2.30: meeting recordings (branch `claude/project-thread-oxqdg3`, on top of main cf59ca3; not installed yet)
+## Friday 2.31: the chat panel, answer cards and the floating reactor (branch `claude/project-thread-nmuc6g`, on `claude/floating-reactor` 7eea7db with 2.30 merged in; not on main)
+
+Amber approved the design (boards "SidePanelFinal" and "Motion"). The dashboard's reactor is untouched: `reactorMarkup()` cuts its styles, movement and shapes out of control.html, and `ui/reactor.js` runs them in a shadow root (the box has its own `in` and `pulse`).
+- **Panel** (`ui/ui.html`): state in words (Listening, Thinking, Speaking), orange bubbles right, her side beside a small still reactor, typing dots until her first step or word, a typing box that never goes away. Saved sizes of the old box start over once (`boxStyle`).
+- **Answer cards**: a line `▦ {json}` that only the tool that ran sends (`card()` in atticus.py). Calendar: what `--calendar` read (eight days at most) or changed, after the read-back check. Song: `--song-card` asks Spotify until the song that was asked for is on; its buttons go through `control_music_action`.
+  No reminders card: reminders go through free AppleScript, so there is nothing structured to show. A card needs a `--reminders` tool first.
+- **Floating reactor** (`FloatingReactor` in Atticus.swift, `ui/reactor.html`): 96 px, every animation paused at rest, dragged place kept in `reactorX/reactorY`. The panel opens out of it (upwards in the lower half) and shrinks back into it. The dictation pill keeps its corner and look. Hidden while a full-screen Control Room shows.
+- `App.doing` is the one answer to "what is she doing" for the dashboard, the panel and the floating reactor.
+
+## Friday 2.30: meeting recordings (branch `claude/project-thread-oxqdg3`, on top of main cf59ca3; 05c2b1e installed 29 Dec 17:24 ET, all checks passed; not on main)
 
 Amber: "first fix the bug with meeting recordings". She did not say which; her seven saved meetings (24 Nov to 22 Dec) showed two.
 - **No recap was ever kept.** Claude answers with the JSON in a code block and tasks as objects; `json.loads` refused it and the error was swallowed, so all seven hold only the local excerpt. In five of the seven the

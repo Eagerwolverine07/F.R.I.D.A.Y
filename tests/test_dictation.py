@@ -612,6 +612,7 @@ final class Harness {
     var log: [String] = []
     func pill(_ on: Bool) { pillOn = on; log.append("pill \(on)") }
     func gone() { log.append("gone") }
+    func away(_ seconds: Double, _ g: Int) { if g == gen { gone() } }
 ''' + source[source.index('    static func hasWakeWord('):source.index('    func stopWake(')] + hide + r'''}
 func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
 let handsFree = Harness(); handsFree.handsFree = true; handsFree.hide(after: 0); settle()
@@ -673,11 +674,12 @@ if (state() !== 'finishing' || dn.textContent) fail('a new release kept the last
         script = r'''
 const set = () => { const s = new Set(); return { add: (...c) => c.forEach(x => s.add(x)), remove: (...c) => c.forEach(x => s.delete(x)), toggle: (c, on) => on ? s.add(c) : s.delete(c), contains: c => s.has(c) }; };
 const kids = [], thread = { children: kids, get firstElementChild() { return kids[0]; }, querySelectorAll: q => q === '.turn.dict' ? kids.filter(k => k.className.split(' ').includes('dict')) : [], append: d => kids.push(d) };
-const node = () => { const n = { classList: set(), className: '', remove: () => kids.splice(kids.indexOf(n), 1), prepend() {}, firstChild: { classList: set() } }; return n; };
+const node = () => { const n = { classList: set(), className: '', remove: () => kids.splice(kids.indexOf(n), 1), prepend() {}, querySelector: () => null, firstChild: { classList: set() } }; return n; };
 const document = { body: { classList: set() }, createElement: node }, card = { classList: set() };
 const $ = id => id === 'thread' ? thread : id === 'card' ? card : { children: [], value: '' };
 const foldBox = () => {}, miniClear = () => {}, clockStop = () => {}, comp = () => {}, markShot = () => '', setState = () => {}, status = () => {}, fit = () => {}, pill = () => {};
-let hover, listening, working, boost, atBottom;
+let hover, listening, working, talking, atBottom;
+const window = {};   // no reactor here
 ''' + helper + r'''
 const ui = {
 ''' + methods + r'''};

@@ -1949,6 +1949,7 @@ def spotify_resume():
         by = ', '.join(a.get('name', '') for a in item.get('artists') or [] if a.get('name'))
         return (item.get('name', '') + (f' by {by}' if by else '')) if item.get('name') else ''
     state = spotify_api('GET', '/me/player') or {}
+    card({'kind': 'song', 'uri': ''})   # whatever is on once it plays
     if state.get('is_playing') and now(): return f'Already playing {now()}{where}.'
     try:
         spotify_api('PUT', '/me/player/play', None, {'device_id': device['id']})   # no body: resume what this device last played
@@ -2008,6 +2009,7 @@ def spotify_quick(t):
         now = spotify_api('GET', '/me/player/currently-playing') or {}
         item = now.get('item') or {}
         if not item: return 'Nothing is playing on Spotify.'
+        card({'kind': 'song', 'uri': ''})
         by = ', '.join(a.get('name', '') for a in item.get('artists') or [])
         return f"{'Playing' if now.get('is_playing') else 'Paused on'} {item.get('name', '')}" + (f' by {by}' if by else '') + '.'
     m = re.fullmatch(r'(?:play|move|switch|transfer|continue|put)(?: (?:it|this|that|the music|music|spotify|playback|the song|the audio))? (?:on|to|over to) (?:my |the )?(.+?)(?: instead)?', t)
@@ -2123,6 +2125,7 @@ def play(name, anything=True):
             found = spotify_find(name, anything)
             if found:
                 device = spotify_play(found[0])
+                card({'kind': 'song', 'uri': found[0]})
                 return f'Playing {on_spotify(found[1])}' + ('' if device.get('type') == 'Computer' else f" on {device.get('name', 'your device')}") + '.'
             if not anything: return None
         except (SpotifyError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
@@ -2149,6 +2152,7 @@ def play(name, anything=True):
     if played.stdout.strip().lower() != 'playing':
         return f'Could not start {p[1]} in Spotify: playback did not reach the playing state.'
     preview_app('Spotify', 'play')
+    if spotify_connected(): card({'kind': 'song', 'uri': p[0]})
     if not wants_focus(): keep_behind(mine, 'Spotify')   # Spotify raises itself when it starts a track
     return f'Playing {on_spotify(p[1])}.'
 
@@ -5172,7 +5176,10 @@ def control_art(url):
 
 def control_music():
     if not spotify_connected(): return {'connected': False}
-    now = spotify_api('GET', '/me/player/currently-playing') or {}
+    return music_reading(spotify_api('GET', '/me/player/currently-playing') or {})
+
+
+def music_reading(now):
     item = now.get('item') or {}
     if not item: return {'connected': True}
     images = [i for i in (item.get('album') or {}).get('images') or [] if isinstance(i, dict) and i.get('url')]
@@ -5201,6 +5208,35 @@ def control_music_action(action, value=''):
     try: os.remove(os.path.join(DIR, 'control-music.json'))   # the window's next reading is fresh, not the 9-second-old one
     except OSError: pass
     return answer
+
+
+SPOTIFY_URI = re.compile(r'spotify:[A-Za-z0-9:._%-]{3,200}')
+
+
+def song_card(ask=''):
+    """The song card in the box. ask: what was started (its Spotify address), '' for whatever is on, or one of the card's own buttons.
+    Spotify's reading trails its player by up to a few seconds, so this looks again until it shows the change, never the song before it."""
+    action = ask if ask in ('previous', 'toggle', 'next') else ''
+    if ask and not action and not SPOTIFY_URI.fullmatch(ask) or not spotify_connected(): return {}
+    look = lambda: spotify_api('GET', '/me/player/currently-playing') or {}
+    song = lambda n: (n.get('item') or {}).get('uri')
+    def arrived(n):
+        if action == 'toggle': return bool(n.get('is_playing')) != bool(was.get('is_playing'))
+        if action: return song(n) != song(was) or (n.get('progress_ms') or 0) < (was.get('progress_ms') or 0)
+        seen = {song(n), ((n.get('item') or {}).get('linked_from') or {}).get('uri'), (n.get('context') or {}).get('uri')}
+        return not ask or ask in seen or ask.endswith(':collection') and any(str(u).endswith(':collection') for u in seen)
+    try:
+        was = look() if action else {}
+        if action:
+            answer = control_music_action(action)
+            if answer != 'ok': return {'why': answer}
+        for attempt in range(8):
+            if attempt: time.sleep(.5)
+            now = look()
+            if song(now) and arrived(now): return music_reading(now)
+        return music_reading(now) if action else {}
+    except (SpotifyError, OSError, ValueError, KeyError, TypeError) as error:
+        return {'why': f'Spotify did not answer: {str(error)[:120]}'}
 
 
 CONTROL_RECENT_SECS = 1800   # finished jobs stay on the panel this long, failures included
@@ -7645,6 +7681,14 @@ def emit(lines, directory=None):
         os.replace(name, os.path.join(ask, f'hands-{time.time_ns()}'))
     else:
         for line in lines: say(line[0], line[2:])
+
+
+def card(data):
+    """"▦ {json}": a card under the answer. The tool that did the work sends it, so the card always matches what was really used.
+    Only where the box can take it: a background agent has its own page, and a command run by hand has none."""
+    if os.environ.get('ATTICUS_AGENT') or not (os.environ.get('ATTICUS_ASK') or os.environ.get('ATTICUS_LIVE') == '1'): return
+    try: emit(['▦ ' + json.dumps(data, ensure_ascii=False)])
+    except OSError: pass   # the answer itself never fails over its card
 
 
 def hands_valid(args):
@@ -11078,9 +11122,9 @@ def relay(p=None, directory=None):
     while (p is None and os.path.isdir(directory)) or (p is not None and p.poll() is None and getattr(p, 'answered', False) is not True) or os.path.exists(pointer) or (os.path.isdir(directory) and any(n.startswith('hands-') for n in os.listdir(directory))):
         for name in sorted(n for n in os.listdir(directory) if n.startswith('hands-')) if os.path.isdir(directory) else []:
             path = os.path.join(directory, name)
-            with open(path) as f:   # step, target, pointer and drawing events only: a sandboxed command can write here too
+            with open(path) as f:   # step, target, pointer, drawing and card events only: a sandboxed command can write here too
                 for line in f.read().splitlines():
-                    if line[:2] in ('▸ ', '▣ ', '@ ', '✎ '): say(line[0], line[2:])
+                    if line[:2] in ('▸ ', '▣ ', '@ ', '✎ ', '▦ '): say(line[0], line[2:])
             os.remove(path)
         if os.path.exists(pointer):
             with open(pointer) as f:
@@ -12542,6 +12586,13 @@ def calendar_backend(data, timeout=20):
     return json.loads(result.stdout)
 
 
+def calendar_card(events, start=None, end=None):
+    """The events just read or changed, as a list in the box. A longer look than eight days is a search, not a day to show."""
+    if start and datetime.fromisoformat(end) - datetime.fromisoformat(start) > timedelta(days=8): return
+    rows = [{'title': str(e.get('title') or '')[:120], 'start': e['start'], 'end': e['end'], 'allDay': bool(e.get('allDay'))} for e in events]
+    card({'kind': 'calendar', 'events': rows[:20], 'more': max(0, len(rows) - 20)})
+
+
 def calendar_tool(args):
     if args == ['--help'] or not args: return CALENDAR_HELP
     if not wait_commit(): return 'Request cancelled.'
@@ -12579,8 +12630,13 @@ def calendar_tool(args):
             except subprocess.TimeoutExpired: return {'slow': 'The calendar did not answer in time.'}
         result = write(data) if action == 'add' else calendar_backend(data if action == 'list' else {'action': 'list', 'from': data['from'], 'to': data['to']})
         if result.get('need') == 'calendar': return need('calendar', 'To read and change your calendar events. Retry the calendar tool after allowing access.')
+        if action == 'list' and 'events' in result: calendar_card(result['events'], data['from'], data['to'])
         if action == 'list' or 'error' in result: return json.dumps(result, ensure_ascii=False)
-        if action == 'add': return json.dumps(result, ensure_ascii=False) + calendar_check(action, {**data, **(result.get('event') or {}), 'title': data['title'], 'start': data['start']})
+        def done(event):   # the card shows a change only once the calendar itself does
+            checked = calendar_check(action, event)
+            if checked.startswith('\nChecked'): calendar_card([] if action == 'delete' else [event])
+            return json.dumps(result, ensure_ascii=False) + checked
+        if action == 'add': return done({**data, **(result.get('event') or {}), 'title': data['title'], 'start': data['start']})
         matches = [e for e in result['events'] if (not data.get('id') or e['id'] == data['id']) and
                    (not data.get('query') or data['query'].casefold() in ' '.join([e['title'], *e.get('attendees', [])]).casefold())]
         if not matches: return 'No matching event. Ask for another title or range.'
@@ -12610,7 +12666,7 @@ def calendar_tool(args):
         result = write(change)
         if result.get('need') == 'calendar': return need('calendar', 'To change your calendar event. No change made; retry after allowing access.')
         if 'error' in result: return json.dumps(result, ensure_ascii=False)
-        return json.dumps(result, ensure_ascii=False) + calendar_check(action, {**event, **change, **(result.get('event') or {}), 'start': change.get('start', event['start'])})
+        return done({**event, **change, **(result.get('event') or {}), 'start': change.get('start', event['start'])})
     except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         return 'Calendar could not finish: ' + str(error)[:300]
 
@@ -13830,6 +13886,8 @@ def main():
         return morning_said()
     if args[:1] == ['--music'] and len(args) in (2, 3):   # the Control Room's Now Playing buttons
         return print(control_music_action(args[1], args[2] if len(args) == 3 else ''))
+    if args[:1] == ['--song-card'] and len(args) <= 2:   # the box's song card
+        return print(json.dumps(song_card(args[1] if len(args) == 2 else ''), ensure_ascii=False))
     if args[:1] == ['--control-state']:   # F.R.I.D.A.Y Control Room: the window's live readings
         return print(json.dumps(control_state_timed(), ensure_ascii=False))
     if args == ['--markets-refresh']:   # the Control Room's markets prices, fetched away from its 5-second refresh

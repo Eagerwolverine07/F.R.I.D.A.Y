@@ -50,13 +50,9 @@ for (const key of ['.redo', '#agents-pill', '.dn button']) { current = make(key)
 dictating = true; current = make('.dn'); clicked = ''; ui.tap([0, 0]); if (clicked) { console.error('a click on the dictation pill opened the ' + clicked); process.exit(1); }
 ''')
 
-    def test_typing_row_animates_everything_it_changes(self):
-        # Oct 20, 2026: the open row's -4px side margins jumped while its 4px padding animated, so the field and buttons slid
-        closed = re.search(r'  #comp \{([^}]*)\}', self.box).group(1)
-        opened = re.search(r'  #comp\.open \{([^}]*)\}', self.box).group(1)
-        animated = {p.split()[0] for p in re.search(r'transition: ([^;]*);', closed).group(1).split(',')}
-        for prop in re.findall(r'([a-z-]+):', opened):
-            self.assertIn(prop, animated)
+    def test_typing_row_never_changes_size(self):
+        # Oct 20, 2026: the open row's margins jumped while its padding animated, so the field slid. It is always there now: opening it only shows buttons
+        self.assertEqual(re.findall(r'#comp\.open[^{]*\{', self.box), [])
 
     def test_choice_number_shortcuts_work_from_the_empty_composer(self):
         handler = self.box[self.box.index("  $('ask').onkeydown = e => {"):self.box.index('  // the model row:')]
@@ -252,11 +248,12 @@ ui.rewrite(['Hi Dana,', 'draft', true]); if (placed !== 'above the timer') { con
         self.assertIn('const chrome = c.offsetHeight - t.offsetHeight', methods)
         self.assertNotIn('h - 26', methods)
         node(self, r'''const classes = new Set(), card = {offsetHeight: 246, style: {minHeight: '', getPropertyValue: () => '700'}, classList: {add: x => classes.add(x), remove: x => classes.delete(x)}};
+const talls = [], tall = h => talls.push(h);
 const thread = {offsetHeight: 120, style: {}}, nodes = {card, thread}, $ = id => nodes[id], sent = [], post = x => sent.push(x);
 let fitted = 0; const fit = () => fitted++;
 const ui = {''' + methods + r'''};
 ui.hold(500);
-if (!classes.has('held') || card.style.minHeight !== '500px' || thread.style.maxHeight !== '374px' || sent[0].boxH !== 374) process.exit(1);
+if (!classes.has('held') || card.style.minHeight !== '500px' || thread.style.maxHeight !== '374px' || sent[0].boxH !== 374 || talls[0] !== 374) process.exit(1);
 ui.resizeDone();
 if (classes.has('held') || card.style.minHeight || fitted !== 2) process.exit(2);
 ''')

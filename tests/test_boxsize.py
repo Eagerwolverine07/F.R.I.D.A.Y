@@ -16,7 +16,7 @@ for bounds in [NSRect(x: 0, y: 0, width: 1024, height: 700),
     precondition(boxWidth(500, bounds) == min(500, bounds.width - 16))
     precondition(boxWidth(720, bounds) == min(720, bounds.width - 16))
     precondition(boxWidth(99999, bounds) == min(900, bounds.width - 16))
-    precondition(boxWidth(.nan, bounds) == min(500, bounds.width - 16))
+    precondition(boxWidth(.nan, bounds) == min(380, bounds.width - 16))
     let fitted = MeetingFrame.clamp(NSRect(x: 9000, y: -9000,
         width: boxWidth(900, bounds), height: 1000), bounds.insetBy(dx: 8, dy: 8))
     precondition(bounds.insetBy(dx: 8, dy: 8).contains(fitted))

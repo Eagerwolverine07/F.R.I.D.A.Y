@@ -288,7 +288,9 @@
     "Marked": "Selezionato",
     "Remove mark": "Rimuovi selezione",
     "What you marked": "La tua selezione",
-    "Ask Atticus…": "Chiedi ad Atticus…",
+    "Type a message…": "Scrivi un messaggio…",
+    "Type a message": "Scrivi un messaggio",
+    "Send": "Invia",
     "Ask Atticus": "Chiedi ad Atticus",
     "Talk instead": "Parla invece di scrivere",
     "Auto-detect works for most people.": "Il rilevamento automatico va bene nella maggior parte dei casi.",
@@ -684,7 +686,9 @@
     "Marked": "Markiert",
     "Remove mark": "Markierung entfernen",
     "What you marked": "Deine Markierung",
-    "Ask Atticus…": "Atticus fragen …",
+    "Type a message…": "Nachricht schreiben …",
+    "Type a message": "Nachricht schreiben",
+    "Send": "Senden",
     "Ask Atticus": "Atticus fragen",
     "Talk instead": "Stattdessen sprechen",
     "Auto-detect works for most people.": "Die automatische Erkennung funktioniert für die meisten.",
@@ -1080,7 +1084,9 @@
     "Marked": "Marcado",
     "Remove mark": "Quitar marca",
     "What you marked": "Lo que has marcado",
-    "Ask Atticus…": "Pregúntale a Atticus…",
+    "Type a message…": "Escribe un mensaje…",
+    "Type a message": "Escribe un mensaje",
+    "Send": "Enviar",
     "Ask Atticus": "Preguntar a Atticus",
     "Talk instead": "Hablar en vez de escribir",
     "Auto-detect works for most people.": "La detección automática funciona bien para la mayoría.",
@@ -1476,7 +1482,9 @@
     "Marked": "Marqué",
     "Remove mark": "Retirer le marqueur",
     "What you marked": "Votre sélection",
-    "Ask Atticus…": "Demander à Atticus…",
+    "Type a message…": "Écrivez un message…",
+    "Type a message": "Écrivez un message",
+    "Send": "Envoyer",
     "Ask Atticus": "Demander à Atticus",
     "Talk instead": "Parler à la place",
     "Auto-detect works for most people.": "La détection automatique convient à la plupart des personnes.",
@@ -1592,7 +1600,7 @@
   const attributes = ['title', 'placeholder', 'aria-label', 'alt'];
   // Personal content is not interface copy, even when it matches a map entry.
   const skip = 'script,style,[contenteditable],#asklist,#dictationhistory,#dictationwords,#profileCategories,#profileSources,#rules,#skills,#routines,#meetinglist,#meetingtitle,#meetingsummary,#meetingactions,#meetingnotes,#meetinganswers,#meetingtranscript,#feedbackbody';
-  const labels = '#mode,#fold,#dictwave,#lock,#pointbar > .chip > span,#pointbar .rm,#pointbar img,#ask,#models,#model,#point,#mic';
+  const labels = '#mode,#fold,#dictwave,#lock,#pointbar > .chip > span,#pointbar .rm,#pointbar img,#ask,#models,#model,#point,#mic,#send';
   const translate = text => maps[language]?.[text] ?? text;
   function value(node, key, current) {
     let saved = originals.get(node);
