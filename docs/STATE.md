@@ -1,18 +1,21 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-29.
+Updated by whichever session changes it. Last updated: 2026-12-30.
 
-**Now:** on 2026-12-29 Amber asked to merge, so main holds all work up to Friday 2.29 (`claude/project-thread-oxqdg3` 8d376c3 plus notes). It is what her Mac runs. Base new work on main.
-Waiting on a branch: Friday 2.30 (`claude/project-thread-oxqdg3`), below, not installed yet. Main before this merge was 8268df1 (2.28). Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
+**Now:** on 2026-12-29 Amber asked to merge, so main holds all work up to Friday 2.29 (`claude/project-thread-oxqdg3` 8d376c3 plus notes). Her Mac runs 2.30 (installed 29 Dec, not on main yet).
+Waiting on a branch: Friday 2.31 (`claude/project-thread-nmuc6g`), below, which holds 2.30. Base new work on it. Main before this merge was 8268df1 (2.28). Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
 Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
-<<<<<<< HEAD
-## Friday 2.31: the dashboard reactor in the box header (branch `claude/floating-reactor`, with the 2.30 meeting fix merged in; not installed, not on main)
-The header orb is now control.html's reactor, cut out by `reactorMarkup()` in Atticus.swift, and your bubble is orange.
-Next, in order: answer cards picked by the tool that ran (calendar list, song, else plain); then a reactor that rests on screen.
-Swift has not been compiled: the installer's build is the first check.
-=======
-## Friday 2.30: meeting recordings (branch `claude/project-thread-oxqdg3`, on top of main cf59ca3; not installed yet)
+## Friday 2.31: the chat panel, answer cards and the floating reactor (branch `claude/project-thread-nmuc6g`, on `claude/floating-reactor` 7eea7db with 2.30 merged in; not on main)
+
+Amber approved the design (boards "SidePanelFinal" and "Motion"). The dashboard's reactor is untouched: `reactorMarkup()` cuts its styles, movement and shapes out of control.html, and `ui/reactor.js` runs them in a shadow root (the box has its own `in` and `pulse`).
+- **Panel** (`ui/ui.html`): state in words (Listening, Thinking, Speaking), orange bubbles right, her side beside a small still reactor, typing dots until her first step or word, a typing box that never goes away. Saved sizes of the old box start over once (`boxStyle`).
+- **Answer cards**: a line `▦ {json}` that only the tool that ran sends (`card()` in atticus.py). Calendar: what `--calendar` read (eight days at most) or changed, after the read-back check. Song: `--song-card` asks Spotify until the song that was asked for is on; its buttons go through `control_music_action`.
+  No reminders card: reminders go through free AppleScript, so there is nothing structured to show. A card needs a `--reminders` tool first.
+- **Floating reactor** (`FloatingReactor` in Atticus.swift, `ui/reactor.html`): 96 px, every animation paused at rest, dragged place kept in `reactorX/reactorY`. The panel opens out of it (upwards in the lower half) and shrinks back into it. The dictation pill keeps its corner and look. Hidden while a full-screen Control Room shows.
+- `App.doing` is the one answer to "what is she doing" for the dashboard, the panel and the floating reactor.
+
+## Friday 2.30: meeting recordings (branch `claude/project-thread-oxqdg3`, on top of main cf59ca3; 05c2b1e installed 29 Dec 17:24 ET, all checks passed; not on main)
 
 Amber: "first fix the bug with meeting recordings". She did not say which; her seven saved meetings (24 Nov to 22 Dec) showed two.
 - **No recap was ever kept.** Claude answers with the JSON in a code block and tasks as objects; `json.loads` refused it and the error was swallowed, so all seven hold only the local excerpt. In five of the seven the
@@ -22,7 +25,6 @@ Amber: "first fix the bug with meeting recordings". She did not say which; her s
   `meeting_unecho()` drops them (a one or two word line only within 2 s) when a meeting is read (list, recap, export, history, live answers), comparing words within 12 s; the journal keeps every line. The live panel still shows them until the recap arrives.
 - `tools/meeting_recap_try.py` (installer) makes the missing recaps for the saved meetings; it prints counts only.
 Known limits: a sentence she repeats word for word within 12 s goes too; a meeting cut off by quitting the app still gets no recap by itself.
->>>>>>> origin/claude/project-thread-oxqdg3
 
 ## Friday 2.29: Claude projects and chats by voice (branch `claude/project-thread-oxqdg3`, on top of main 8268df1; 8d376c3 installed 29 Dec 16:52 ET; merged to main 2026-12-29)
 

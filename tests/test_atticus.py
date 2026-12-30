@@ -2284,7 +2284,10 @@ class BoxLookTests(unittest.TestCase):
 let dir = NSTemporaryDirectory() + "boxlook-\(getpid())"; try! FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
 try! #"{"boxW": 460, "boxH": 520}"#.write(toFile: dir + "/settings.json", atomically: true, encoding: .utf8); setenv("ATTICUS_DIR", dir, 1)
 ''' + prefs + r'''
-precondition(Prefs.num("boxW") == 500 && Prefs.num("boxH") == 520, "The untouched old width grows; a height the user chose stays")
+precondition(Prefs.num("boxW") == 380 && Prefs.num("boxH") == 360, "A size saved for the old box starts over once with the chat panel")
+Prefs.d["boxW"] = 700.0; Prefs.set("boxH", 500.0); Prefs.d = [:]
+let again = try! JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: Prefs.path))) as! [String: Any]
+precondition(again["boxW"] as? Double == 700 && again["boxH"] as? Double == 500 && again["boxStyle"] != nil, "A size chosen since then is kept, and marked as such")
 let said = spoken("**Rationalize** $\\frac{\\sqrt{7}}{\\sqrt{10}-\\sqrt{2}}$ by [the conjugate](https://example.com). It costs $5 or $10.")
 precondition(!said.contains("*") && !said.contains("\\") && !said.contains("{") && !said.contains("https"), said)
 precondition(said.contains("root 7 over root 10") && said.contains("the conjugate") && said.contains("$5 or $10"), said)

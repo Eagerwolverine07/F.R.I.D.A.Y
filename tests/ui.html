@@ -31,15 +31,15 @@ try {
   const w = frame.contentWindow, d = w.document, ui = w.ui;
   ui.language('it'); ui.listen(); ui.words('General'); ui.think(); ui.line('✓ General');
   await new Promise(r=>setTimeout(r,30));
-  assert(d.getElementById('ask').placeholder==='Chiedi ad Atticus…' && d.querySelector('#thread .a').textContent.trim()==='General','Italian fixed labels leave a matching model answer unchanged');
+  assert(d.getElementById('ask').placeholder==='Scrivi un messaggio…' && d.querySelector('#thread .a').textContent.trim()==='General','Italian fixed labels leave a matching model answer unchanged');
   ui.language('en'); ui.reset();
   await new Promise(r => { let n = 0; const f = () => ++n >= 3 ? r() : w.requestAnimationFrame(f); w.requestAnimationFrame(f); setTimeout(r, 3000); });   // a fresh page draws its first frames late on a slow Mac or VM: timed checks start once frames run
   const tap = el => { const r = el.getBoundingClientRect(); ui.tap([r.x + r.width / 2, r.y + r.height / 2]); };
   ui.listen();
-  assert(!d.getElementById('comp').classList.contains('open'), 'Voice starts with the typing box hidden');
-  ui.hover(true); assert(d.getElementById('comp').classList.contains('open'), 'Hover reveals the typing box');
-  ui.hover(false); await new Promise(resolve => setTimeout(resolve, 280));
-  assert(!d.getElementById('comp').classList.contains('open') && d.getElementById('comp').offsetHeight === 0, 'Leaving smoothly collapses an untouched composer');
+  assert(d.getElementById('comp').offsetHeight === 44 && d.getElementById('mic').offsetHeight === 0 && d.getElementById('send').offsetHeight === 30, 'Voice shows the typing box with only its send button');
+  ui.hover(true); assert(d.getElementById('mic').offsetHeight === 30, 'Hover brings out the typing box’s other buttons');
+  ui.hover(false);
+  assert(d.getElementById('mic').offsetHeight === 0 && d.getElementById('comp').offsetHeight === 44, 'Leaving puts them away and keeps the typing box');
   ui.hover(true); d.getElementById('ask').focus(); ui.hover(false);
   assert(d.getElementById('comp').classList.contains('open'), 'Focused typing stays open on mouse exit');
   d.getElementById('ask').value = 'Keep my draft'; d.getElementById('ask').blur();
@@ -291,7 +291,7 @@ try {
   ui.mode(false);d.querySelector('#status span').textContent='Thinking through a detailed background result';
   ['status','agents-pill','mode','x'].forEach(id=>d.getElementById(id).getAnimations({subtree:true}).filter(a=>a.effect.getComputedTiming().endTime<Infinity).forEach(a=>a.finish()));   // #mode.on just started its 5px rise-in; the row is checked at rest
   {const items=['status','agents-pill','mode','x'].map(id=>d.getElementById(id).getBoundingClientRect()),centers=items.map(r=>r.y+r.height/2);
-   assert(Math.max(...centers)-Math.min(...centers)<1&&items.slice(1).every(r=>r.height===22),'Status, agent badge, Full access and close share one centered header row');
+   assert(Math.max(...centers)-Math.min(...centers)<1&&items.slice(1,3).every(r=>r.height===22)&&items[3].height===30,'Status, agent badge, Full access and close share one centered header row');
    const statusText=d.querySelector('#status span');assert(statusText.scrollWidth>statusText.clientWidth&&w.getComputedStyle(statusText).textOverflow==='ellipsis','Long thinking status truncates cleanly instead of sitting under a badge');}
   ui.mode(true);
   tap(d.getElementById('agents-pill'));await new Promise(r=>setTimeout(r,20));assert(messages.some(m=>m.agents),'The box pill opens the Agent view');
@@ -338,7 +338,7 @@ try {
     ui.point({active: false, marked: true});
     assert(bar.dataset.s === 'marked' && bar.querySelector('img').src === pixel && btn.classList.contains('marked') && btn.getAttribute('aria-pressed') === 'false' && status() === 'Marked', 'After pointing ends the chip keeps the picture until sent');
     ui.hover(false); d.getElementById('ask').blur(); await new Promise(r => setTimeout(r, 280));
-    assert(bar.dataset.s === 'marked' && bar.offsetHeight > 0, 'The chip stays when the typing box folds away');
+    assert(bar.dataset.s === 'marked' && bar.offsetHeight > 0, 'The chip stays when the pointer leaves');
     ui.hover(true); tap(bar.querySelector('.rm')); await tick();
     assert(bar.querySelector('.rm').getAttribute('aria-label') === 'Remove mark' && messages.filter(m => m.pointClear).length === 1, 'The chip removes its mark');
     ui.point(false);

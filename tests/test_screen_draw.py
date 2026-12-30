@@ -429,7 +429,7 @@ class DrawingTests(unittest.TestCase):
         self.assertLess(finish.index('removeItem(atPath:old)'),finish.index('pointContext = context'),'a redrawn mark must delete the last crop')
         self.assertNotIn('thumb',finish.split('pointContext = context',1)[0].split('var context',1)[1],'the thumbnail is for the box, not the model request')
         ui = (ROOT/'ui'/'ui.html').read_text()
-        self.assertIn('#comp.pick #model, #comp.pick #point, #comp.pick #mic { opacity: 0;',ui)   # the open Model row never shows the button through
+        self.assertIn('#comp.pick #model, #comp.pick #point, #comp.pick #mic, #comp.pick #send { opacity: 0;',ui)   # the open Model row never shows the button through
         self.assertIn('Click, circle or scribble on anything, then ask',ui)
         bar = ui.split('<div id="pointbar"',1)[1].split('</div>',1)[0]
         self.assertNotIn('Done',bar); self.assertNotIn('Cancel',bar); self.assertNotIn('pointDone',ui)   # mark, then ask: nothing to confirm

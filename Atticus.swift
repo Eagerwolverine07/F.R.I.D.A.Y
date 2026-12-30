@@ -196,7 +196,7 @@ enum Prefs {
         "selection": true, "ahead": true, "aheadDelay": 0.7, "live": true, "screen": "auto", "openOn": "here", "workIn": "back", "miniScreen": true, "draw": true, "guideSteps": "auto", "pageJS": false,
         "speak": false, "voiceMode": true, "voiceStudioOn": false, "voiceStudioName": "Friday final", "showAnswers": "stream", "autoCopy": false, "hideWhenSharing": true, "menuIcon": true, "autoUpdate": true,
         "learn": true, "safe": true, "pointer": false, "meeting": false, "meetingSave": true, "meetingAuto": "sure", "meetingNudge": false, "meetingDetect": true, "learnMe": true, "brain": true, "saveChats": true, "stats": false, "tips": true, "support": true, "comeBack": true, "askMe": true, "meetingSummary": true, "input": "voice", "talkMode": "hold", "uiLanguage": "auto", "speechModel": "speech", "whisperModel": "turbo", "whisperLanguage": "auto", "improve": false, "improveAsked": false, "draftInsert": "ask",
-        "dictateHotkeyCode": -1, "dictateHotkeyMods": 0, "dictateHotkeyLabel": "", "dictateMode": "cleanup", "dictateHistory": true, "dictateLearn": true, "dictateWords": [], "dictateFixes": [String: String](), "boxW": 500, "boxH": 420]
+        "dictateHotkeyCode": -1, "dictateHotkeyMods": 0, "dictateHotkeyLabel": "", "dictateMode": "cleanup", "dictateHistory": true, "dictateLearn": true, "dictateWords": [], "dictateFixes": [String: String](), "boxW": 380, "boxH": 360, "boxStyle": 2]
     static let retiredKeys = ["quietAudio", "quietLevel", "autoCopy", "askMe", "corner", "linger", "soundStart", "soundRelease", "soundDone", "soundStop",
         "instant", "live", "ahead", "aheadDelay", "learn", "selection", "guideSteps", "workIn", "openOn", "miniScreen", "draftInsert",
         "meetingNudge", "meetingDetect", "meetingAuto", "fixSetup", "dictateLearn"]
@@ -208,7 +208,7 @@ enum Prefs {
             values["routing"] = values["model"] as? String != "haiku" ? "capable" :
                 (values["escalate"] as? Bool != false && values["escalateAuto"] as? Bool != false ? "balanced" : "cheapest")
         }
-        for (k, old) in [("boxW", 460.0), ("boxH", 360.0)] where (values[k] as? NSNumber)?.doubleValue == old { values[k] = defaults[k] }   // every write saves the defaults too: the old size untouched is no choice
+        if saved["boxStyle"] == nil { values["boxW"] = defaults["boxW"]; values["boxH"] = defaults["boxH"] }   // the chat panel is a new shape: a size chosen for the old box would squash it, once
         // No dictation shortcut, never cleared on purpose: fn alone (code -2, atticusFnKey), unless the talk shortcut already holds fn.
         if values["dictateHotkeyLabel"] as? String == "", values["dictateHotkeyOff"] as? Bool != true, (values["hotkeyMods"] as? Int ?? 0) & (1 << 20) == 0 {
             values["dictateHotkeyCode"] = -2; values["dictateHotkeyMods"] = 1 << 20; values["dictateHotkeyLabel"] = "fn"
@@ -941,22 +941,29 @@ func callJS(_ web: WKWebView?, _ fn: String, _ args: [Any]) {
     web?.evaluateJavaScript("\(fn)(...\(j))")
 }
 
-// Load ui/<name> with orbs.js and i18n.js inlined at their markers; these pages have no base URL.
-// The reactor exactly as the Control Room draws it, so there is one copy of the design.
+// The reactor exactly as the Control Room draws it (its styles, movement and shapes), so there is one copy of the design.
 func reactorMarkup() -> String {
     let page = (try? String(contentsOfFile: dir + "/ui/control.html", encoding: .utf8)) ?? ""
-    guard let a = page.range(of: "<div class=\"reactor gyro\""), let b = page.range(of: "<div id=\"mode\">", range: a.upperBound..<page.endIndex) else { return "" }
-    return String(page[a.lowerBound..<b.lowerBound])
+    func cut(_ from: String, _ to: String) -> String? {
+        guard let a = page.range(of: from), let b = page.range(of: to, range: a.upperBound..<page.endIndex) else { return nil }
+        return String(page[a.lowerBound..<b.lowerBound])
+    }
+    guard let look = cut(".layer{position", "/* the reactor and its words"), let moves = cut("@keyframes spin", "@keyframes blink"),
+          let shapes = cut("<div class=\"reactor gyro\"", "<div id=\"mode\">") else { NSLog("Reactor: not found in control.html"); return "" }
+    return "<style>" + look + moves + "</style>" + shapes
 }
 
+// Load ui/<name> with the shared scripts inlined at their markers; these pages have no base URL.
 func loadPage(_ web: WKWebView, _ name: String) {
     let html = (try? String(contentsOfFile: dir + "/ui/" + name, encoding: .utf8)) ?? "missing " + name
     let orbs = (try? String(contentsOfFile: dir + "/ui/orbs.js", encoding: .utf8)) ?? ""
     let i18n = (try? String(contentsOfFile: dir + "/ui/i18n.js", encoding: .utf8)) ?? ""
+    let reactor = (try? String(contentsOfFile: dir + "/ui/reactor.js", encoding: .utf8)) ?? ""
     let language = "window.atticusLanguage = '\(Prefs.uiLanguage)'; window.atticusAutoLanguage = '\(Prefs.resolveUILanguage("auto"))';\n"
     web.loadHTMLString(html.replacingOccurrences(of: "/*ORBS*/", with: orbs)
         .replacingOccurrences(of: "/*I18N*/", with: language + i18n)
-        .replacingOccurrences(of: "<!--REACTOR-->", with: reactorMarkup()), baseURL: nil)
+        .replacingOccurrences(of: "/*REACTORJS*/", with: reactor)
+        .replacingOccurrences(of: "<!--REACTOR-->", with: html.contains("<!--REACTOR-->") ? reactorMarkup() : ""), baseURL: nil)
 }
 
 // The screen under the mouse, else the main one.
@@ -2304,7 +2311,7 @@ final class MiniScreen: NSObject, SCStreamOutput, SCStreamDelegate {
 }
 
 func boxWidth(_ saved: Double, _ bounds: NSRect) -> CGFloat {
-    min(CGFloat(min(900, max(340, saved.isFinite ? saved : 500))), bounds.width - 16)
+    min(CGFloat(min(900, max(340, saved.isFinite ? saved : 380))), bounds.width - 16)
 }
 
 final class App: NSObject, WKScriptMessageHandler {
@@ -2558,7 +2565,7 @@ final class App: NSObject, WKScriptMessageHandler {
         let b = p.y < 6 || (p.y < c && (p.x < c || p.x > w - c)), t = p.y > h - 6 || (p.y > h - c && (p.x < c || p.x > w - c))
         return l || r || t || b ? (l, r, t, b) : nil
     }
-    func overX(_ p: NSPoint) -> Bool { !pillOn && p.x > panel.frame.width - 42 && p.y > panel.frame.height - 42 }   // the pill has no ✕ corner: its own buttons sit there
+    func overX(_ p: NSPoint) -> Bool { !pillOn && p.x > panel.frame.width - 50 && p.y > panel.frame.height - 52 }   // the pill has no ✕ corner: its own buttons sit there
     // Words the recognizer should expect: the user's app names plus a few of the user's own (free, on-device).
     var hints: [String] {
         let config = (Prefs.path as NSString).deletingLastPathComponent
@@ -3296,6 +3303,8 @@ final class App: NSObject, WKScriptMessageHandler {
     // Place once for the whole guide; navigation and typing must not chase changing marks.
     var boxHome: NSPoint?   // where the box was before a drawing moved it; nil once the user drags it
     var boxDrawingPlaced = false
+    var growsUp = false   // the panel sits in the lower half: new height goes up, so its bottom stays by the reactor
+    var folding: NSRect?   // the panel's own frame while closing shrinks it into the reactor
     func avoidDrawing() {
         if !drawing.active { boxDrawingPlaced = false }
         guard panel.isVisible, !dragging else { return }
@@ -3326,9 +3335,9 @@ final class App: NSObject, WKScriptMessageHandler {
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.3; $0.timingFunction = CAMediaTimingFunction(name:.easeInEaseOut); panel.animator().setFrame(f, display:true) },
                                              completionHandler: { [weak self] in guard let self else { return }; if !dragging { frame(panel.frame) }; done?() })   // keeps it on a display and updates its height limit
     }
-    func followPointerScreen() {   // the box, typing box, answer and dictation pill alike
+    func followPointerScreen() {   // only the dictation pill: the panel stays with the reactor it opened from
         guard !drawing.active else { return }
-        guard panel.isVisible, !dragging, !hovering, let f = pointerFollow(panel.frame) else { return }
+        guard pillOn, panel.isVisible, !dragging, !hovering, let f = pointerFollow(panel.frame) else { return }
         boxHome = nil; frame(f)
     }
     func startFollowingPointerScreen() {
@@ -3458,7 +3467,7 @@ final class App: NSObject, WKScriptMessageHandler {
             case .leftMouseDown:
                 guard e.window == panel else { return e }
                 let p = e.locationInWindow
-                if let ed = edges(p), !(overX(p) && !ed.r && !ed.t) { sizing = (NSEvent.mouseLocation, panel.frame, ed); fromTop = ed.t; pinned = true; dragging = true }
+                if let ed = edges(p), !(overX(p) && !ed.r && !ed.t) { sizing = (NSEvent.mouseLocation, panel.frame, ed); fromTop = ed.t; if ed.b { growsUp = false }; pinned = true; dragging = true }
                 else if overX(p) { close(clear: true) }
                 else if p.y < compH { if !panel.isKeyWindow && replacement == nil { selection = TextSelection.capture() }; pinned = true; panel.makeKey(); panel.makeFirstResponder(web); return e }   // the typing box: a normal click; a waiting Insert/Replace keeps its target
                 else if overText && !pillOn { pinned = true; panel.makeKey(); panel.makeFirstResponder(web); return e }   // answer text: the page selects, scrolls or copies
@@ -3481,6 +3490,7 @@ final class App: NSObject, WKScriptMessageHandler {
                 if sizing != nil { sizing = nil; js("resizeDone"); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.fromTop = false }; Prefs.set("boxH", Prefs.num("boxH")); return nil }   // saves both
                 guard grab != nil else { return e }
                 grab = nil
+                if moved, !pillOn, let vf = panel.screen?.visibleFrame { growsUp = panel.frame.midY < vf.midY }
                 if !moved {   // a click, not a drag: the page decides (answer = copy, anywhere else = type)
                     panel.makeKey(); panel.makeFirstResponder(web)
                     js("tap", [e.locationInWindow.x, panel.frame.height - e.locationInWindow.y])
@@ -3563,7 +3573,7 @@ final class App: NSObject, WKScriptMessageHandler {
             if b["miniClear"] != nil { mini.reset() }
             if let id = b["fold"] as? Int, let h = b["h"] as? NSNumber {
                 var f = panel.frame
-                if !fromTop { f.origin.y = f.maxY - CGFloat(h.doubleValue) }
+                if !fromTop && !growsUp { f.origin.y = f.maxY - CGFloat(h.doubleValue) }
                 f.size.height = CGFloat(h.doubleValue)
                 guard f != panel.frame else { js("foldSettled", id); return }
                 if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
@@ -3618,6 +3628,10 @@ final class App: NSObject, WKScriptMessageHandler {
             if b["point"] != nil { drawing.inputMode ? finishPointing() : startPointing() }
             if b["pointClear"] != nil { if drawing.hasInput { drawing.clearInput() } else { clearPointContext() } }   // a drawn mark, or a selected one of Atticus's
             if b["pointCoached"] != nil { Prefs.set("pointCoached", true) }
+            if b["calendar"] != nil, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {   // the calendar card's button
+                allowUntil = Date().addingTimeInterval(3); allowUserApp = true; NSWorkspace.shared.openApplication(at: url, configuration: .init())
+            }
+            if let s = b["song"] as? [String: Any], let id = s["id"] as? Int, let ask = s["ask"] as? String { songCard(id, ask) }
             if b["mic"] != nil && (!busy || retryOffer) && (!engine.isRunning || quietFollowUp) { if quietFollowUp { hush() }; clickMicrophone() }
             if b["ready"] != nil { js("size", Prefs.num("boxH")); if Prefs.bool("tips") && !Prefs.bool("pointCoached") { js("pointCoach") } }
             if b["safe"] != nil { Prefs.set("safe", true); js("mode", true); Atticus.settings.push() }
@@ -3646,9 +3660,9 @@ final class App: NSObject, WKScriptMessageHandler {
             return
         }
         let size = ((m.body as? [NSNumber]) ?? [m.body as? NSNumber].compactMap { $0 }).map { CGFloat($0.doubleValue) }
-        guard let h = size.last, h > 0 else { return }
+        guard let h = size.last, h > 0, folding == nil else { return }
         var f = panel.frame
-        if !fromTop { f.origin.y = f.maxY - h }   // grows down from the top, unless the user is dragging the top edge
+        if !fromTop && !growsUp { f.origin.y = f.maxY - h }   // grows down from the top, unless it opened low on the screen or the user is dragging the top edge
         f.size.height = h
         let pillWidth = size.count == 2 && pillOn ? size[0] : nil   // a late one from before pill(false) must not shrink the box
         if let w = pillWidth, w > 0 { if Prefs.str("corner") == "top-right" { f.origin.x = f.maxX - w }; f.size.width = w }
@@ -3660,6 +3674,11 @@ final class App: NSObject, WKScriptMessageHandler {
         if drawing.active && !stuck && !dragging { avoidDrawing() }   // grew onto a mark; a box the user placed waits for the next step
     }
 
+    // What she is doing, for every reactor: the dashboard's, the panel's and the floating one.
+    var doing: String {
+        let talking = voice?.isRunning == true || fillerPlayer.playing || drawing.voice?.isRunning == true
+        return talking ? "talk" : engine.isRunning ? "hear" : busy ? "busy" : "standby"
+    }
     func js(_ call: String, _ arg: Any? = nil) { callJS(web, "ui." + call, arg.map { [$0] } ?? []); controlRoom.relay(call, arg) }
     var pointerNext: String?, pointerBusy = false, pointerHand = false
     func pointer(_ args: String) {   // Atticus never activates, so WebKit runs no :hover or cursor in the box: the page marks .hot and says if the cursor is a hand
@@ -3671,6 +3690,20 @@ final class App: NSObject, WKScriptMessageHandler {
             pointerBusy = false
             if (hand as? Bool ?? false) != pointerHand { pointerHand.toggle(); (pointerHand ? NSCursor.pointingHand : NSCursor.arrow).set() }
             if let next = pointerNext { pointer(next) }
+        }
+    }
+
+    // The song card asks Spotify away from the main thread; whatever happens it gets an answer, so its buttons never stay dead.
+    func songCard(_ id: Int, _ ask: String) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let p = py(["--song-card", ask]), out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
+            var card: Any = [String: Any]()
+            do {
+                try p.run()
+                let said = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+                card = try JSONSerialization.jsonObject(with: said)
+            } catch { NSLog("Song card: %@", error.localizedDescription) }
+            DispatchQueue.main.async { self?.js("song", [id, card]) }
         }
     }
 
@@ -3687,17 +3720,23 @@ final class App: NSObject, WKScriptMessageHandler {
         gen += 1; js("visible", true); js("mode", Prefs.bool("safe")); js("models", modelChoices())
         startFollowingPointerScreen()
         if panel.isVisible {   // still up: stay where the user dragged it
-            NSAnimationContext.runAnimationGroup { $0.duration = 0.18; panel.animator().alphaValue = 1 }
+            let full = folding; folding = nil   // asked again while it was closing: it opens back up
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.18; panel.animator().alphaValue = 1; if let full { panel.animator().setFrame(full, display: true) } }
             return
         }
         defer { if drawing.active { avoidDrawing() } }
-        let screen = mouseScreen, vf = screen.visibleFrame   // open where the user is looking: the cursor's screen
+        let spot = floatingReactor.panel.frame, screen = (pillOn ? nil : floatingReactor.panel.screen) ?? mouseScreen, vf = screen.visibleFrame   // the pill: where the user is looking, the cursor's screen
         var f = panel.frame
-        if !pillOn { f.size.width = boxWidth(Prefs.num("boxW"), vf) }
-        f.origin = NSPoint(x: Prefs.str("corner") == "top-right" ? vf.maxX - f.width - 14 : vf.minX + 14, y: vf.maxY - f.height - 10)
+        if pillOn {
+            f.origin = NSPoint(x: Prefs.str("corner") == "top-right" ? vf.maxX - f.width - 14 : vf.minX + 14, y: vf.maxY - f.height - 10)
+        } else {   // the panel: out of the reactor, towards the middle of the screen
+            f.size.width = boxWidth(Prefs.num("boxW"), vf)
+            f.origin = NSPoint(x: spot.midX > vf.midX ? spot.maxX - f.width : spot.minX, y: spot.midY < vf.midY ? spot.minY : spot.maxY - f.height)
+        }
+        growsUp = !pillOn && spot.midY < vf.midY
         frame(f, on: screen)
         panel.alphaValue = 0
-        panel.orderFrontRegardless()
+        panel.orderFrontRegardless(); floatingReactor.tick()
         if escRef == nil {
             RegisterEventHotKey(UInt32(kVK_Escape), 0, EventHotKeyID(signature: 0x41545443, id: 2), GetApplicationEventTarget(), 0, &escRef)
         }
@@ -3712,8 +3751,7 @@ final class App: NSObject, WKScriptMessageHandler {
                 if pillOn && !dictating { pill(false) }   // the box stays up for its answer or drawing: give it back, not a pill stuck on its check
                 return
             }
-            NSAnimationContext.runAnimationGroup({ $0.duration = 0.3; panel.animator().alphaValue = 0 },
-                                                 completionHandler: { [self] in if g == gen { gone() } })
+            away(0.3, g)
         }
     }
 
@@ -3753,10 +3791,12 @@ final class App: NSObject, WKScriptMessageHandler {
         defaultKey(false)
         mini.reset()
         followTimer?.invalidate(); followTimer = nil
-        panel.orderOut(nil); agentCard = ""; pinned = false; stuck = false; boxHome = nil; composing = false; js("compose", false); js("visible", false)
+        panel.orderOut(nil); if let full = folding { folding = nil; panel.setFrame(full, display: false) }
+        agentCard = ""; pinned = false; stuck = false; boxHome = nil; composing = false; js("compose", false); js("visible", false)
         if hovering { hovering = false; js("hover", false); pointer("[]") }   // a hidden panel gets no mouseExited
         pill(false)
         if let r = escRef { UnregisterEventHotKey(r); escRef = nil }
+        floatingReactor.tick()
     }
     var pillOn = false
     func pill(_ on: Bool) {   // dictation is a pill the page sizes (a hidden one starts as the dot it grows from); the box gets its saved width back
@@ -3868,8 +3908,27 @@ final class App: NSObject, WKScriptMessageHandler {
         if clear { try? FileManager.default.removeItem(atPath: recent); lastDone = .distantPast }
         gen += 1
         let g = gen
-        NSAnimationContext.runAnimationGroup({ $0.duration = 0.2; panel.animator().alphaValue = 0 },
-                                             completionHandler: { [self] in if g == gen { gone() } })
+        away(0.2, g)
+    }
+    // Closing: the panel shrinks into the reactor, which comes back under it. The dictation pill, or with Reduce Motion the panel too, only fades.
+    func away(_ seconds: Double, _ g: Int) {
+        let shrinks = !pillOn && panel.isVisible && !controlRoom.hidesBox && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if shrinks && folding == nil { folding = panel.frame }
+        NSAnimationContext.runAnimationGroup({ $0.duration = shrinks ? 0.28 : seconds; $0.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            if shrinks { panel.animator().setFrame(floatingReactor.panel.frame.insetBy(dx: 30, dy: 30), display: true) }
+            panel.animator().alphaValue = 0 }, completionHandler: { [self] in if g == gen { gone() } })
+        floatingReactor.tick()
+    }
+    // A click on the resting reactor: the panel, ready to type in.
+    func openFromReactor() {
+        guard !dictating, !pillOn else { return }
+        if Prefs.bool("paused") { js("paused"); show(); hide(after: 4); return }
+        if !busy && !engine.isRunning {
+            if Date().timeIntervalSince(lastDone) > 300 { js("reset"); try? FileManager.default.removeItem(atPath: recent) }   // as the shortcut does: an old chat is over
+            if replacement == nil { selection = TextSelection.capture() }
+            unwarm(); warm = spawn()
+        }
+        pinned = true; show(); panel.makeKey(); panel.makeFirstResponder(web); js("compose", true)
     }
 
     func shortcut(_ pressed: Bool) {
@@ -4324,8 +4383,9 @@ final class App: NSObject, WKScriptMessageHandler {
         fastProc = p
         fastBusy = true
         DispatchQueue.global().async { [weak self] in
-            let line = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let said = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n") ?? []
+            let line = said.first { $0.hasPrefix("✓") } ?? ""
             p.waitUntilExit()
             DispatchQueue.main.async { [weak self] in
                 guard let self, fastProc === p else { return }
@@ -4335,6 +4395,7 @@ final class App: NSObject, WKScriptMessageHandler {
                     if transcriptKey(words().prefix(n).joined(separator: " ")) != prefix { liveRevised = true }
                     did.append(String(line.dropFirst(2)))
                     js("line", "▸ " + line.dropFirst(2))
+                    said.filter { $0.hasPrefix("▦ ") }.forEach { self.js("line", $0) }
                 }
             }
         }
@@ -9342,8 +9403,7 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
         Whisper.append(f.string(from: Date()) + " Control Room stopped updating: " + why, to: Whisper.folder + "/tasks-problems.log")
     }
     func mirror() {
-        let talking = app.voice?.isRunning == true || app.fillerPlayer.playing || app.drawing.voice?.isRunning == true
-        let mode = talking ? "talk" : app.engine.isRunning ? "hear" : app.busy ? "busy" : "standby"
+        let mode = app.doing
         guard mode != lastMode else { return }
         lastMode = mode; web?.evaluateJavaScript("control.mode('\(mode)')")
     }
@@ -9382,6 +9442,7 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     // The small box steps aside only for a full-screen Control Room on the desktop the user is looking at; in every other case it shows.
     var hidesBox: Bool { showing && window?.styleMask.contains(.fullScreen) == true }
     func relay(_ call: String, _ arg: Any?) {   // the box's live words, mirrored while the Control Room is up
+        if call == "level", let v = arg as? Double { floatingReactor.level(v) }
         guard showing, let web else { return }
         func send(_ kind: String, _ text: String) {
             guard let data = try? JSONSerialization.data(withJSONObject: [kind, text]), let args = String(data: data, encoding: .utf8) else { return }
@@ -9426,10 +9487,85 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     }
 }
 
+// The reactor that is always on screen: the dashboard's own drawing at 96 px on a soft dark disc. It rests while nothing happens,
+// moves aside while the panel is open, and stays up during dictation (whose pill keeps its own place).
+final class FloatingReactor: NSObject, WKNavigationDelegate {
+    static let side: CGFloat = 136   // 96 for the reactor; the rest is its glow and the disc
+    let panel = ShelfPanel(contentRect: NSRect(x: 0, y: 0, width: FloatingReactor.side, height: FloatingReactor.side), styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+    let web = WKWebView(frame: NSRect(x: 0, y: 0, width: FloatingReactor.side, height: FloatingReactor.side))
+    var mode = "", pulse: Timer?
+    override init() {
+        super.init()
+        web.setValue(false, forKey: "drawsBackground"); web.navigationDelegate = self; loadPage(web, "reactor.html")
+        let content = NSView(frame: web.frame), button = ReactorButton(frame: web.frame)
+        content.addSubview(web); content.addSubview(button)
+        button.click = { app.openFromReactor() }
+        button.dropped = { [weak self] in self?.place(save: true) }
+        panel.contentView = content; panel.level = .statusBar; panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        applySharing(panel); place(save: false)
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.place(save: false) }
+        // Looks at what she is doing as often as the Control Room does; only a change reaches a page.
+        pulse = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in self?.tick() }; pulse?.tolerance = 0.1
+    }
+    static func spot(_ saved: NSPoint?, _ now: NSRect, _ screens: [NSRect]) -> NSPoint {   // where it goes: where it was put, kept whole on a display; else the main one's bottom right corner
+        guard let first = screens.first else { return now.origin }
+        guard let saved, saved.x.isFinite, saved.y.isFinite else { return NSPoint(x: first.maxX - side - 8, y: first.minY + 8) }
+        let f = NSRect(origin: saved, size: now.size), center = NSPoint(x: f.midX, y: f.midY)
+        return MeetingFrame.clamp(f, screens.first { $0.contains(center) } ?? first).origin
+    }
+    func place(save: Bool) {
+        let kept = Prefs.d["reactorX"] is NSNumber && Prefs.d["reactorY"] is NSNumber ? NSPoint(x: Prefs.num("reactorX"), y: Prefs.num("reactorY")) : nil
+        let at = Self.spot(save ? panel.frame.origin : kept, panel.frame, NSScreen.screens.map(\.visibleFrame))
+        panel.setFrameOrigin(at)
+        if save { Prefs.d["reactorX"] = Double(at.x); Prefs.set("reactorY", Double(at.y)) }   // a display unplugged for a while never loses the place it was given
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { mode = ""; NSLog("Floating reactor: ready"); tick() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loadPage(web, "reactor.html") }   // macOS may end a page to free memory: it must not leave an empty hole
+    func tick() {
+        let open = app.panel.isVisible && !app.pillOn && app.folding == nil, wanted = !open && !controlRoom.hidesBox
+        if wanted != panel.isVisible {
+            guard wanted else { panel.orderOut(nil); return tick() }
+            panel.alphaValue = 0; panel.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.2; panel.animator().alphaValue = 1 }
+        }
+        let now = app.doing; guard now != mode else { return }
+        if (now == "talk") != (mode == "talk") { callJS(app.web, "ui.talking", [now == "talk"]) }
+        mode = now; callJS(web, "reactor.mode", [now == "standby" ? "" : now])
+    }
+    func level(_ v: Double) {   // the real sound, to whichever reactor is in view; the panel already gets the microphone's
+        if panel.isVisible { callJS(web, "reactor.level", [v]) }
+        else if mode == "talk", app.panel.isVisible { callJS(app.web, "ui.level", [v]) }
+    }
+}
+final class ReactorButton: NSView {   // the page only draws; clicks and drags are taken here
+    var click: (() -> Void)?, dropped: (() -> Void)?
+    var from: (mouse: NSPoint, origin: NSPoint)?, moved = false
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Open F.R.I.D.A.Y"); toolTip = "Click to open. Drag to move."
+    }
+    required init?(coder: NSCoder) { nil }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func accessibilityPerformPress() -> Bool { click?(); return true }
+    override func resetCursorRects() { addCursorRect(bounds.insetBy(dx: 20, dy: 20), cursor: .pointingHand) }
+    override func hitTest(_ p: NSPoint) -> NSView? { hypot(p.x - frame.midX, p.y - frame.midY) <= 56 ? self : nil }   // the disc, not the empty corners around it
+    override func mouseDown(with e: NSEvent) { from = (NSEvent.mouseLocation, window?.frame.origin ?? .zero); moved = false }
+    override func mouseDragged(with e: NSEvent) {
+        guard let from else { return }
+        let m = NSEvent.mouseLocation, dx = m.x - from.mouse.x, dy = m.y - from.mouse.y
+        if !moved && abs(dx) + abs(dy) <= 3 { return }   // a hand is never quite still on a click
+        moved = true
+        window?.setFrameOrigin(NSPoint(x: from.origin.x + dx, y: from.origin.y + dy))
+    }
+    override func mouseUp(with e: NSEvent) { guard from != nil else { return }; from = nil; (moved ? dropped : click)?() }
+}
+
 let app = App()
 Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in app.wakeTick() }
 let agentsUI = AgentPanels()
 let controlRoom = ControlRoom()
+let floatingReactor = FloatingReactor()
 let routineWake = RoutineWake()
 let onboarding = Onboarding()
 if !UserDefaults.standard.bool(forKey: "onboarded") { DispatchQueue.main.async { onboarding.open() } }

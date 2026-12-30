@@ -60,10 +60,12 @@ enum Onboarding{static var on=false;static func granted(_ need:String,app:String
 final class EngineStub{var isRunning=false}
 final class ControlRoomStub{var hidesBox=false;func relay(_ call:String,_ arg:Any?){}}   // F.R.I.D.A.Y: only a full-screen Control Room hides the box
 let controlRoom=ControlRoomStub()
+final class ReactorStub{let panel=NSPanel(contentRect:NSRect(x:40,y:40,width:136,height:136),styleMask:[.nonactivatingPanel,.borderless],backing:.buffered,defer:false);func tick(){}}
+let floatingReactor=ReactorStub()
 final class AppStub{
  let web=WKWebView()
  let panel=KeyPanel(contentRect:NSRect(x:40,y:40,width:340,height:120),styleMask:[.nonactivatingPanel,.borderless],backing:.buffered,defer:false)
- let mini=MiniScreen(),engine=EngineStub();var busy=false,composing=false,pinned=false,stuck=false,dragging=false,hovering=false,pillOn=false,gen=0,escRef:EventHotKeyRef?,agentCard=""
+ let mini=MiniScreen(),engine=EngineStub();var busy=false,composing=false,pinned=false,stuck=false,dragging=false,hovering=false,pillOn=false,growsUp=false,folding:NSRect?,gen=0,escRef:EventHotKeyRef?,agentCard=""
  var calls:[String]=[],defaultKeys:[EventHotKeyRef]=[],allowUntil=Date.distantPast,allowUserApp=false
  var askFile="",retryOffer=false,moveRef:EventHotKeyRef?
  var agentMoveFile=""{didSet{moveKey()}}
