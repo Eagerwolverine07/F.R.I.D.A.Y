@@ -68,6 +68,14 @@ class Songs(Cards):
             self.assertIn('Playing Lover', a.play('Lover'))
         self.assertEqual(self.sent(), [{'kind': 'song', 'uri': 'spotify:track:lover'}])
 
+    def test_so_does_the_quick_way(self):
+        done = a.subprocess.CompletedProcess([], 0, 'playing', '')
+        for connected, cards in ((True, [{'kind': 'song', 'uri': 'spotify:track:lover'}]), (False, [])):   # without Spotify's own sign-in there is nothing to show
+            for f in self.ask.glob('hands-*'): f.unlink()
+            with mock.patch.object(a, 'spotify_connected', return_value=connected), mock.patch.object(a, 'spotify_item', return_value=('spotify:track:lover', 'Lover')), mock.patch.object(a, 'osa', return_value='Finder'), \
+                    mock.patch.object(a.subprocess, 'run', return_value=done), mock.patch.object(a, 'preview_app'): a.play('Lover', False)
+            self.assertEqual(self.sent(), cards)
+
     def test_it_waits_for_the_song_that_was_asked_for(self):
         old, new = playing('spotify:track:old'), playing('spotify:track:lover')
         card, looks, _ = self.card('spotify:track:lover', old, old, new); self.assertEqual((card['title'], looks), ('Lover', 3))
@@ -78,7 +86,7 @@ class Songs(Cards):
     def test_the_buttons_show_what_changed(self):
         old, new = playing('spotify:track:old', at=90000), playing('spotify:track:lover')
         card, _, pressed = self.card('next', old, old, new); self.assertEqual((card['title'], pressed), ('Lover', ['next']))
-        self.assertEqual(self.card('previous', old, old, playing('spotify:track:old', at=10))[0]['at'], 10)   # back to its start counts
+        card, looks, _ = self.card('previous', old, old, playing('spotify:track:old', at=10)); self.assertEqual((card['at'], looks), (10, 3))   # back to its start counts
         self.assertFalse(self.card('toggle', old, old, playing('spotify:track:old', on=False))[0]['playing'])
         self.assertEqual(self.card('next', old, action='Spotify did not do it: 403')[0], {'why': 'Spotify did not do it: 403'})
 

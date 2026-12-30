@@ -44,6 +44,8 @@ const { chromium } = require('playwright'), out = {}, errors = []
   await r.evaluate(() => { window.t = setInterval(() => reactor.level(1), 30) }); await r.waitForTimeout(400); out.loud = (await reach())[0]
   await r.evaluate(() => { clearInterval(t); reactor.mode('hear') }); out.switched = [...new Set(await reach())]
   await r.evaluate(() => reactor.mode('')); await r.waitForTimeout(40); out.back = (await look()).running
+  out.frames = await r.evaluate(async () => { let n = 0; const real = requestAnimationFrame; window.requestAnimationFrame = f => { n++; return real(f) }
+    const wait = ms => new Promise(r => setTimeout(r, ms)); reactor.mode('talk'); reactor.level(1); await wait(2600); const before = n; await wait(200); return [before > 5, n - before] })
   const still = await open('reactor.html', { reducedMotion: 'reduce' })
   out.still = await still.evaluate(() => { reactor.mode('talk'); reactor.level(1); const root = document.getElementById('orb').shadowRoot; return [root.getAnimations().length, root.querySelectorAll('.reactor *').length > 50] })
 
@@ -126,6 +128,7 @@ class PanelAndReactor(unittest.TestCase):
 
     def test_the_bars_move_on_real_sound_only(self):
         self.assertEqual(self.o['silent'], [0]); self.assertGreater(self.o['loud'], .7); self.assertEqual(self.o['switched'], [0])
+        self.assertEqual(self.o['frames'], [True, 0])   # all quiet: nothing is drawn any more
 
     def test_the_panel_says_and_shows_what_she_is_doing(self):
         want = {'empty': ('F.R.I.D.A.Y', '', False, False), 'p_listen': ('Listening…', 'hear', False, False), 'p_words': ('Listening…', 'hear', False, False), 'p_think': ('Thinking…', 'busy', True, True),
@@ -186,6 +189,13 @@ print("ok")
     def test_the_sound_reaches_whichever_reactor_is_in_view(self):
         relay = SWIFT[SWIFT.index('    func relay('):]; relay = relay[:relay.index('\n    }\n')]
         self.assertLess(relay.index('floatingReactor.level(v)'), relay.index('guard showing'))
+
+
+    def test_what_only_the_mac_can_run_is_wired(self):
+        self.assertIn('said.filter { $0.hasPrefix("▦ ") }.forEach { self.js("line", $0) }', SWIFT)   # cards of the quick answers
+        self.assertIn('webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loadPage(web, "reactor.html") }', SWIFT)   # never an empty hole on screen
+        self.assertIn('guard pillOn, panel.isVisible, !dragging', SWIFT)   # the panel does not run after the mouse
+        self.assertIn('content.addSubview(web); content.addSubview(button)', SWIFT)   # clicks land on the button, over the page
 
 
 if __name__ == '__main__':
