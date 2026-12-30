@@ -163,7 +163,7 @@ class PanelAndReactor(unittest.TestCase):
 class FloatingReactorNative(unittest.TestCase):
     def test_it_stays_whole_on_a_screen_wherever_it_was_left(self):
         cut = lambda a, b: SWIFT[SWIFT.index(a):SWIFT.index(b, SWIFT.index(a))]
-        run_swift(self, 'import Foundation\nenum MeetingFrame {\n' + cut('    static func clamp(', '    // The same frame on another') + '}\nenum FloatingReactor {\n    static let side: CGFloat = 136\n' +
+        run_swift(self, 'import Cocoa\nenum MeetingFrame {\n' + cut('    static func clamp(', '    // The same frame on another') + '}\nenum FloatingReactor {\n    static let side: CGFloat = 136\n' +
                   cut('    static func spot(', '    func place(save') + r'''}
 let one = NSRect(x: 0, y: 40, width: 1470, height: 880), two = NSRect(x: 1470, y: 0, width: 1920, height: 1040), now = NSRect(x: 0, y: 0, width: 136, height: 136)
 func at(_ p: NSPoint?, _ s: [NSRect]) -> NSPoint { FloatingReactor.spot(p, now, s) }

@@ -130,15 +130,8 @@ console.log(heard);
         self.assertIn("notice(s)", self.overlay)
 
     def test_hidden_rewrite_keeps_its_target(self):
-        close = self.swift[self.swift.index("    func close(clear: Bool)"):self.swift.index("    func shortcut(", self.swift.index("    func close(clear: Bool)"))]
+        close = self.swift[self.swift.index("    func close(clear: Bool)"):self.swift.index("    // Closing: the panel shrinks", self.swift.index("    func close(clear: Bool)"))]
         harness = r'''import Foundation
-final class NSAnimationContext {
-    var duration = 0.0
-    static func runAnimationGroup(_ changes: (NSAnimationContext) -> Void, completionHandler: () -> Void) {
-        changes(NSAnimationContext()); completionHandler()
-    }
-}
-final class Panel { var alphaValue = 1.0; func animator() -> Panel { self } }
 final class Drawing { func clear() {} }
 func unpoint() {}
 final class Harness {
@@ -146,10 +139,10 @@ final class Harness {
     var handsFree = false, followUp = false
     func stopWake() {}
     var recent = "/missing", gen = 0
-    let panel = Panel(), drawing = Drawing()
+    let drawing = Drawing()
     func shush() {}
     func hush() { replacement = nil; selection = nil }
-    func gone() {}
+    func away(_ seconds: Double, _ g: Int) {}   // how it leaves the screen is not this test's business
 ''' + close + r'''}
 let hidden = Harness(); hidden.close(clear: false)
 precondition(hidden.replacement == "draft" && hidden.selection == 7)

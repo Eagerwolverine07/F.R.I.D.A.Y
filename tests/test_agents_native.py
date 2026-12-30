@@ -71,6 +71,7 @@ final class AppStub{
  var agentMoveFile=""{didSet{moveKey()}}
  var defaultWanted=false,defaultObservers:[NSObjectProtocol]=[]
  func js(_ call:String,_ data:Any?=nil){calls.append(call)}
+ func announce(_ line:String){calls.append("announce")}
  func modelChoices()->[String:Any]{[:]}
  func frame(_ f:NSRect,on target:NSScreen?=nil,animate:Bool=false){panel.setFrame(f,display:true)}
  func cue(_ name:String){};func sound(_ name:String,_ v:Float){};func startFollowingPointerScreen(){}
