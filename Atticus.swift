@@ -7447,7 +7447,9 @@ final class MeetingCopilot: NSObject, WKScriptMessageHandler {
         focus()
     }
     func discard() {
-        if running { stop(paused:true) }; finishArchive(summarize:false); archive = nil; generation += 1; cancelWork(); transcript = []; brief = ""; pending = ""; partial = ""
+        if running { stop(paused:true) }; finishArchive(summarize:false); archive = nil; generation += 1
+        finishing = nil   // a recap takes 5 to 20 s: closing the panel must not cut it off, it is saved with the meeting
+        cancelWork(); transcript = []; brief = ""; pending = ""; partial = ""
         if let moveMonitor { NSEvent.removeMonitor(moveMonitor) }; moveMonitor = nil; dragOrigin = nil; mouseDown = nil
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }; screenObserver = nil
         nudge = nil; panel?.orderOut(nil); web?.configuration.userContentController.removeScriptMessageHandler(forName: "meeting"); web = nil; panel = nil
