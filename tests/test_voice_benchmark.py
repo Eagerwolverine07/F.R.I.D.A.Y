@@ -16,7 +16,7 @@ class VoiceBenchmark(unittest.TestCase):
         for heard in ('open widget co', 'WidgetCos', ''): self.assertFalse(v.caught('WidgetCo', heard), heard)
 
     def test_hints_follow_the_app(self):
-        got = v.hints(SWIFT, ['a long playlist name'] * 40, ['Widget Co'])
+        got = v.hints(SWIFT, [f'a long playlist name {i}' for i in range(40)], ['Widget Co'])
         self.assertTrue(got.startswith('Widget Co, Atticus, Friday'), got)   # her own words first, as in `hints`
         for word in ('Deepgram', 'tailor my resume', 'Grafana', 'AlphaSense', 'a long playlist name'): self.assertIn(word, got)
         self.assertEqual(len(got), 600)

@@ -6,6 +6,17 @@ Updated by whichever session changes it. Last updated: 2026-12-29.
 Waiting on a branch: Friday 2.30 (`claude/project-thread-oxqdg3`), below, not installed yet. Main before this merge was 8268df1 (2.28). Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
 Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.32: hearing (branch `claude/project-thread-kzf42d`, on 2.30 05c2b1e; not on main)
+
+Amber, 30 Dec: "we need to fix the hearing its not great". On base.en since 23 Dec; "Open a new Claude chat" came out as "Open a new Glor channel" and "Open Unyue Cloud Chat".
+- **Why:** base.en is right on her read-aloud recordings (9 words wrong of 164) but falls apart when the same recordings are half as loud with a little hiss (54 of 164). Turbo was given up for its 3.4 s wait, and half of that was waste: for `verbose_json` whisper-server listens a second time only to name the language. `no_language_probabilities` turns that off when the language is set.
+- **Made-up words** (a lone "🔥", a trailing "AlphaSense"): from near silence Whisper reads the hint list back. `Whisper.loudness` stops sound with no voice in it (0.007, the app's own line for a voice), and `Whisper.prompt` leaves out names nobody can say ("#10", emoji).
+- "cloud desktop/chat/project/code" is Claude (`DEFAULT_FIXES`): every model writes it so.
+- **Which model:** `tools/hearing_check.py` plays her 32 recordings, as they are and with noise, to Apple, base.en, small.en and Turbo on her Mac, and the installer sets the winner. Nobody has to talk. Scores land in `~/.config/atticus/benchmark/hearing-check.json`.
+- Dead end: `audio_ctx` (listening to less than 30 s) is quicker, but both base.en and Turbo then repeat themselves.
+- Every pass now logs its loudness in app.err, to tell a faint microphone from a bad model next time.
+- To run the Swift tests in the cloud: the toolchain is the big layer of Docker Hub's `swift:6.2-noble`.
+
 ## Friday 2.30: meeting recordings (branch `claude/project-thread-oxqdg3`, on top of main cf59ca3; not installed yet)
 
 Amber: "first fix the bug with meeting recordings". She did not say which; her seven saved meetings (24 Nov to 22 Dec) showed two.

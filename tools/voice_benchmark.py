@@ -17,10 +17,14 @@ def caught(key, heard):
     return any(f" {' '.join(words(k))} " in said for k in key.split('|'))   # a name split in two is a miss; fine spellings follow a |
 
 
-def hints(swift, playlists, hers=()):
-    """The words the app hands Whisper, in its order (`hints` in Atticus.swift), so the test hears what the app would."""
+def names(swift, playlists, hers=()):
+    """The app's hint words in its order (`hints` in Atticus.swift), so a test hears what the app would."""
     fixed = re.search(r'all \+= \[Prefs\.str\("wakeWordName"\), (.*?)\]', swift, re.S).group(1)
-    return ', '.join([*hers, 'Atticus', *re.findall(r'"([^"]+)"', fixed), *playlists[:40]])[:600]
+    return list(dict.fromkeys([*hers, 'Atticus', *re.findall(r'"([^"]+)"', fixed), *playlists[:40]]))
+
+
+def hints(swift, playlists, hers=()):
+    return ', '.join(names(swift, playlists, hers))[:600]
 
 
 def verdict(before, after):

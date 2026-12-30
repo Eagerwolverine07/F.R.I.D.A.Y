@@ -378,6 +378,7 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         Model(id: "turbo", name: "Turbo", file: "ggml-large-v3-turbo-q5_0.bin", sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", bytes: 574041195),
         Model(id: "large", name: "Large v3", file: "ggml-large-v3-q5_0.bin", sha256: "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", bytes: 1081140203),
         Model(id: "small", name: "Small", file: "ggml-small-q5_1.bin", sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", bytes: 190085487),
+        Model(id: "small.en", name: "Small (English)", file: "ggml-small.en-q5_1.bin", sha256: "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30", bytes: 190098681),
         Model(id: "base.en", name: "Base (English)", file: "ggml-base.en.bin", sha256: "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002", bytes: 147964211)]
     static var base = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"   // tests point models and base at a local server
     static func model(_ id: String) -> Model { models.first { $0.id == id } ?? models[0] }
@@ -587,9 +588,30 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
             throw error
         }
     }
+    // The third loudest tenth of a second. A click or a bump is shorter than that, a word is not.
+    static func loudness(_ pcm: [Float]) -> Float {
+        let parts = stride(from: 0, to: pcm.count, by: 1600).map { i -> Float in
+            let part = pcm[i..<min(i + 1600, pcm.count)]
+            return (part.reduce(0) { $0 + $1 * $1 } / Float(part.count)).squareRoot()
+        }.sorted(by: >)
+        return parts.count > 2 ? parts[2] : 0
+    }
+    // What Whisper is told to expect. From near silence it reads this list back as if it were said, and a playlist named
+    // with "🔥" or "#10" came out as exactly that, so only names somebody could say go in, never half of one.
+    static func prompt(_ hints: [String]) -> String {
+        var line = ""
+        for hint in hints where !hint.contains("#") {
+            let said = String(hint.unicodeScalars.filter { CharacterSet.letters.union(.decimalDigits).contains($0) || " .'’&-".unicodeScalars.contains($0) })
+                .split(separator: " ").joined(separator: " ")
+            guard !said.isEmpty, said.count <= 30, line.count + said.count + 2 <= 600 else { continue }
+            line += (line.isEmpty ? "" : ", ") + said
+        }
+        return line
+    }
     private func pass(_ pcm: [Float], prompt: String) async throws -> String {
-        // under 0.3 s is a tap; silence gets an invented "Thank you." / "Terima kasih." from Whisper
-        guard pcm.count > 16000 * 3 / 10, pcm.contains(where: { abs($0) > 0.01 }) else { return "" }
+        // under 0.3 s is a tap; from sound with no voice in it Whisper invents words. 0.007 is what the app itself counts as a voice.
+        let loud = Self.loudness(pcm)
+        guard pcm.count > 16000 * 3 / 10, loud >= 0.007 else { return "" }
         let (up, port) = try ensure()
         guard await up.value else { stop(); throw Failed("whisper-server didn’t start.") }   // the next try starts a fresh one
         let boundary = "atticus-\(UUID().uuidString)", lang = Prefs.str("whisperLanguage"), auto = lang.isEmpty || lang == "auto"
@@ -598,6 +620,8 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         var body = Data()
         func field(_ name: String, _ value: String) { body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8)) }
         field("response_format", "verbose_json"); field("temperature", "0"); field("language", language)
+        // unasked, the server listens to everything a second time just to name the language: twice the wait, for nothing when it is set
+        if !auto { field("no_language_probabilities", "true") }
         if !prompt.isEmpty { field("prompt", prompt) }
         body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8))
         body.append(Self.wav(pcm)); body.append(Data("\r\n--\(boundary)--\r\n".utf8))
@@ -607,7 +631,7 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         let sent = Date()
         let (data, resp) = try await URLSession.shared.upload(for: r, from: body)
         // how long each pass really takes on this Mac, in app.err, so a slow one can be explained afterwards
-        NSLog("Hearing: Whisper pass took %.1f s for %.1f s of audio", Date().timeIntervalSince(sent), Double(pcm.count) / 16000)
+        NSLog("Hearing: Whisper pass took %.1f s for %.1f s of audio, loudness %.3f", Date().timeIntervalSince(sent), Double(pcm.count) / 16000, loud)
         lock.withLock { touch() }
         guard (resp as? HTTPURLResponse)?.statusCode == 200, let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw Failed(String(decoding: data.prefix(200), as: UTF8.self))
@@ -2560,7 +2584,7 @@ final class App: NSObject, WKScriptMessageHandler {
         all.append("Atticus")
         // F.R.I.D.A.Y: names it kept mishearing — the wake word, its own name, Spotify and the user's playlists
         all += [Prefs.str("wakeWordName"), "Friday", "F.R.I.D.A.Y", "Spotify", "Liked Songs", "Control Room", "full screen", "Kokoro", "Deepgram", "Pandora",
-                "tailor my resume", "Grafana", "AlphaSense"]   // before the playlists: Whisper is only given the first 600 characters
+                "tailor my resume", "Grafana", "AlphaSense", "new Claude chat"]   // before the playlists: Whisper is only given the first 600 characters
         let lists = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: config + "/spotify-playlists.json")))) as? [[String: Any]] ?? []
         all += lists.compactMap { $0["name"] as? String }.prefix(40)
         let fixes = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: config + "/friday-fixes.json")))) as? [String: String] ?? [:]
@@ -4183,7 +4207,7 @@ final class App: NSObject, WKScriptMessageHandler {
         whisperListen = whisper; whisperBusy = false; whisperReleasing = false; whisperAsk += 1; whisperQueued = 0; whisperVoice = .distantPast; whisperAudio.reset()
         if whisper {
             feed = nil; speechInputID = nil; analyzer = nil; reading = nil
-            Whisper.shared.warm(); whisperPrompt = String(hints.joined(separator: ", ").prefix(600))   // hints read app folders: once per listen, not per pass
+            Whisper.shared.warm(); whisperPrompt = Whisper.prompt(hints)   // hints read app folders: once per listen, not per pass
             beginWhisperSegment("")
         } else {
             let first = beginSpeechSegment("", listeningID: listeningID)

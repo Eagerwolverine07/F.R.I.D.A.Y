@@ -2352,7 +2352,8 @@ def dashes(text):
 
 
 HEARING_FIXES = os.path.join(DIR, 'friday-fixes.json')
-DEFAULT_FIXES = {'unk': 'unc'}
+# Every speech model tried on her voice writes "Claude" as "cloud"; only next to these words can it mean nothing else.
+DEFAULT_FIXES = {'unk': 'unc', **{f'cloud {thing}': f'Claude {thing}' for thing in ('desktop', 'chat', 'chats', 'project', 'projects', 'code')}}
 
 
 def hearing_fixes():
