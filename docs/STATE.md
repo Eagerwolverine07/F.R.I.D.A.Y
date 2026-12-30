@@ -6,6 +6,10 @@ Updated by whichever session changes it. Last updated: 2026-12-30.
 Waiting on a branch: Friday 2.31 (`claude/project-thread-nmuc6g`), below, which holds 2.30, and 2.32 (`claude/project-thread-kzf42d`), which holds both. Base new work on 2.32. Main before this merge was 8268df1 (2.28). Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
 Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.33: panel and reactor, delivered on top of the hearing (branch `claude/project-thread-kzf42d`; in Downloads 30 Dec 2026, not run yet)
+
+No new app code: it installs this branch's tip, which holds 2.30, 2.31 and 2.32. It replaces the 2.31 installer, which never installed anything. Rehearsed on a fake home: from 2.32 and from 2.30 it installs; an unknown version, a failing test, a failed build and a silent panel each leave or restore the old version. The rehearsal used stand-ins for the Mac's compiler, app and signing, so the panel's own Mac tests run for the first time in this installer.
+
 ## Friday 2.32: hearing (branch `claude/project-thread-kzf42d`, on 2.30 05c2b1e, with 2.31 merged in on top; not on main)
 
 The installer puts on the hearing work alone (29eeaf9) when the Mac runs 2.30, and the branch tip when it runs 2.31. If 2.32 goes on first, 2.31 must be installed from this branch.
