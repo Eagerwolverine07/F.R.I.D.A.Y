@@ -9129,7 +9129,7 @@ if CommandLine.arguments == [CommandLine.arguments[0], "--raise"] || CommandLine
     DistributedNotificationCenter.default().postNotificationName(.init("atticus.raise"), object: CommandLine.arguments.count == 3 ? "user" : nil, deliverImmediately: true); usleep(50_000); exit(0)
 }
 if CommandLine.arguments.count >= 2, CommandLine.arguments[1] == "--control-room" {   // F.R.I.D.A.Y: open, full screen, exit full screen or close the Control Room
-    let action = CommandLine.arguments.count > 2 && ["full", "exit", "close", "picture", "display"].contains(CommandLine.arguments[2]) ? CommandLine.arguments[2] : nil
+    let action = CommandLine.arguments.count > 2 && ["full", "exit", "close", "picture", "display", "panel"].contains(CommandLine.arguments[2]) ? CommandLine.arguments[2] : nil
     DistributedNotificationCenter.default().postNotificationName(.init("friday.control"), object: action, deliverImmediately: true); usleep(50_000); exit(0)
 }
 if CommandLine.arguments.dropFirst() == ["--briefing"] {   // F.R.I.D.A.Y Newsroom: tell the running app a briefing is ready
@@ -9314,6 +9314,7 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
                     let size = NSSize(width: min(w.frame.width, vf.width), height: min(w.frame.height, vf.height))
                     w.setFrame(NSRect(x: vf.midX - size.width / 2, y: vf.midY - size.height / 2, width: size.width, height: size.height), display: true)
                 }
+            case "panel": floatingReactor.check()
             case "picture": open(); DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.picture(tries: 10) }
             default: open()
             }
@@ -9532,6 +9533,30 @@ final class FloatingReactor: NSObject, WKNavigationDelegate {
         let now = app.doing; guard now != mode else { return }
         if (now == "talk") != (mode == "talk") { callJS(app.web, "ui.talking", [now == "talk"]) }
         mode = now; callJS(web, "reactor.mode", [now == "standby" ? "" : now])
+    }
+    // `Atticus --control-room panel`, for the installer: opens and closes the panel as a click would, and writes down what really happened.
+    func check() {
+        let dir = (Prefs.path as NSString).deletingLastPathComponent
+        func numbers(_ r: NSRect) -> [Double] { [r.minX, r.minY, r.width, r.height].map(Double.init) }
+        func picture(_ page: WKWebView, _ name: String) {
+            page.takeSnapshot(with: nil) { image, _ in
+                guard let tiff = image?.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+                try? png.write(to: URL(fileURLWithPath: dir + "/" + name))
+            }
+        }
+        func write(_ seen: [String: Any]) { try? JSONSerialization.data(withJSONObject: seen).write(to: URL(fileURLWithPath: dir + "/panel-check.json")) }
+        guard !app.panel.isVisible, !app.busy, !app.engine.isRunning, !Prefs.bool("paused") else { return write(["busy": true]) }   // never in the middle of something
+        var seen: [String: Any] = ["rested": panel.isVisible, "reactor": numbers(panel.frame)]
+        picture(web, "panel-check-reactor.png"); app.openFromReactor()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
+            seen["opened"] = app.panel.isVisible; seen["aside"] = !panel.isVisible; seen["panel"] = numbers(app.panel.frame); picture(app.web, "panel-check.png")
+            app.web.evaluateJavaScript("document.getElementById('orb').shadowRoot.querySelectorAll('.reactor *').length") { drawn, _ in
+                seen["drawn"] = drawn as? Int ?? 0; app.close(clear: false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
+                    seen["closed"] = !app.panel.isVisible; seen["back"] = panel.isVisible; seen["after"] = numbers(app.panel.frame); write(seen)
+                }
+            }
+        }
     }
     func level(_ v: Double) {   // the real sound, to whichever reactor is in view; the panel already gets the microphone's
         if panel.isVisible { callJS(web, "reactor.level", [v]) }

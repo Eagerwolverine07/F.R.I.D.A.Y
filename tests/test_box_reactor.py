@@ -194,6 +194,8 @@ print("ok")
     def test_what_only_the_mac_can_run_is_wired(self):
         self.assertIn('said.filter { $0.hasPrefix("▦ ") }.forEach { self.js("line", $0) }', SWIFT)   # cards of the quick answers
         self.assertIn('webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loadPage(web, "reactor.html") }', SWIFT)   # never an empty hole on screen
+        check = SWIFT[SWIFT.index('    func check() {', SWIFT.index('final class FloatingReactor')):SWIFT.index('    func level(_ v: Double) {   // the real')]
+        self.assertLess(check.index('return write(["busy": true])'), check.index('app.openFromReactor()'))   # the installer's look never cuts into her work
         self.assertIn('guard pillOn, panel.isVisible, !dragging', SWIFT)   # the panel does not run after the mouse
         self.assertIn('content.addSubview(web); content.addSubview(button)', SWIFT)   # clicks land on the button, over the page
 
