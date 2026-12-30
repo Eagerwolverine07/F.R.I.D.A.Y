@@ -942,13 +942,21 @@ func callJS(_ web: WKWebView?, _ fn: String, _ args: [Any]) {
 }
 
 // Load ui/<name> with orbs.js and i18n.js inlined at their markers; these pages have no base URL.
+// The reactor exactly as the Control Room draws it, so there is one copy of the design.
+func reactorMarkup() -> String {
+    let page = (try? String(contentsOfFile: dir + "/ui/control.html", encoding: .utf8)) ?? ""
+    guard let a = page.range(of: "<div class=\"reactor gyro\""), let b = page.range(of: "<div id=\"mode\">", range: a.upperBound..<page.endIndex) else { return "" }
+    return String(page[a.lowerBound..<b.lowerBound])
+}
+
 func loadPage(_ web: WKWebView, _ name: String) {
     let html = (try? String(contentsOfFile: dir + "/ui/" + name, encoding: .utf8)) ?? "missing " + name
     let orbs = (try? String(contentsOfFile: dir + "/ui/orbs.js", encoding: .utf8)) ?? ""
     let i18n = (try? String(contentsOfFile: dir + "/ui/i18n.js", encoding: .utf8)) ?? ""
     let language = "window.atticusLanguage = '\(Prefs.uiLanguage)'; window.atticusAutoLanguage = '\(Prefs.resolveUILanguage("auto"))';\n"
     web.loadHTMLString(html.replacingOccurrences(of: "/*ORBS*/", with: orbs)
-        .replacingOccurrences(of: "/*I18N*/", with: language + i18n), baseURL: nil)
+        .replacingOccurrences(of: "/*I18N*/", with: language + i18n)
+        .replacingOccurrences(of: "<!--REACTOR-->", with: reactorMarkup()), baseURL: nil)
 }
 
 // The screen under the mouse, else the main one.

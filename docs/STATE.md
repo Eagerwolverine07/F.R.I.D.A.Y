@@ -6,6 +6,11 @@ Updated by whichever session changes it. Last updated: 2026-12-29.
 Nothing waits on a branch. Main before this merge was 8268df1 (2.28). Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
 Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
 
+## Friday 2.30: the dashboard reactor in the box header (branch `claude/floating-reactor`, on main 2.29; not installed, not merged)
+The header orb is now control.html's reactor, cut out by `reactorMarkup()` in Atticus.swift, and your bubble is orange.
+Next, in order: answer cards picked by the tool that ran (calendar list, song, else plain); then a reactor that rests on screen.
+Swift has not been compiled: the installer's build is the first check.
+
 ## Friday 2.29: Claude projects and chats by voice (branch `claude/project-thread-oxqdg3`, on top of main 8268df1; 8d376c3 installed 29 Dec 16:52 ET; merged to main 2026-12-29)
 
 Amber, after the research on it: "lets make it then". Section "open my resume project in Claude" above `quick_claude` in atticus.py, and one new hands call, `--hands links app [more]` (Atticus.swift; not a model verb).

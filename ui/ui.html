@@ -27,7 +27,21 @@
   body.folded #status span:empty::before { content: 'Done'; }
 
   #head { display: flex; align-items: center; gap: 7px; height: 44px; flex: none; }
-  canvas { width: 44px; height: 44px; flex: none; margin-left: -4px; transition: transform .35s var(--ease); }
+  /* F.R.I.D.A.Y: the dashboard's own reactor (Swift copies its markup in from control.html) */
+  #orb { position: relative; display: block; width: 44px; height: 44px; flex: none; margin-left: -4px; transition: transform .35s var(--ease); }
+  #orb .reactor { position: absolute; inset: 0; --glow: #ff8a3d; --gold: #ffb454; }
+  #orb .on-hear, #orb .on-busy, #orb .on-talk { display: none; } #orb.hear .on-hear, #orb.busy .on-busy { display: block; }
+  #orb.busy .r1l { animation-duration: 14s; } #orb.busy .r2l { animation-duration: 8s; } #orb.busy .r3l { animation-duration: 3s; }
+  .layer{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .r1l{animation:spin 70s linear infinite}.r2l{animation:spin 48s linear infinite reverse}.r3l{animation:spin 12s linear infinite}
+  .gyro{transform-style:preserve-3d;perspective:1300px}.gyro svg{filter:drop-shadow(0 0 5px rgba(255,130,50,.55))}
+  .g1{transform:rotateX(68deg) rotateY(10deg);animation:g1 22s linear infinite}.g2{transform:rotateY(64deg) rotateX(18deg);animation:g2 17s linear infinite}.g3{transform:rotateX(52deg) rotateY(-48deg);animation:g3 13s linear infinite}
+  .lvl{animation:pulse 3s ease-in-out infinite}.core{animation:breathe 4.5s ease-in-out infinite}
+  #orb.hear .core{animation-duration:1.6s}#orb.busy .core{animation:pulse 2.4s ease-in-out infinite}#orb.talk .core{animation:beat .55s ease-in-out infinite alternate}
+  .rip{opacity:0;animation:in 2.4s linear infinite}.rip.on-talk{animation:out 1.5s linear infinite}.comet{animation:spin 1.8s linear infinite}
+  .voice line{stroke-dasharray:1 1;stroke-dashoffset:.85}   /* at rest a short stub; how far each one reaches is the real sound */
+  @keyframes spin{to{rotate:360deg}}@keyframes pulse{50%{opacity:.65}}@keyframes breathe{50%{scale:1.08;opacity:.7}}@keyframes beat{from{scale:.92;opacity:.75}to{scale:1.22;opacity:1}}@keyframes in{from{scale:1.12;opacity:0}50%{opacity:.6}to{scale:.5;opacity:0}}@keyframes out{from{scale:.6;opacity:.7}to{scale:1.75;opacity:0}}
+  @media (prefers-reduced-motion: reduce) { #orb * { animation: none !important; } }
   #status { flex: 1 0 64px; min-width: 64px; font-size: 12.5px; line-height: 22px; color: var(--fg2); white-space: nowrap; overflow: hidden;
     text-overflow: ellipsis; }
   .elapsed { display: flex; align-items: baseline; gap: 6px; margin-top: 16px; color: var(--fg2); font-size: 10.5px; line-height: 16px; animation: in .25s var(--ease) both; }
@@ -51,7 +65,7 @@
   .turn.old .a { color: var(--fg2); }
 
   .q { margin-left: auto; width: fit-content; max-width: 80%; padding: 9px 14px; border-radius: 16px 16px 5px 16px;
-    background: rgba(255,255,255,.09); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.12);
+    background: rgba(255,138,61,.16); box-shadow: inset 0 0 0 1px rgba(255,138,61,.34);
     font-size: 13.5px; line-height: 1.45; color: #e5e5ea; overflow-wrap: anywhere; cursor: pointer;
     transition: font-size .3s var(--ease), color .3s; }
   .q.live { font-size: 15px; color: #fff; }
@@ -418,7 +432,7 @@
 </style></head>
 <body>
 <div id="card">
-  <div id="head"><canvas id="orb"></canvas><div id="status"></div><button id="agents-pill" hidden><i></i><span></span></button><div id="mode" role="button" tabindex="0" title="Safe mode is off. Click to turn it on.">Full access</div><button id="fold" title="Minimize answer" aria-label="Minimize answer" aria-expanded="true"><svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></button><div id="x"><svg viewBox="0 0 10 10"><path d="M1 1L9 9M9 1L1 9"/></svg></div></div>
+  <div id="head"><span id="orb" aria-hidden="true"><!--REACTOR--></span><div id="status"></div><button id="agents-pill" hidden><i></i><span></span></button><div id="mode" role="button" tabindex="0" title="Safe mode is off. Click to turn it on.">Full access</div><button id="fold" title="Minimize answer" aria-label="Minimize answer" aria-expanded="true"><svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></button><div id="x"><svg viewBox="0 0 10 10"><path d="M1 1L9 9M9 1L1 9"/></svg></div></div>
   <span id="dictwave" role="img" aria-label="Listening"></span>
   <div id="thread"></div>
   <svg id="lock" viewBox="0 0 10 13" role="img" aria-label="Locked. Press the shortcut to finish."><path d="M2.5 6V4a2.5 2.5 0 0 1 5 0v2"/><rect x="0" y="5.5" width="10" height="7.5" rx="2"/></svg>
@@ -440,22 +454,11 @@
   // thinking-orbs engine: M = MODE_FRAMES, p = paintFrame, r = resolvePreset (its minified export names)
   const E = await import(URL.createObjectURL(new Blob([document.getElementById('orbsrc').textContent], { type: 'text/javascript' })));
   const $ = id => document.getElementById(id);
-  const cv = $('orb'), ctx = cv.getContext('2d'), S = 64, dpr = 2;
-  cv.width = cv.height = S * dpr;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   reduced.addEventListener('change',()=>{if(reduced.matches)document.querySelectorAll('.step').forEach(e=>e.getAnimations().forEach(a=>a.cancel()));});
-  let visible = true;
-  let preset = E.r('breathing', S), state = 'breathing', boost = 1, t = 0, prev = performance.now();
-  const setState = s => { if (s !== state) { state = s; preset = E.r(s, S); } };
-  (function frame(now) {
-    if (visible) {
-      t += Math.min(0.05, (now - prev) / 1000) * preset.speed * boost * (reduced.matches ? 0 : 1);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, S, S);
-      E.p(ctx, E.M[preset.mode](S, t, preset.opts), true, null);
-    }
-    prev = now;
-    setTimeout(() => requestAnimationFrame(frame), visible && !reduced.matches ? 0 : 250);
-  })(prev);
+  let visible = true, boost = 1;
+  // the header reactor only has to know hearing, working or resting
+  const setState = s => { $('orb').className = s === 'listening' ? 'hear' : s === 'breathing' ? '' : 'busy'; };
 
   const turn = () => $('thread').lastElementChild;
   const part = c => turn()?.querySelector('.' + c);
