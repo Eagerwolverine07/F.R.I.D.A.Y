@@ -191,6 +191,7 @@ func press(_ x: CGFloat, _ y: CGFloat, drag: Bool = false) -> String {
 }
 precondition(press(34, 34) == "open ", "a click opens her")
 precondition(press(62, 62) == "through", "no cross yet: the corner belongs to what is under it")
+precondition(press(52, 52) == "open ", "nor does a cross that is not shown close anything")
 b.hovering = true
 precondition(press(57, 57) == "close ", "the cross puts it away")
 precondition(press(62, 62) == "close ", "all of the cross, also past the disc")
