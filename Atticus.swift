@@ -3939,7 +3939,7 @@ final class App: NSObject, WKScriptMessageHandler {
         let shrinks = !pillOn && panel.isVisible && !controlRoom.hidesBox && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if shrinks && folding == nil { folding = panel.frame }
         NSAnimationContext.runAnimationGroup({ $0.duration = shrinks ? 0.28 : seconds; $0.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            if shrinks { panel.animator().setFrame(floatingReactor.panel.frame.insetBy(dx: 30, dy: 30), display: true) }
+            if shrinks { panel.animator().setFrame(floatingReactor.panel.frame.insetBy(dx: 15, dy: 15), display: true) }
             panel.animator().alphaValue = 0 }, completionHandler: { [self] in if g == gen { gone() } })
         floatingReactor.tick()
     }
@@ -6208,6 +6208,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         m.addItem(.separator())
         add(m, "Ask Atticus", #selector(ask), "", "waveform")
         add(m, "Control Room…", #selector(openControlRoom), "", "circle.hexagongrid")   // F.R.I.D.A.Y: the full HUD window
+        if floatingReactor.closed { add(m, "Show Reactor", #selector(showReactor), "", "eye") }
         add(m, agentsUI.count > 0 ? "Agents · \(agentsUI.count) running…" : "Agents…", #selector(openAgents), "", "person.2")
         if agentsUI.hasLive || agentsUI.lingering { add(m, Prefs.bool("agentsHidden") ? "Show Agent Shelf" : "Hide Agent Shelf", #selector(hideAgents), "", Prefs.bool("agentsHidden") ? "eye" : "eye.slash") }
         add(m, "Dictation History…", #selector(dictationHistory), "", "clock.arrow.circlepath")
@@ -6261,6 +6262,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
     @objc func pasteDictation() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { app.pasteLastDictation() } }   // after the menu closes and focus returns
     @objc func openAgents() { agentsUI.openView() }
     @objc func openControlRoom() { controlRoom.open() }
+    @objc func showReactor() { floatingReactor.closed = false; floatingReactor.tick() }
     @objc func hideAgents() { Prefs.set("agentsHidden",!Prefs.bool("agentsHidden")) }
     @objc func openSetup() { onboarding.open() }
     @objc func reportFeedback() { settings.open(tab:"feedback") }
@@ -9512,20 +9514,21 @@ final class ControlRoom: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     }
 }
 
-// The reactor that is always on screen: the dashboard's own drawing at 96 px on a soft dark disc. It rests while nothing happens,
-// moves aside while the panel is open, and stays up during dictation (whose pill keeps its own place).
+// The reactor that is always on screen: the dashboard's own drawing at 48 px on a soft dark disc. It rests while nothing happens,
+// moves aside while the panel is open, and stays up during dictation (whose pill keeps its own place). Its ✕ puts it away, for a film say.
 final class FloatingReactor: NSObject, WKNavigationDelegate {
-    static let side: CGFloat = 136   // 96 for the reactor; the rest is its glow and the disc
+    static let side: CGFloat = 68   // 48 for the reactor; the rest is its glow and the disc
     let panel = ShelfPanel(contentRect: NSRect(x: 0, y: 0, width: FloatingReactor.side, height: FloatingReactor.side), styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
-    let web = WKWebView(frame: NSRect(x: 0, y: 0, width: FloatingReactor.side, height: FloatingReactor.side))
-    var mode = "", pulse: Timer?
+    let web = WKWebView(frame: NSRect(x: 0, y: 0, width: FloatingReactor.side, height: FloatingReactor.side)), button = ReactorButton(frame: NSRect(x: 0, y: 0, width: FloatingReactor.side, height: FloatingReactor.side))
+    var mode = "", pulse: Timer?, closed = false   // closed: put away with its ✕, until you use her again. Never saved, so it cannot get lost
     override init() {
         super.init()
         web.setValue(false, forKey: "drawsBackground"); web.navigationDelegate = self; loadPage(web, "reactor.html")
-        let content = NSView(frame: web.frame), button = ReactorButton(frame: web.frame)
+        let content = NSView(frame: web.frame)
         content.addSubview(web); content.addSubview(button)
         button.click = { app.openFromReactor() }
         button.dropped = { [weak self] in self?.place(save: true) }
+        button.close = { [weak self] in self?.closed = true; self?.tick() }
         panel.contentView = content; panel.level = .statusBar; panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         applySharing(panel); place(save: false)
@@ -9548,13 +9551,15 @@ final class FloatingReactor: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { mode = ""; NSLog("Floating reactor: ready"); tick() }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loadPage(web, "reactor.html") }   // macOS may end a page to free memory: it must not leave an empty hole
     func tick() {
-        let open = app.panel.isVisible && !app.pillOn && app.folding == nil, wanted = !open && !controlRoom.hidesBox
+        let now = app.doing
+        if app.composing || now == "hear" && !app.dictating { closed = false }   // you type or talk to her; what she says unasked leaves it away
+        let open = app.panel.isVisible && !app.pillOn && app.folding == nil, wanted = !open && !controlRoom.hidesBox && !closed
         if wanted != panel.isVisible {
-            guard wanted else { panel.orderOut(nil); return tick() }
+            guard wanted else { button.hovering = false; panel.orderOut(nil); return tick() }   // gone from under the pointer: no "left" ever comes
             panel.alphaValue = 0; panel.orderFrontRegardless()
             NSAnimationContext.runAnimationGroup { $0.duration = 0.2; panel.animator().alphaValue = 1 }
         }
-        let now = app.doing; guard now != mode else { return }
+        guard now != mode else { return }
         if (now == "talk") != (mode == "talk") { callJS(app.web, "ui.talking", [now == "talk"]) }
         mode = now; callJS(web, "reactor.mode", [now == "standby" ? "" : now])
     }
@@ -9577,7 +9582,8 @@ final class FloatingReactor: NSObject, WKNavigationDelegate {
             app.web.evaluateJavaScript("document.getElementById('orb').shadowRoot.querySelectorAll('.reactor *').length") { drawn, _ in
                 seen["drawn"] = drawn as? Int ?? 0; app.close(clear: false)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
-                    seen["closed"] = !app.panel.isVisible; seen["back"] = panel.isVisible; seen["after"] = numbers(app.panel.frame); write(seen)
+                    seen["closed"] = !app.panel.isVisible; seen["back"] = panel.isVisible; seen["after"] = numbers(app.panel.frame)
+                    button.close?(); seen["crossed"] = !panel.isVisible; closed = false; tick(); seen["again"] = panel.isVisible; write(seen)
                 }
             }
         }
@@ -9588,18 +9594,31 @@ final class FloatingReactor: NSObject, WKNavigationDelegate {
     }
 }
 final class ReactorButton: NSView {   // the page only draws; clicks and drags are taken here
-    var click: (() -> Void)?, dropped: (() -> Void)?
-    var from: (mouse: NSPoint, origin: NSPoint)?, moved = false
+    var click: (() -> Void)?, dropped: (() -> Void)?, close: (() -> Void)?
+    var from: (mouse: NSPoint, origin: NSPoint)?, moved = false, onCross = false
+    var hovering = false { didSet { needsDisplay = true } }
+    var cross: NSRect { NSRect(x: bounds.maxX - 21, y: bounds.maxY - 21, width: 20, height: 20) }   // shown while the pointer is over the reactor
     override init(frame: NSRect) {
-        super.init(frame: frame)
-        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Open F.R.I.D.A.Y"); toolTip = "Click to open. Drag to move."
+        super.init(frame: frame); wantsLayer = true
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityCustomActions([NSAccessibilityCustomAction(name: "Close") { [weak self] in self?.close?(); return true }])
+        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Open F.R.I.D.A.Y"); toolTip = "Click to open. Drag to move. ✕ puts it away until you use her again."
     }
     required init?(coder: NSCoder) { nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func accessibilityPerformPress() -> Bool { click?(); return true }
-    override func resetCursorRects() { addCursorRect(bounds.insetBy(dx: 20, dy: 20), cursor: .pointingHand) }
-    override func hitTest(_ p: NSPoint) -> NSView? { hypot(p.x - frame.midX, p.y - frame.midY) <= 56 ? self : nil }   // the disc, not the empty corners around it
-    override func mouseDown(with e: NSEvent) { from = (NSEvent.mouseLocation, window?.frame.origin ?? .zero); moved = false }
+    override func resetCursorRects() { addCursorRect(bounds.insetBy(dx: 10, dy: 10), cursor: .pointingHand); addCursorRect(cross, cursor: .pointingHand) }
+    override func mouseEntered(with e: NSEvent) { hovering = true }
+    override func mouseExited(with e: NSEvent) { hovering = false }
+    override func draw(_ dirty: NSRect) {
+        guard hovering else { return }
+        NSColor(white: 0.16, alpha: 1).setFill(); NSBezierPath(ovalIn: cross).fill()
+        let line = NSBezierPath(), r = cross.insetBy(dx: 6.5, dy: 6.5); line.lineWidth = 1.6; line.lineCapStyle = .round
+        line.move(to: NSPoint(x: r.minX, y: r.minY)); line.line(to: NSPoint(x: r.maxX, y: r.maxY)); line.move(to: NSPoint(x: r.minX, y: r.maxY)); line.line(to: NSPoint(x: r.maxX, y: r.minY))
+        NSColor.white.setStroke(); line.stroke()
+    }
+    override func hitTest(_ p: NSPoint) -> NSView? { hypot(p.x - frame.midX, p.y - frame.midY) <= 28 || hovering && cross.contains(p) ? self : nil }   // the disc, not the empty corners around it
+    override func mouseDown(with e: NSEvent) { from = (NSEvent.mouseLocation, window?.frame.origin ?? .zero); moved = false; onCross = hovering && cross.contains(convert(e.locationInWindow, from: nil)) }
     override func mouseDragged(with e: NSEvent) {
         guard let from else { return }
         let m = NSEvent.mouseLocation, dx = m.x - from.mouse.x, dy = m.y - from.mouse.y
@@ -9607,7 +9626,7 @@ final class ReactorButton: NSView {   // the page only draws; clicks and drags a
         moved = true
         window?.setFrameOrigin(NSPoint(x: from.origin.x + dx, y: from.origin.y + dy))
     }
-    override func mouseUp(with e: NSEvent) { guard from != nil else { return }; from = nil; (moved ? dropped : click)?() }
+    override func mouseUp(with e: NSEvent) { guard from != nil else { return }; from = nil; (moved ? dropped : onCross ? close : click)?() }
 }
 
 let app = App()

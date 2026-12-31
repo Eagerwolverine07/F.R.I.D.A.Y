@@ -1,10 +1,17 @@
 # Where F.R.I.D.A.Y stands
 
-Updated by whichever session changes it. Last updated: 2026-12-30.
+Updated by whichever session changes it. Last updated: 2026-12-31.
 
 **Now:** on 2026-12-29 Amber asked to merge, so main holds all work up to Friday 2.29 (`claude/project-thread-oxqdg3` 8d376c3 plus notes). Her Mac runs 2.30 (installed 29 Dec, not on main yet).
 On the Mac since 30 Dec 18:20 ET: Friday 2.33 (`claude/project-thread-kzf42d`), which holds 2.30 to 2.32. Not on main: Friday 2.31 (`claude/project-thread-nmuc6g`), below, which holds 2.30, and 2.32 (`claude/project-thread-kzf42d`), which holds both. Base new work on 2.32. Main before this merge was 8268df1 (2.28). Still open: the Whisper trial's keep-or-go-back choice on 29 Dec (her hearing setting decides whether it is used).
 Never merge the `friday-*` branches of 14 to 22 Nov: they share no history with main.
+
+## Friday 2.34: a ✕ on the floating reactor, and half the size (branch `claude/project-thread-nmuc6g`, on `claude/project-thread-kzf42d` 192df92 = 2.33; not on main)
+
+Amber, 31 Dec: "put a cross to close it while im watching something also make it 50%smaller".
+- 48 px across instead of 96 (`FloatingReactor.side` 68 with its disc; ui/reactor.html's insets go with it).
+- The ✕ shows while the pointer is over it. Put away, it stays away until Amber types or talks to her, or picks "Show Reactor" in the menu bar; what she says unasked and dictation leave it away. Never saved: a restart shows it.
+- `Atticus --control-room panel` tries the ✕ too ("crossed", "again" in panel-check.json).
 
 ## Friday 2.33: panel and reactor, delivered on top of the hearing (branch `claude/project-thread-kzf42d`; INSTALLED 30 Dec 2026 18:20 ET on the third run, 0127a2f, all checks passed; not on main)
 

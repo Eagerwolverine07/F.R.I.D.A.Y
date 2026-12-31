@@ -32,7 +32,7 @@ const { chromium } = require('playwright'), out = {}, errors = []
     await p.addInitScript(() => { window.posts = []; window.webkit = { messageHandlers: { c: { postMessage: m => posts.push(m) }, h: { postMessage: h => window.H = h } } } })
     await p.goto('file://' + process.argv[1] + '/' + file); return p }
   // the reactor that rests on screen
-  const r = await open('reactor.html', { viewport: { width: 136, height: 136 } })
+  const r = await open('reactor.html', { viewport: { width: 68, height: 68 } })
   const look = () => r.evaluate(() => { const root = document.getElementById('orb').shadowRoot, seen = s => [...root.querySelectorAll(s)].filter(e => getComputedStyle(e).display !== 'none').length
     const all = root.getAnimations()
     return { running: all.filter(a => a.playState === 'running').length, all: all.length, core: getComputedStyle(root.querySelector('.core')).animationName, extra: [seen('.rip'), seen('.voice'), seen('.comet')],
@@ -163,18 +163,53 @@ class PanelAndReactor(unittest.TestCase):
 class FloatingReactorNative(unittest.TestCase):
     def test_it_stays_whole_on_a_screen_wherever_it_was_left(self):
         cut = lambda a, b: SWIFT[SWIFT.index(a):SWIFT.index(b, SWIFT.index(a))]
-        run_swift(self, 'import Cocoa\nenum MeetingFrame {\n' + cut('    static func clamp(', '    // The same frame on another') + '}\nenum FloatingReactor {\n    static let side: CGFloat = 136\n' +
+        run_swift(self, 'import Cocoa\nenum MeetingFrame {\n' + cut('    static func clamp(', '    // The same frame on another') + '}\nenum FloatingReactor {\n    static let side: CGFloat = 68\n' +
                   cut('    static func spot(', '    func place(save') + r'''}
-let one = NSRect(x: 0, y: 40, width: 1470, height: 880), two = NSRect(x: 1470, y: 0, width: 1920, height: 1040), now = NSRect(x: 0, y: 0, width: 136, height: 136)
+let one = NSRect(x: 0, y: 40, width: 1470, height: 880), two = NSRect(x: 1470, y: 0, width: 1920, height: 1040), now = NSRect(x: 0, y: 0, width: 68, height: 68)
 func at(_ p: NSPoint?, _ s: [NSRect]) -> NSPoint { FloatingReactor.spot(p, now, s) }
-precondition(at(nil, [one, two]) == NSPoint(x: 1326, y: 48), "first time: the main screen's bottom right corner")
+precondition(at(nil, [one, two]) == NSPoint(x: 1394, y: 48), "first time: the main screen's bottom right corner")
 precondition(at(NSPoint(x: 300, y: 300), [one]) == NSPoint(x: 300, y: 300), "it stays where it was put")
-precondition(at(NSPoint(x: -60, y: 900), [one]) == NSPoint(x: 0, y: 784), "never half off the screen")
+precondition(at(NSPoint(x: -60, y: 900), [one]) == NSPoint(x: 0, y: 852), "never half off the screen")
 precondition(at(NSPoint(x: 3000, y: 500), [one, two]) == NSPoint(x: 3000, y: 500), "nor pulled off the other screen")
 precondition(one.contains(at(NSPoint(x: 3000, y: 500), [one])), "that screen was unplugged: it comes back")
-precondition(at(NSPoint(x: CGFloat.nan, y: 5), [one]) == NSPoint(x: 1326, y: 48), "a broken setting is no place")
+precondition(at(NSPoint(x: CGFloat.nan, y: 5), [one]) == NSPoint(x: 1394, y: 48), "a broken setting is no place")
 print("ok")
 ''')
+
+    def test_the_cross_closes_and_the_rest_opens_or_drags(self):
+        button = SWIFT[SWIFT.index('final class ReactorButton'):SWIFT.index('let app = App()')]
+        run_swift(self, 'import Cocoa\n' + button + r'''
+let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 68, height: 68), styleMask: [.borderless], backing: .buffered, defer: true)   // never shown
+let b = ReactorButton(frame: NSRect(x: 0, y: 0, width: 68, height: 68)); window.contentView?.addSubview(b)
+var did = ""
+b.click = { did += "open " }; b.close = { did += "close " }; b.dropped = { did += "drop " }
+func press(_ x: CGFloat, _ y: CGFloat, drag: Bool = false) -> String {
+    did = ""
+    func event(_ t: NSEvent.EventType) -> NSEvent { NSEvent.mouseEvent(with: t, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }
+    guard b.hitTest(NSPoint(x: x, y: y)) != nil else { return "through" }
+    b.mouseDown(with: event(.leftMouseDown)); if drag { b.moved = true }; b.mouseUp(with: event(.leftMouseUp)); return did
+}
+precondition(press(34, 34) == "open ", "a click opens her")
+precondition(press(62, 62) == "through", "no cross yet: the corner belongs to what is under it")
+b.hovering = true
+precondition(press(57, 57) == "close ", "the cross puts it away")
+precondition(press(62, 62) == "close ", "all of the cross, also past the disc")
+precondition(press(34, 34) == "open ", "the rest still opens her")
+precondition(press(57, 57, drag: true) == "drop ", "a drag that began on the cross only moves it")
+precondition(press(4, 4) == "through", "the other corners stay free")
+print("ok")
+''')
+
+    def test_put_away_it_stays_away_until_she_is_used(self):
+        tick = SWIFT[SWIFT.index('    func tick() {', SWIFT.index('final class FloatingReactor')):]; tick = tick[:tick.index('\n    }\n')]
+        self.assertLess(tick.index('if app.composing || now == "hear" && !app.dictating { closed = false }'), tick.index('!controlRoom.hidesBox && !closed'))   # typing or talking to her brings it back; dictating into a page, or what she says unasked, does not
+        self.assertIn('button.hovering = false; panel.orderOut(nil)', tick)   # no cross waiting on it when it comes back
+        self.assertIn('button.close = { [weak self] in self?.closed = true; self?.tick() }', SWIFT)
+        self.assertIn('if floatingReactor.closed { add(m, "Show Reactor", #selector(showReactor)', SWIFT); self.assertIn('func showReactor() { floatingReactor.closed = false; floatingReactor.tick() }', SWIFT)
+
+    def test_the_page_is_drawn_for_the_size_of_its_window(self):   # 48 px, half of what 2.33 had
+        side = int(re.search(r'static let side: CGFloat = (\d+)', SWIFT)[1]); inset = int(re.search(r'#orb \{ position: absolute; inset: (\d+)px', (ROOT / 'ui/reactor.html').read_text())[1])
+        self.assertEqual((side, side - 2 * inset), (68, 48))
 
     def test_the_dictation_pill_and_closing(self):
         show = SWIFT[SWIFT.index('    func show() {', SWIFT.index('final class App:')):]; show = show[:show.index('    func hide(')]
